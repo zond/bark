@@ -634,12 +634,12 @@ unknown. The same holds for a card's or a summary's newest version of 15.
 | 0, boxed | a contact | `siv` (16), ciphertext, under the pair's keys (below) | 18 |
 | 1, introduction | someone who may not know the sender | `crypto_box_seal` output (ephemeral key 32, tag 16, ciphertext) | 50 |
 | 2, fetch | the person's home node | `siv` (16), ciphertext, under the mailbox key's keys, bound to the home node's ID (below) | 18 |
-| 3, summary | the person's current address, from their home node | `crypto_secretbox_easy` output under the reply key ([mailbox](#mailbox)) of the round's items (1), the items still unsent after it (2), flags (1) and what a command did (0 to 202); the nonce is not sent | 22 to 224 in all |
-| 4, boxed item | the same | the place (1), then a kept boxed payload after its format byte and recipient tag, under the reply key's stream | 1 over the item |
-| 5, introduction item | the same | the same, for a kept introduction | 1 over the item |
+| 3, summary | the person's current address, from their home node | `crypto_secretbox_easy` output under the reply key ([mailbox](#mailbox)) of the round's items (1), the record's other items still marked (2), flags (1) and what a command did (0 to 202); the nonce is not sent | 22 to 224 in all |
+| 4, boxed item | the same | the place (1), the check (4), then a kept boxed payload after its format byte and recipient tag, under the reply key's stream | 5 over the item |
+| 5, introduction item | the same | the same, for a kept introduction | 5 over the item |
 
 Forms 2 to 5 are the [mailbox](#mailbox)'s. The app writes at most
-224 − 1 = 223 bytes.
+224 − 5 = 219 bytes.
 
 *One value as nonce and proof.* Forms 0 and 2 carry one 16-byte value,
 `siv`, in place of a random nonce and a tag (roadmap D221, D224).
@@ -663,8 +663,11 @@ the clear. A boxed payload or an introduction carries its recipient's tag
 at the node it is sent to, a fetch the requester's at its home node, and a
 reply the one the fetch asks for. A node keeps a payload in its ring for
 the phone whose tag it carries ([receiving](#receiving),
-[public nodes](#public-nodes)); every app ignores it. A phone handed a
-payload it cannot open drops it.
+[public nodes](#public-nodes)); every app ignores it. A phone keeps a
+payload handed to it that it cannot open, the newest 1 024, as many items
+as a home's ring holds, and tries each again when it takes a card new to
+it; one that then opens is not a new arrival, and the test of a payload
+taken already (below) is not made of it.
 
 A boxed payload names no sender: the receiver tries the keys of each
 contact until one opens it. An introduction carries the sender's card; its
@@ -691,7 +694,13 @@ its card and its address change nothing. Payloads are not padded.
 | home | 1 + 13 + 32 | type 7, a home node's address, then the mailbox key its owner had it take for the receiver ([mailbox](#mailbox), The owner's commands), with which the receiver may make it their home |
 
 - A receiver drops a message whose bit 1 is not what the two identities
-  say, and a text whose contact and `sent` it already has.
+  say, and one it has taken already: a mailbox item may come twice
+  ([mailbox](#mailbox), What came). It knows a payload by its first 8
+  bytes of `crypto_generichash` over what follows its format byte and
+  recipient tag, which a reply carries as is, and keeps these 8 bytes of
+  every payload it takes, for good (roadmap D296). Two phones of one
+  identity that send the same content in the same second make the same
+  bytes, and one copy is dropped, which loses nothing.
 - The address is that of the node the sender's phone is connected to or
   was last; included until the contact has answered a message that carried
   it and whenever it changes.
@@ -706,8 +715,8 @@ its card and its address change nothing. Payloads are not padded.
 *Long texts.* A text longer than one message holds is split into parts,
 each a message with its own `sent`. The parts take consecutive `sent`: a
 part's `sent` less its number and one is the first part's, which names the
-text. A part holds 223 − 18 − 5 − 2 = 198 bytes of text in a box without
-an address; 16 parts hold 3 168 bytes (roadmap D137, D221, D222).
+text. A part holds 219 − 18 − 5 − 2 = 194 bytes of text in a box without
+an address; 16 parts hold 3 104 bytes (roadmap D137, D221, D222, D296).
 
 *The card*, shown as a QR code, 38 to 100 bytes:
 
@@ -752,19 +761,20 @@ erases the oldest page when the ring is full; an item leaves the ring only
 so ([receiving](#receiving)). The board's ring holds 1024 items (roadmap
 D139). A slot's mark is a byte, a bit for each of the node's eight records
 ([pairing](#pairing)): a bit set says the item is that record's and not
-yet sent to it.
+yet known to have reached it.
 
 | | |
 |---|---|
-| an item a reply can carry: a boxed payload or an introduction of at most 223 bytes ([the payload](#the-payload)) | written with the bits of the records whose tag it carries set, the rest clear |
+| an item a reply can carry: a boxed payload or an introduction of at most 219 bytes ([the payload](#the-payload)) | written with the bits of the records whose tag it carries set, the rest clear |
 | any other item | every bit clear: read at the node through Inbox; no fetch counts or sends it |
-| a bit is cleared, without an erase | when a reply carries the item (below), and when the record's phone confirms it, or a later one of its messages, through Inbox |
+| a bit is cleared, without an erase | when a fetch confirms the item's reply (What came, below), and when the record's phone confirms it, or a later one of its messages, through Inbox |
 | a record's bit in the marks of the items up to the newest when the record was made | counts for nothing; its phone still reads those with its tag ([receiving](#receiving)) |
 
 **The fetch** is a form 2 payload to the home address whose plaintext is
-`sent` (4), the requester's current address (13) and its recipient tag at
-that address's node (1), and may end in a command (The owner's commands,
-below): 36 to 102 bytes. The node takes it only if it opens under one of
+`sent` (4), the requester's current address (13), its recipient tag at
+that address's node (1) and what came of an earlier round (8, What came,
+below), and may end in a command (The owner's commands, below): 26 to 92
+bytes, a payload of 44 to 110. The node takes it only if it opens under one of
 its records' mailbox keys and its own node ID, and its `sent` is later
 than the last fetch's that record took, which the node keeps for each; the
 record's items are those with its tag. The node has that `sent` on flash
@@ -775,25 +785,22 @@ made calls for (roadmap D128).
 **The answer.** The node answers a fetch once, to the fetch's address, one
 reply at a time through its send slot: first a summary, then one reply for
 each of the newest 32 of the record's items whose bit is set, newest
-first.
+first. An item's **place** is its rank in that order, 1 to 32.
 
-- The summary: how many items the round carries, and how many of the
-  record's items stay unsent after them, both as the fetch was taken. Its
+- The summary: how many items the round carries, and how many more of the
+  record's items have their bit set, both as the fetch was taken. Its
   flags: bit 0, the record's key is the owner's
   ([the node's owner](#the-nodes-owner)) once any command of the fetch has
   run; high four bits, the newest payload version the home reads
   ([the payload](#the-payload)); the others zero. A command's outcome
   follows them.
 - A fetch taken counts as its person seen ([pairing](#pairing)).
-- The node clears an item's bit when it hands the item's reply to the
-  core; nothing confirms it.
 - A record has one round at a time, which a later fetch of its own ends;
   the rounds of several records run at once, their replies handed to the
   send slot in turn. An item that arrives after the fetch waits for the
   next one.
-- A reboot ends a round: what it had not handed over stays unsent.
 - A reply given back to the mailbox as busy or for no neighbour goes
-  again. One given back for no way is dropped, as one lost on its way is.
+  again; one given back for no way does not.
 
 A fetch taken under a removed key ([pairing](#pairing)) is answered by its
 summary alone: no item, none remaining, the owner's bit clear, outcome 5,
@@ -808,15 +815,54 @@ bytes (roadmap D222).
 | | |
 |---|---|
 | summary | form 3, place 0, sealed with its tag |
-| item | place: its rank in the round, 1 to 32, in the clear. Form 4 for a boxed payload, 5 for an introduction; then the place; then the item without its format byte and recipient tag, encrypted by `crypto_secretbox_detached` with its tag dropped ([the payload](#the-payload)) under the reply key and the reply's nonce |
+| item | place: its rank in the round, 1 to 32, in the clear. Form 4 for a boxed payload, 5 for an introduction; then the place; then the reply's **check**, the first 4 bytes of the tag `crypto_secretbox_detached` makes; then the item without its format byte and recipient tag, encrypted by that call ([the payload](#the-payload)) under the reply key and the reply's nonce |
 
-The requester rebuilds the item, its format byte from the reply's form and
-the reply's recipient tag, and opens it as any boxed payload or
-introduction; it tries its latest rounds in turn, and the round under
-which the item opens is the reply's. The item's number is not sent.
+The requester takes as the reply's round the one of its latest rounds
+under which the check holds; a reply whose check holds under none it
+keeps is dropped, not kept as a payload that does not open, and its item
+comes again in a later round (What came, below). It rebuilds the item, its format byte from
+the reply's form and the reply's recipient tag, and opens it as any
+boxed payload or introduction, which keeps its own check. The item's
+number is not sent.
 
 A batch of 32 and its summary are the 33 full frames a full bucket sends
 with the reply reserve left ([send queue](protocol.md#send-queue)).
+
+**What came.** A fetch names one round of its record's, by that round's
+`sent` (4), and the places of it whose replies came, place p in bit p − 1
+(4); `sent` 0 names none. With each record's last fetch the node keeps, in
+RAM, the number of the newest item that fetch's round carries, 0 when it
+carries none. When the node takes a fetch that names the last fetch its
+record took, while that number is not 0, it clears the bits of the items
+at the places the fetch names, counting places from that number down
+through the record's items whose bit is set, as they stand before any is
+cleared, from 1. Then it runs the
+fetch's command (below) and counts the new round. An item whose reply
+did not come, given back for no way or lost on its way, keeps its bit
+and goes in a later round; one given back for no way every time goes in
+every round until the ring erases it (roadmap D296).
+
+A round also ends, and is **forgotten**, its number set to 0 so that
+nothing of it is confirmed and what it carried goes again: at a reboot;
+at a confirmation through Inbox that clears one of the record's bits
+([receiving](#receiving)); at a change to the record's key, its removal
+among them ([pairing](#pairing)), to its tag, or to its last fetch but
+by a fetch. The ring's erasing of its oldest
+page forgets nothing: it takes a round's items from the oldest, and
+places count from the newest. Two phones of one person fetch under one
+record ([pairing](#pairing)): fetching in turn, each names a round the
+other's fetch has ended, nothing is confirmed, and each fetch carries the
+same items again until one phone fetches twice running. A known cost:
+the manual asks that an identity be used on one phone at a time.
+
+The requester's next fetch to a home names the newest of its rounds at
+that home under which a reply's check held, with the places of the items
+whose check held under it and which it has taken: stored, kept unopened
+([the payload](#the-payload), Recipient tag), or dropped by a rule of
+the payload, as one taken already. With none it names `sent`
+0 and no place: at its first fetch, and once it has lost what it kept,
+as a phone restored from an identity file has. An item may so come
+twice, and the app takes a payload once ([the payload](#the-payload)).
 
 **The owner's commands.** A fetch's plaintext may end in one command, its
 first byte saying which. A fetch whose command the node does not read
@@ -860,7 +906,7 @@ bytes at which all do.
   removal of the home of their own record, is answered: the round keeps
   the key it was taken under and sends its summary alone, under that key's
   reply key, counting no item and, as remaining, every item of the
-  record's it leaves unsent.
+  record's whose bit is set.
 
 ## The phone link's sources
 
