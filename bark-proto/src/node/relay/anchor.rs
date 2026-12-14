@@ -105,7 +105,8 @@ pub(super) enum Follow {
     /// It watches for the anchor's heartbeat, or counts rotations; it has
     /// missed the last `missed` in a row, the first of them a watch that
     /// opened, or a rotation that ended, at `since`, which says nothing
-    /// with none missed.
+    /// with none missed but after a reboot that kept the watches, where it
+    /// is the boot.
     Asleep {
         expect: Expect,
         missed: u8,
@@ -304,8 +305,9 @@ impl Node {
 
     /// How much wider the watch is for the misses in a row before it:
     /// [`WIDER`] after the first and twice as much after each further one
-    /// (spec "Relay choice"). `None` with no miss, and once it would be a
-    /// rotation of the anchor's, which is the listen's.
+    /// (spec "Relay choice"), a reboot that kept the watches counted as
+    /// one. `None` with none, and once it would be a rotation of the
+    /// anchor's, which is the listen's.
     fn widened(&self) -> Option<Duration> {
         let a = self.sleep()?.anchor?;
         let Follow::Asleep { missed, .. } = a.follow else {
@@ -432,18 +434,15 @@ impl Node {
         now: Instant,
         emit: &mut dyn FnMut(Action),
     ) -> bool {
-        let Some(
-            a @ Anchored {
-                anchor,
-                heard_at,
-                follow: Follow::Asleep { missed, since, .. },
-                ..
-            },
-        ) = self.sleep().and_then(|s| s.anchor)
+        let Some(Anchored {
+            anchor,
+            heard_at,
+            follow: Follow::Asleep { missed, since, .. },
+            ..
+        }) = self.sleep().and_then(|s| s.anchor)
         else {
             return false;
         };
-        let counted = a.counted(missed);
         let silent = heard_at < since;
         let other = opened
             .filter(|_| silent)
@@ -452,7 +451,10 @@ impl Node {
             self.take_anchor(&b, now, emit);
             return true;
         }
-        let listens = opened.is_none() || self.wider_after(counted, anchor.id).is_none();
+        // After a reboot that kept the watches this is the first miss, the
+        // next watch 2 s wide where `missed` gives 1 s: both well within a
+        // rotation, so the raw count decides the same.
+        let listens = opened.is_none() || self.wider_after(missed, anchor.id).is_none();
         if listens {
             self.listen_for_anchor(ListenWhy::Silent, now, emit);
         }

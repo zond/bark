@@ -1345,14 +1345,12 @@ fn kept_watch_reboot(seed: u64) -> (Node, Instant, Vec<Action>) {
 
 /// Back from a reboot that kept its watches, a node has missed no
 /// heartbeat of its anchor: until a watch misses, its own message begins
-/// no burst and goes to the anchor, which its status counts heard. The
-/// first watch that misses counts as the second in a row: the strongest
-/// relay heard since the boot is taken (spec "Relay choice", After a
-/// reboot).
+/// no burst and goes to the anchor, which its status counts heard (spec
+/// "Relay choice", After a reboot).
 #[test]
 fn a_kept_watch_trusts_its_anchor_until_a_miss() {
     let (mut b, t0, pending) = kept_watch_reboot(109);
-    let (from, to) = b.watch().expect("a watch");
+    let (from, _) = b.watch().expect("a watch");
     let mut now = t0;
     let t = from - Duration::from_millis(1);
     assert!(t > t0 + secs(1), "room before the watch");
@@ -1363,24 +1361,38 @@ fn a_kept_watch_trusts_its_anchor_until_a_miss() {
     assert!(b.neighbours.live(now).any(|(_, n)| n.id == name(80)));
     assert_eq!(usize::from(b.neighbour_counts(now).heard), live);
     let pending = send(&mut b, now);
-    assert_eq!(
-        pings(&run(
-            &mut b,
-            &mut now,
-            t + Duration::from_millis(500),
-            pending
-        )),
-        []
-    );
-    // Another relay heard since the boot, then the watch misses.
-    hear_from(&mut b, &mut now, name(81), false, false, None);
-    let seen = run(&mut b, &mut now, to + secs(1), Vec::new());
-    assert_eq!(missed(&seen).len(), 1);
-    assert_eq!(
-        b.anchor().map(|a| a.id),
-        Some(name(81)),
-        "taken at the first miss"
-    );
+    let seen = run(&mut b, &mut now, t + Duration::from_millis(500), pending);
+    assert_eq!(pings(&seen), []);
+    assert_eq!(handed(&seen).first(), Some(&name(80)), "to the anchor");
+}
+
+/// The first watch after a reboot that kept the watches counts as the
+/// second miss in a row, reckoned from the boot: a relay heard between
+/// the boot and that watch's opening is taken when it misses, unless a
+/// frame of the anchor came there too, which keeps the anchor, counted
+/// heard (spec "Relay choice", After a reboot).
+#[test]
+fn a_kept_watch_reckons_its_first_miss_from_the_boot() {
+    for anchor_heard in [false, true] {
+        let (mut b, t0, pending) = kept_watch_reboot(109);
+        let (from, to) = b.watch().expect("a watch");
+        let mut now = t0;
+        let t = from - secs(1);
+        assert!(t > t0 + secs(1), "room before the watch");
+        run(&mut b, &mut now, t, pending);
+        hear_from(&mut b, &mut now, name(81), false, false, None);
+        if anchor_heard {
+            hear_data_from_anchor(&mut b, &mut now);
+        }
+        assert!(now < from, "both before the watch");
+        let seen = run(&mut b, &mut now, to + secs(1), Vec::new());
+        assert_eq!(missed(&seen).len(), 1, "{anchor_heard}");
+        let taken = if anchor_heard { name(80) } else { name(81) };
+        assert_eq!(b.anchor().map(|a| a.id), Some(taken), "{anchor_heard}");
+        assert_eq!(b.anchor_unheard(), None, "{anchor_heard}");
+        let live = b.neighbours.live(now).count();
+        assert_eq!(usize::from(b.neighbour_counts(now).heard), live);
+    }
 }
 
 /// [`stored`], its own reboot, booted at `at` on its battery: the
