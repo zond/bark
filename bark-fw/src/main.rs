@@ -413,8 +413,8 @@ fn flashes(
 }
 
 /// The stored state: the store's page opened, the phones' records handed
-/// to the phone link, the mailbox and the first picture; the core's state
-/// and the UTC offset kept.
+/// to the phone link and the stored record to the store; the flash, the
+/// record and the UTC offset returned to the boot.
 fn read_stored(
     internal: &'static store::SharedFlash,
 ) -> (store::Flash, Option<bark_node::store::Stored>, Option<i16>) {
@@ -448,7 +448,7 @@ impl log::Log for Log {
 /// The USB device.
 #[embassy_executor::task]
 async fn usb_device(mut device: embassy_usb::UsbDevice<'static, UsbDriver>) {
-    crate::build::timed(crate::Task::Usb, device.run()).await
+    build::timed(Task::Usb, device.run()).await
 }
 
 /// The log, to the host, and what the host types: commands for the bench
@@ -461,7 +461,7 @@ async fn log_sink(class: CdcAcmClass<'static, UsbDriver>) {
 /// The bootloader from the serial port (`bark_parts::touch`).
 #[embassy_executor::task]
 async fn touch_task() {
-    crate::build::timed(crate::Task::Touch, bark_parts::touch::run()).await
+    build::timed(Task::Touch, bark_parts::touch::run()).await
 }
 
 /// The LED and the crystal while on USB (`bark_parts::power::on_usb_only`):
@@ -472,13 +472,13 @@ async fn blink(
     mpsl: &'static nrf_mpsl::MultiprotocolServiceLayer<'static>,
 ) {
     let hold = async || mpsl.request_hfclk().await.ok();
-    crate::build::timed(crate::Task::Led, bark_parts::power::on_usb_only(pin, hold)).await
+    build::timed(Task::Led, bark_parts::power::on_usb_only(pin, hold)).await
 }
 
 /// The MPSL's own work (`ble.rs`).
 #[embassy_executor::task]
 async fn mpsl_task(mpsl: &'static nrf_mpsl::MultiprotocolServiceLayer<'static>) {
-    crate::build::timed(crate::Task::Mpsl, mpsl.run()).await
+    build::timed(Task::Mpsl, mpsl.run()).await
 }
 
 /// The phone link: the controller once the image has confirmed itself
@@ -495,7 +495,7 @@ async fn phone(
     ble::MAY_START.wait().await;
     match ble::controller(parts, rng, mpsl) {
         Ok(c) => {
-            crate::build::timed(crate::Task::Phone, ble::run(spawner, c, internal, flash)).await
+            build::timed(Task::Phone, ble::run(spawner, c, internal, flash)).await
         }
         // An nRF errno, negated (`nrf_mpsl::Error`).
         Err(e) => log::error!("ble: controller {}", i32::from(e)),
@@ -505,19 +505,19 @@ async fn phone(
 /// The update over the mesh (`update::mesh`).
 #[embassy_executor::task]
 async fn mesh(flash: &'static update::Flash, internal: &'static store::SharedFlash) {
-    crate::build::timed(crate::Task::Update, update::mesh::run(flash, internal)).await
+    build::timed(Task::Update, update::mesh::run(flash, internal)).await
 }
 
 /// The board's clock chip (`clock_chip.rs`).
 #[embassy_executor::task]
 async fn clock_chip(i2c: bark_board::I2c) {
-    crate::build::timed(crate::Task::ClockChip, clock_chip::run(i2c)).await
+    build::timed(Task::ClockChip, clock_chip::run(i2c)).await
 }
 
 /// A gathered image's trial (`update::trial`).
 #[embassy_executor::task]
 async fn trial(internal: &'static store::SharedFlash) {
-    crate::build::timed(crate::Task::Trial, update::trial(internal)).await
+    build::timed(Task::Trial, update::trial(internal)).await
 }
 
 /// What the radio's task takes.
@@ -630,11 +630,11 @@ async fn screen(
     spim: embassy_nrf::Peri<'static, peripherals::TWISPI1>,
     fixed: bark_screen::Fixed<'static>,
 ) {
-    crate::build::timed(crate::Task::Screen, display::run(pins, spim, Irqs, fixed)).await
+    build::timed(Task::Screen, display::run(pins, spim, Irqs, fixed)).await
 }
 
 /// The user button (`button.rs`).
 #[embassy_executor::task]
 async fn user_button(pin: embassy_nrf::Peri<'static, peripherals::P1_10>) {
-    crate::build::timed(crate::Task::Button, button::run(pin)).await
+    build::timed(Task::Button, button::run(pin)).await
 }
