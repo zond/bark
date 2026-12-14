@@ -314,5 +314,16 @@ simpler.
      message's next copy as taken, confirmed it, and lost it. Mended:
      the hash is kept only once what the payload changed is saved, and
      the place after the hash; a kill between them costs a duplicate.
+   - Measured 2026-12-14: `scenarios/district.toml` stretched to
+     18 000 s, seeds 1 to 6, the commit before against D296. Texts read
+     through a fetch +2.0 % (+0.8 to +2.8 %); items that came +4.8 %, of
+     which 0.5 to 1.1 % came again; replies lost on the way 46 to 96 a
+     run before, 39 to 64 after, now sent again. Fetch airtime +11 %
+     (−13 to +29 %), reply airtime +11 % (−12 to +26 %): between seeds
+     the airtime of the same number of fetches varies by a third, with
+     their searches' routes. The bytes alone cost a fetch frame with its
+     ACK 6.6 % (65 to 73 bytes, SF5), a reply 1.1 to 1.8 % (4 bytes);
+     the items sent again 0.7 %; the rest of the reply airtime is the
+     4.8 % more items that came.
 5. [ ] Agents build, each in its own checkout; reviews.
 6. [ ] Simulations, then the boards and a phone.
