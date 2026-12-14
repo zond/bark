@@ -57,7 +57,10 @@ for good (`docs/compatibility-2026-11-22.md`, "The radio has no floor").
   return to a parent that rebooted into other formats; a delivery to a
   sleepy node known only from the heard table, which keeps no formats; an
   entry that shares no format, never preferred for eviction, holding a
-  place a sharing newcomer could use.
+  place a sharing newcomer could use; and, the other way, a newcomer that
+  holds mail and shares no format evicting an entry that shares one on a
+  sleepy hearer, by the table's sleepy and far steps (`GaveWay::Sleepy`,
+  `GaveWay::Far`), which ask only that it holds mail.
 
 ## Versions
 
@@ -138,14 +141,18 @@ changes, so the link's version counts one past main's, 3 (phone-link
        answer only a live entry.
      - Call sites on `unexpired`: `relay/update.rs` throughout and the
        simulator's `update.rs`; `forward.rs` `waited`; `boot.rs`
-       `relays_known`; the firmware's Neighbours page.
+       `relays_known`, the relays Status and the boot event count
+       ("the relays it knows"); the firmware's Neighbours page.
      - Call sites on `live`: `ways_on` (next hop, owner and its
        addressed node, `accepts_send`, `send_ready_at`, `bans_end`,
        `waits_alone`, `Load`), `first_hop` (the node's own message),
        `last_way_expiry` (the own message given back), `strongest_relay`,
        `burst_over`, `reach_channels` (long beats to an anchorless
        neighbour), `neighbour_counts` (Status's `heard`),
-       `highest_count_for`, `answer_due`, `status_due`.
+       `highest_count_for`, `answer_due`, `status_due`; and
+       `accepts_send`'s first-rotation test, a live relay among the live
+       neighbours (spec "Receiving DATA"), mended after the code's review:
+       it had counted `relays_known`.
      - Relay choice: `Neighbour::may_anchor`, holds mail and shares a
        format, in place of `holds_mail` wherever `anchor.rs` chooses,
        keeps or leaves (`heard_since`, `anchor_holds_mail`,
@@ -169,5 +176,5 @@ changes, so the link's version counts one past main's, 3 (phone-link
    on `d295-code`, reviews to come. Every node sends 0x01, so the
    simulator's output on `review-s4-small` seeds 1 to 3 is the same, byte
    for byte, as main's, but for the wall time. The node image grows by
-   552 bytes, from 39 blocks over the mesh to 40, the budget.
+   712 bytes, to 591 760, still 39 blocks over the mesh.
 6. [ ] Simulations, then the boards and a phone.

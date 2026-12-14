@@ -631,7 +631,10 @@ and the phone link's Neighbours do, it counts (roadmap D295).
 Not handled: a message whose next hop, owner, parent or addressed node
 shares no format with the relay that holds it, or whose formats that
 relay does not know, may wait there and go stale, and nobody is told.
-That cannot happen while every node speaks format 1 (open item O28).
+Nor does the table's eviction (below) weigh formats: a newcomer that
+holds mail and shares none may take the place of an entry that shares
+one, and an entry that shares none is not the first to go. Neither can
+happen while every node speaks format 1 (open item O28).
 
 **Expiry.** After a time without a heartbeat or an answer (demotion,
 below):
@@ -2696,7 +2699,7 @@ those of the bring-up order, `roadmap.md` Phase 2.
 | O24 | The cell's curve in the cold: a discharge bench run at 0 °C or below, and one at a relay's current, against the curve at room temperature ([the battery](node.md#the-battery)); one cell, one run so far | bench, roadmap D210 |
 | O26 | The duty-cycled receive's cycle is derived for a beat every 60 s, which no node has ([duty-cycled receive and the long preamble](#duty-cycled-receive-and-the-long-preamble)): the cycle of least current for the beats nodes send, and what a longer long preamble costs the senders | a protocol change, to be measured |
 | O27 | Whether node IDs' low bits spread as random bits, which [node identity](#node-identity) and the heartbeat interval take them to | `roadmap.md` Phase 2 |
-| O28 | A message whose next hop, owner, parent or addressed node shares no format with the relay that holds it, or whose formats it does not know, the heard table keeping none ([neighbour table](#neighbour-table), Live; `docs/format-byte-2026-12-14.md`): to be settled, with the constraints then real, before any release stops speaking a format (`docs/compatibility-2026-11-22.md`, "What a change is, by cost", 3) | before a format is dropped |
+| O28 | A message whose next hop, owner, parent or addressed node shares no format with the relay that holds it, or whose formats it does not know, the heard table keeping none; and the neighbour table's eviction, which weighs no formats ([neighbour table](#neighbour-table), Live; `docs/format-byte-2026-12-14.md`): to be settled, with the constraints then real, before any release stops speaking a format (`docs/compatibility-2026-11-22.md`, "What a change is, by cost", 3) | before a format is dropped |
 
 ## Sources
 

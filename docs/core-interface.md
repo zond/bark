@@ -662,8 +662,8 @@ implementation's own:
   it to a phone, the flash or a log, and nothing turns it back into a message.
 - The core writes the format byte, and keeps the formats each neighbour's heartbeat
   says in `Neighbour::formats`, by which `Neighbours::live` leaves out one that shares
-  none; a driver neither sets nor reads them, and the firmware's Neighbours page shows
-  them.
+  none. A driver sets none of them; the firmware reads each to show on its Neighbours
+  page, and decides nothing by it.
 - The core sets the map point flag from its own position's source and keeps each
   neighbour's in `Neighbour::map_point`.
 - The firmware's bench frames put channel 15 in a heartbeat's first byte, which nodes
