@@ -395,21 +395,18 @@ fn handle(
 /// ([`fed`]), so that it resets a node whose loop has stopped as well as
 /// one whose executor has; once, at boot.
 pub fn fed_by_loop(dog: Watchdog) {
-    let fed = match dog {
-        Watchdog::Started(handle) => Fed::Feeding(handle),
-        Watchdog::Running(dog, running) => Fed::Waiting(dog, running),
+    let (fed, from) = match dog {
+        Watchdog::Started(handle) => (Fed::Feeding(handle), ""),
+        Watchdog::Running(dog, running) => (Fed::Waiting(dog, running), ", once the image is kept"),
         Watchdog::None => {
             log::error!("watchdog: refused to start");
-            Fed::Not
+            return;
         }
     };
     log::info!(
         "watchdog: {} s, fed at each step of the node's loop{}",
         bark_image::TRIAL_SECONDS,
-        match fed {
-            Fed::Waiting(..) => ", once the image is kept",
-            _ => "",
-        }
+        from
     );
     LOOP.lock(|l| *l.borrow_mut() = fed);
 }
