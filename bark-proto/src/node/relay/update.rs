@@ -126,6 +126,11 @@ impl Gather {
             b => (1 << b) - 1,
         };
         self.done |= held & blocks;
+        self.past_held();
+    }
+
+    /// The first block it lacks moves past those it holds.
+    fn past_held(&mut self) {
         while self.block < self.image.blocks && self.holds(self.block) {
             self.block += 1;
         }
@@ -160,9 +165,7 @@ impl Gather {
             return false;
         }
         self.done |= 1 << b;
-        while self.block < self.image.blocks && self.holds(self.block) {
-            self.block += 1;
-        }
+        self.past_held();
         true
     }
 }
