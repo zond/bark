@@ -34,11 +34,11 @@ pub fn chip_config(hfclk: HfclkSource) -> Config {
     config.hfclk_source = hfclk;
     // The 32.768 kHz clock starts on the internal RC oscillator, which
     // assumes nothing about a fitted crystal; the node and the console
-    // then try the crystal. But a watchdog the
-    // loader started holds the clock running until a reset, and init
-    // writes LFCLKSRC and starts the clock even while it runs, which moves
-    // a held clock to the source written (`bark_image::lfclk`); given the
-    // source the clock runs from, it changes nothing.
+    // then try the crystal. But a watchdog the loader started holds the
+    // clock running until a reset, and init writes LFCLKSRC and starts
+    // the clock even while it runs, which moves a held clock to the
+    // source written (`bark_image::lfclk`); given the source the clock
+    // runs from, it changes nothing.
     config.lfclk_source = match lfclk::held() {
         Some(lfclk::Source::Crystal) => LfclkSource::ExternalXtal,
         Some(lfclk::Source::Rc) | None => LfclkSource::InternalRC,

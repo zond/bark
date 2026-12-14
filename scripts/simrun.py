@@ -494,9 +494,9 @@ def run_all(runs, memory, jobs, limit_kb, duration_s):
         if pid not in running:
             continue
         r, _ = running.pop(pid)
-        procs.pop(pid).returncode = os.waitstatus_to_exitcode(status)
-        memory.note(r, usage.ru_maxrss)
         code = os.waitstatus_to_exitcode(status)
+        procs.pop(pid).returncode = code
+        memory.note(r, usage.ru_maxrss)
         if code == 0:
             os.replace(str(r.out) + ".json.part", r.out.with_suffix(".json"))
             os.replace(str(r.out) + ".txt.part", r.out.with_suffix(".txt"))

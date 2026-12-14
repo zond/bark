@@ -52,7 +52,8 @@ const PARSED_AT_ONCE: usize = 64;
 
 /// What the node last asked of the GPS.
 static WANT: Signal<CriticalSectionRawMutex, Gps> = Signal::new();
-/// What the receiver has for the node, until the node takes it.
+
+/// What the receiver has for the node.
 #[derive(Clone, Copy)]
 struct News {
     /// The last fix that passed the receiver's check.
@@ -65,6 +66,7 @@ struct News {
     signal: Option<u8>,
 }
 
+/// The receiver's news, until the node takes it.
 static NEWS: Mutex<CriticalSectionRawMutex, Cell<News>> = Mutex::new(Cell::new(News {
     fix: None,
     lost: false,
@@ -80,6 +82,7 @@ fn news<R>(f: impl FnOnce(&mut News) -> R) -> R {
         r
     })
 }
+
 /// The receiver runs, its WAKEUP line high, for the discharge log
 /// (`bench/discharge.rs`): it draws some 29 mA then (spec "Sleepy nodes").
 pub static AWAKE: AtomicBool = AtomicBool::new(false);
@@ -89,6 +92,26 @@ pub static AWAKE: AtomicBool = AtomicBool::new(false);
 /// hands the node no fix, so that the board's role does not follow its
 /// fixes' wander: a carried node on battery is sleepy (roadmap D190, D152).
 const LOAD_ONLY: bool = crate::build::DISCHARGE_BENCH;
+
+/// Built with `BARK_NO_FIX=1`, a bench build: the receiver searches as
+/// the node asks and logs its fixes, but hands the node none, so that a
+/// board on a desk the sky reaches stays with no place (bench scenario
+/// `d276-no-place`). Any other value fails the build.
+pub const NO_FIX: bool = match option_env!("BARK_NO_FIX") {
+    None => false,
+    Some(v) => {
+        assert!(matches!(v.as_bytes(), b"1"), "BARK_NO_FIX is 1 or unset");
+        assert!(
+            bark_parts::update::BENCH_ONLY && cfg!(feature = "bench"),
+            "BARK_NO_FIX needs BARK_BENCH_ONLY=1 and --features bench"
+        );
+        true
+    }
+};
+
+/// Whether the node is handed the receiver's fixes, and told when they
+/// are lost.
+const HANDS_FIXES: bool = !LOAD_ONLY && !NO_FIX;
 
 /// The node's side: run the GPS as `gps` says.
 pub fn want(gps: Gps) {
@@ -357,26 +380,3 @@ async fn fixed(f: Fix, state: State, read: Instant) -> State {
     }
     State::Fixed
 }
-
-// At the file's end, so that no line above moves: a release image is the
-// same byte for byte with or without it (panics name their lines).
-
-/// Built with `BARK_NO_FIX=1`, a bench build: the receiver searches as
-/// the node asks and logs its fixes, but hands the node none, so that a
-/// board on a desk the sky reaches stays with no place (bench scenario
-/// `d276-no-place`). Any other value fails the build.
-pub const NO_FIX: bool = match option_env!("BARK_NO_FIX") {
-    None => false,
-    Some(v) => {
-        assert!(matches!(v.as_bytes(), b"1"), "BARK_NO_FIX is 1 or unset");
-        assert!(
-            bark_parts::update::BENCH_ONLY && cfg!(feature = "bench"),
-            "BARK_NO_FIX needs BARK_BENCH_ONLY=1 and --features bench"
-        );
-        true
-    }
-};
-
-/// Whether the node is handed the receiver's fixes, and told when they
-/// are lost.
-const HANDS_FIXES: bool = !LOAD_ONLY && !NO_FIX;

@@ -389,37 +389,46 @@ class Messenger {
 
   /// Reads one message from the node's inbox and keeps what it says. A
   /// summary or an item reply of no round the app keeps is dropped, as is
-  /// a fetch: none opens later.
+  /// a fetch or a payload of no form the app reads: none opens later.
   Future<void> receive(InboxMessage m) async {
     final p = m.payload;
-    final kept = switch (formOf(p)) {
-      Form.boxed || Form.introduction => await _take(m, p, mailbox: false),
-      Form.summary => await _summary(p),
-      Form.boxedItem || Form.introductionItem => await _item(m, p),
-      Form.fetch || null => false,
-    };
-    if (!kept) session.note('Inbox ${msgIdHex(m.msgId)}: of no round, dropped');
+    final String? dropped;
+    switch (formOf(p)) {
+      case Form.boxed || Form.introduction:
+        await _take(m, p, mailbox: false);
+        dropped = null;
+      case Form.summary:
+        dropped = await _summary(p) ? null : 'of no round';
+      case Form.boxedItem || Form.introductionItem:
+        dropped = await _item(m, p) ? null : 'of no round';
+      case Form.fetch:
+        dropped = 'a fetch';
+      case null:
+        dropped = 'of no form the app reads';
+    }
+    if (dropped != null) {
+      session.note('Inbox ${msgIdHex(m.msgId)}: $dropped, dropped');
+    }
   }
 
   /// Takes a boxed payload or an introduction, once: one taken already is
   /// dropped; one that opens for nobody here is kept to try again when a
   /// card comes ([_tryUnopened]). Its hash is kept only once what it
-  /// changed is saved ([MessageFile.take]). True: it is taken.
-  Future<bool> _take(
+  /// changed is saved ([MessageFile.take]).
+  Future<void> _take(
     InboxMessage m,
     List<int> p, {
     required bool mailbox,
   }) async {
     final file = session.file;
     final h = takenHash(sodium, p);
-    if (file.taken.contains(h)) return true;
+    if (file.taken.contains(h)) return;
     if (!await _open(m, p, mailbox: mailbox)) {
       await session.receiving.keepUnopened(
         Received(m.msgId, p, now(), mailbox: mailbox),
       );
     }
     await file.take(h);
-    return true;
   }
 
   /// Opens a boxed payload or an introduction and keeps what it says,

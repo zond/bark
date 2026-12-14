@@ -26,7 +26,9 @@ pub fn ppm(source: bark_image::lfclk::Source) -> u32 {
 static KEPT: Mutex<CriticalSectionRawMutex, Cell<(Utc, Option<i16>)>> =
     Mutex::new(Cell::new((Utc::new(500), None)));
 
-/// The clock the time is kept on.
+/// The clock the time is kept on, counted from the boot: the time of
+/// day's own instants, never the core's, which count from
+/// [`crate::clock::EPOCH`] before it.
 pub fn now() -> Instant {
     Instant::from_micros(embassy_time::Instant::now().as_micros())
 }

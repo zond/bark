@@ -166,7 +166,7 @@ class PhoneNotifier implements Notifier {
   Future<bool> showing(String key) async {
     try {
       final shown = await _plugin.getActiveNotifications();
-      return shown.any((n) => n.id == _textsId && n.payload == key);
+      return shown.any((n) => n.id == _textsId && n.tag == key);
     } catch (_) {
       return true;
     }

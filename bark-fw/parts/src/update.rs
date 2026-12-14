@@ -328,9 +328,10 @@ const _: () = assert!(
 );
 
 // The longest the feeding task can wait for the processor is the
-// console's `commit` (`bark-console`), which hashes a staged image in one call: 7.4 s over
-// the external flash's bus and the SHA-256 beside it. Every other stretch
-// between two awaits is under a few seconds (README, "Hangs and faults").
+// console's `commit` (`bark-console`), which hashes a staged image in one
+// call: 7.4 s over the external flash's bus and the SHA-256 beside it.
+// Every other stretch between two awaits is under a few seconds (README,
+// "Hangs and faults").
 const _: () = assert!(bark_fw_logic::watchdog::holds(
     bark_fw_logic::watchdog::crv(bark_image::TRIAL_SECONDS),
     bark_image::boot::time::bus_us(bark_image::layout::ACTIVE.len as u64)
@@ -533,10 +534,15 @@ where
     if !swap_allowed(power) {
         return Err(Refused::BatteryLow);
     }
-    match staging.take() {
-        Some(s) => s.finish().await.map_err(Refused::Stage),
-        None => Err(Refused::Nothing),
-    }
+    // Taken only now, and moved straight into `finish`: taken first and
+    // put back on a refusal, the stager took its room twice in the phone
+    // link's tasks, 3 KiB of static RAM.
+    staging
+        .take()
+        .ok_or(Refused::Nothing)?
+        .finish()
+        .await
+        .map_err(Refused::Stage)
 }
 
 /// Whether a reboot may go ahead on `power`: refused only when it would
@@ -559,7 +565,7 @@ pub async fn reboot_then<F: crate::usb_log::Format, const N: usize>(
     last: impl FnOnce(),
 ) -> ! {
     log::info!("reboot");
-    log.drained().await;
+    log.flushed_wait().await;
     last();
     cortex_m::peripheral::SCB::sys_reset()
 }

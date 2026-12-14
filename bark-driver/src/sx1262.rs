@@ -738,9 +738,10 @@ impl<C: Chip, K: Clock> Sx1262<C, K> {
         Ok(())
     }
 
-    /// From a standby or a receive left (`leave_receive`) into STDBY_RC,
-    /// the oscillator stopped.
-    async fn standby_rc(&mut self) -> Result<(), Error<C::Error>> {
+    /// From any mode into STDBY_RC, the oscillator stopped; a receive is
+    /// left as `why` says (`leave_receive`).
+    async fn standby_rc(&mut self, why: Left) -> Result<(), Error<C::Error>> {
+        self.leave_receive(why, true).await?;
         if self.held.mode == Mode::StandbyXosc {
             // It stops no sooner than the command is sent.
             let sent = self.clock.now();
@@ -950,8 +951,7 @@ impl<C: Chip, K: Clock> Sx1262<C, K> {
         if self.remeasure {
             self.measure(channel).await?;
         }
-        self.leave_receive(Left::Moving, true).await?;
-        self.standby_rc().await?;
+        self.standby_rc(Left::Moving).await?;
         self.set_frequency(channel).await?;
         self.set_packet_params(RX_PACKET).await?;
         // The cycle's wakes are cold starts, read together after it.
@@ -1193,8 +1193,7 @@ impl<C: Chip, K: Clock> Sx1262<C, K> {
     /// errors cleared, a receive, and the error word read.
     async fn probe_cold(&mut self, delay: Duration) -> Result<bool, Error<C::Error>> {
         self.ready().await?;
-        self.leave_receive(Left::Checking, true).await?;
-        self.standby_rc().await?;
+        self.standby_rc(Left::Checking).await?;
         let off_since = self.held.osc_stopped.unwrap_or(self.clock.now());
         self.clock.at(off_since + tcxo::COLD_WAIT).await;
         self.set_tcxo(delay).await?;
@@ -1205,8 +1204,7 @@ impl<C: Chip, K: Clock> Sx1262<C, K> {
         let (errors, _) = self.held.note(self.chip.errors().await)?;
         let ok = errors & START_ERRORS == 0;
         self.held.note(self.chip.clear_errors().await)?;
-        self.leave_receive(Left::Checking, true).await?;
-        self.standby_rc().await?;
+        self.standby_rc(Left::Checking).await?;
         let temp = self.chip.die_temperature().await;
         self.cold.probed(tcxo::Probe {
             delay,

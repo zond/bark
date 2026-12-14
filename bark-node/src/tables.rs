@@ -23,12 +23,17 @@ pub const MAX_LEN: usize = HEADER_LEN + NEIGHBOURS * NEIGHBOUR_LEN + RECORDS * R
 const MAGIC: [u8; 4] = *b"tabl";
 
 /// The tables' layout: tables of another are not taken, so an image that
-/// changes an entry's layout or the header's raises it. Headers written
-/// before it had the neighbour count's high byte, always 0, in its place;
-/// those of 1 had no phones, those of 2 no slot and no clock chip's
-/// reading, those of 3 no role byte and no rotations byte in a neighbour
-/// entry.
+/// changes an entry's layout or the header's raises it.
 const VERSION: u8 = 4;
+
+/// Where the header's fields lie: the magic, the layout, the neighbour and
+/// record counts, the µs to the header's write, the check, then the phones'
+/// bytes, the kept slot and the clock chip's reading, and the used byte.
+const VERSION_AT: usize = MAGIC.len();
+const NEIGHBOURS_AT: usize = VERSION_AT + 1;
+const RECORDS_AT: usize = NEIGHBOURS_AT + 2;
+const WRITTEN_AT: usize = RECORDS_AT + 2;
+const CHECK_AT: usize = WRITTEN_AT + 4;
 
 /// Bytes the application keeps of its phones in the header: each paired
 /// record's tag and what it was given back and has not read, and the next
@@ -36,7 +41,7 @@ const VERSION: u8 = 4;
 /// record's number, a message's ID, why and a wait, 10 bytes each, and one.
 pub const PHONES_LEN: usize = 1 + bark_link::phones::RECORDS * 10;
 
-const PHONES: usize = 13 + CHECK_LEN;
+const PHONES: usize = CHECK_AT + CHECK_LEN;
 
 /// Bytes of the clock chip's reading at the taking, which the firmware
 /// encodes (`bark_fw_logic::clock_chip::Taken`).
@@ -105,12 +110,12 @@ impl Header {
     /// Its bytes.
     pub fn encode(&self) -> [u8; HEADER_LEN] {
         let mut b = [0xFF; HEADER_LEN];
-        b[0..4].copy_from_slice(&MAGIC);
-        b[4] = VERSION;
-        b[5..7].copy_from_slice(&self.neighbours.to_be_bytes());
-        b[7..9].copy_from_slice(&self.records.to_be_bytes());
-        b[9..13].copy_from_slice(&self.written_us.to_be_bytes());
-        b[13..PHONES].copy_from_slice(&self.check);
+        b[..VERSION_AT].copy_from_slice(&MAGIC);
+        b[VERSION_AT] = VERSION;
+        b[NEIGHBOURS_AT..RECORDS_AT].copy_from_slice(&self.neighbours.to_be_bytes());
+        b[RECORDS_AT..WRITTEN_AT].copy_from_slice(&self.records.to_be_bytes());
+        b[WRITTEN_AT..CHECK_AT].copy_from_slice(&self.written_us.to_be_bytes());
+        b[CHECK_AT..PHONES].copy_from_slice(&self.check);
         b[PHONES..PHONES + PHONES_LEN].copy_from_slice(&self.phones);
         b[KEPT..KEPT + KEPT_LEN].copy_from_slice(&kept_bytes(self.slot, &self.clock));
         b[USED_AT] = if self.used { 0 } else { 0xFF };
@@ -130,23 +135,23 @@ impl Header {
             }),
         };
         let h = Header {
-            neighbours: u16::from_be_bytes([b[5], b[6]]),
-            records: u16::from_be_bytes([b[7], b[8]]),
-            written_us: u32::from_be_bytes([b[9], b[10], b[11], b[12]]),
+            neighbours: u16::from_be_bytes(b[NEIGHBOURS_AT..RECORDS_AT].try_into().ok()?),
+            records: u16::from_be_bytes(b[RECORDS_AT..WRITTEN_AT].try_into().ok()?),
+            written_us: u32::from_be_bytes(b[WRITTEN_AT..CHECK_AT].try_into().ok()?),
             phones: b[PHONES..PHONES + PHONES_LEN].try_into().ok()?,
             slot,
             clock: k[5..].try_into().ok()?,
             used: b[USED_AT] != 0xFF,
-            check: b[13..PHONES].try_into().ok()?,
+            check: b[CHECK_AT..PHONES].try_into().ok()?,
         };
         let fits = usize::from(h.neighbours) <= NEIGHBOURS && usize::from(h.records) <= RECORDS;
-        (b[0..4] == MAGIC && b[4] == VERSION && fits).then_some(h)
+        (b[..VERSION_AT] == MAGIC && b[VERSION_AT] == VERSION && fits).then_some(h)
     }
 
     /// Whether `b` is a header of another layout, which is no erased or
     /// torn region: tables to drop.
     pub fn of_another_layout(b: &[u8; HEADER_LEN]) -> bool {
-        b[0..4] == MAGIC && b[4] != VERSION
+        b[..VERSION_AT] == MAGIC && b[VERSION_AT] != VERSION
     }
 
     /// The entries it counts.
@@ -440,18 +445,18 @@ mod tests {
     #[test]
     fn tables_of_another_layout_keep_nothing() {
         let mut b = written(&entries(), 0);
-        b[4] = 0;
+        b[VERSION_AT] = 0;
         assert!(read(&b).is_none(), "a header from before the version");
-        b[4] = 1;
+        b[VERSION_AT] = 1;
         assert!(read(&b).is_none(), "a header from before the phones");
-        b[4] = 2;
+        b[VERSION_AT] = 2;
         assert!(read(&b).is_none(), "a header from before the clock chip");
-        b[4] = 3;
+        b[VERSION_AT] = 3;
         assert!(read(&b).is_none(), "a header from before the role byte");
         assert!(Header::of_another_layout(
             &b[..HEADER_LEN].try_into().unwrap()
         ));
-        b[4] = VERSION + 1;
+        b[VERSION_AT] = VERSION + 1;
         assert!(read(&b).is_none());
         let header = |b: &[u8]| -> [u8; HEADER_LEN] { b[..HEADER_LEN].try_into().unwrap() };
         assert!(Header::of_another_layout(&header(&b)));

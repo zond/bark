@@ -27,10 +27,6 @@ pub mod utc;
 
 pub use sx1262::TxTiming;
 
-use bark_proto::{
-    Action, AppCommand, AppEvent, Core, Duration, Event, Frame, Instant, MsgId, NodeId, Platform,
-    Position, SkipCause, Stored, Trace, UpdateStore, MAX_FRAME,
-};
 use core::fmt::Display;
 use core::future::pending;
 
@@ -39,6 +35,10 @@ use bark_proto::sniff::LONG_PREAMBLE_SYMBOLS;
 use bark_proto::time::earlier;
 use bark_proto::update::{Image, Piece};
 use bark_proto::wire::{Packet, MAX_PAYLOAD};
+use bark_proto::{
+    Action, AppCommand, AppEvent, Core, Duration, Event, Frame, Instant, MsgId, NodeId, Platform,
+    Position, SkipCause, Stored, Trace, UpdateStore, MAX_FRAME,
+};
 use embassy_futures::select::{select3, Either3};
 
 /// Airtime of the longest frame with the long preamble: the longest a check
@@ -275,8 +275,9 @@ pub enum Report {
     /// sent at the change.
     NoFix,
     /// The receiver's latest reading, the mean C/N0 of the satellites it
-    /// used, the fix kept or dropped; 0 as it comes to rest
-    /// (`Platform::Signal`, [`gnss::Fix::signal`]).
+    /// used, the fix kept or dropped; none while it rests, as the core
+    /// keeps the last with its age (`Platform::Signal`,
+    /// [`gnss::Fix::signal`]).
     Signal(u8),
     /// A person at the node forces the other role
     /// (`Platform::ForceRole`).
@@ -444,22 +445,11 @@ pub struct Stats {
 ///
 /// A slot heartbeat skipped for a busy channel on all 13 channels, over 13
 /// slots, with no check found clear and followed by its transmission
-/// between (spec "Heartbeat"). Each skip followed every check its slot had
-/// time for, a random 0–200 ms apart until the lateness: five or more where
-/// nothing held them, but as few as one where a reception held checks, or
-/// another heartbeat or the node's own sends held the first, until near
-/// the lateness. At the 35 % airtime a channel carries (spec "Capacity and
-/// sizing") a working radio so reads one slot by chance at most 0.35^5,
-/// about 1/200, and 13 in a row at most 0.35^65, about 10^-30; only where
-/// every slot's checks were so held, 13 slots running, could it be
-/// 0.35^13, about 10^-6. The count rests on the run: any check found clear and
-/// followed by its transmission ends it, so 13 slots of busy checks and
-/// none clear means the radio reads wrong, and it is reset
-/// (`docs/radio-recovery-2026-11-10.md`). A skip for another cause says
-/// nothing of the radio: it neither counts nor ends the run, so it puts
-/// the reset off until its channel comes round again, 13 slots on. A burst's heartbeats go on every channel within a
-/// second, where one passing signal could fill the mask, and a sleepy node
-/// has no slots.
+/// between, means the radio reads wrong, and it is reset (spec
+/// "Heartbeat"). A working radio reads so by chance at most about 10^-6,
+/// and where its checks were not held about 10^-30; a skip for another
+/// cause neither counts nor ends the run, and a burst's heartbeats do not
+/// count (`docs/radio-recovery-2026-11-10.md`, "What changed").
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct BusyRun {
     /// The channels a heartbeat was skipped on, as a mask by index.
@@ -1328,12 +1318,9 @@ impl<C: WithBattery, R: Radio, K: Clock, A: Host> Driver<C, R, K, A> {
         // Back to the resting channel before the core hears of it; a
         // failure here is retried by the next step.
         let _ = self.listen_resting().await;
-        // A bench build logs when the core asked, when the driver began
-        // the transmission, when the chip was told to send, when it was
-        // done and the airtime, all on the core's clock: the frame's
-        // start is the end less the airtime, which against when it was
-        // asked measures `radio::TX_START`. Once the radio listens again,
-        // so that the line does not keep it deaf.
+        // A bench build logs the send's times, which measure
+        // `radio::TX_START`, after the listen, so that the line keeps no
+        // receiver deaf.
         if let (Some(((called, t), frame)), true) = (sent, cfg!(feature = "bench")) {
             let settx = called + t.prepare;
             log::info!(

@@ -467,8 +467,8 @@ over the mesh sends it in, the table's among them, and its static RAM,
 and fails past a budget of 40 blocks, under the 48 the update carries
 (`BUDGET_BLOCKS` in the script says why and what to do when it is
 reached); CI runs it on the release build. On 2026-12-14 the node image
-is 593 192 B of flash, 39 blocks, with 215 752 B of static RAM, which
-leaves the stack 45 368 B.
+is 593 048 B of flash, 39 blocks, with 215 688 B of static RAM, which
+leaves the stack 45 432 B.
 
 The same line counts what the radio heard since boot: `frames` passed
 their CRC, and `failed` began and gave no frame, split into
