@@ -254,9 +254,9 @@ error more, about 1.07 s. With the time away bounded only, the wait
 starts again at the boot, and the phone waits at most the time away's
 bound and 1 s more. After the reboot the node asked for, that bound is
 the time from the moment it took what it keeps, before it writes it and
-ends its links, to the reset, and 2 s, or 66.6 s with a swap; after a
+ends its links, to the reset, and 2 s, or 66.7 s with a swap; after a
 swap without that reboot, the time from that moment to the tables'
-write, and 1 333.2 s. The
+write, and 1 333.4 s. The
 message a node keeps across such a reboot, its application's own not yet
 taken, it offers again itself when it is given back busy or for no
 neighbour, and tells the phone that sent it only of no way; no other

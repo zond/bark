@@ -49,8 +49,8 @@ pub const fn swap_us(length: u32) -> u64 {
 const PAGE_MAX_MORE_US: u64 = (ERASE_MAX_US - ERASE_TYP_US) as u64
     + (PAGE / PROGRAM_PAGE * (PROGRAM_MAX_US - PROGRAM_TYP_US)) as u64;
 
-/// [`swap_us`] with every external flash time at its maximum, 58.2 s to
-/// 65.6 s.
+/// [`swap_us`] with every external flash time at its maximum, 58.3 s to
+/// 65.7 s, rounded up.
 pub const fn swap_max_us(length: u32) -> u64 {
     swap_us(length) + (ACTIVE.len / PAGE) as u64 * PAGE_MAX_MORE_US
 }
@@ -106,6 +106,21 @@ mod tests {
         assert_eq!(PAGE_MAX_MORE_US, 2_000 + 16 * 1_700);
         assert_eq!(swap_max_us(0) / 100_000, 582);
         assert_eq!(swap_max_us(ACTIVE.len) / 100_000, 656);
+    }
+
+    /// The bounds the spec states, rounded up to a tenth of a second: a
+    /// swap at the slot's longest with the bootloader, 66.7 s; without the
+    /// mark, two of them and two watchdog periods, 1 333.4 s (spec "Updates
+    /// over the mesh", the install).
+    #[test]
+    fn the_specs_bounds() {
+        let tenths = |us: u64| us.div_ceil(100_000);
+        assert_eq!(tenths(swap_max_us(0)), 583);
+        assert_eq!(tenths(swap_max_us(ACTIVE.len)), 657);
+        let swap = reset_to_clock_max_us(Some(ACTIVE.len));
+        assert_eq!(tenths(swap), 667);
+        assert_eq!(tenths(to_reset_max_us(None, 0) + swap), 13_334);
+        assert_eq!(reset_to_clock_max_us(None), 2_000_000);
     }
 
     #[test]
