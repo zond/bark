@@ -166,19 +166,13 @@ enum Burst {
         from: Instant,
         marks: Marks,
     },
-    /// Its heartbeats go one after another, `left` of them still to go;
-    /// the first began at `began`, the last handed to the radio at `sent`.
+    /// Its heartbeats go one after another, `left` of them still to go.
     Going {
         left: u8,
-        began: Instant,
-        sent: Instant,
         marks: Marks,
     },
-    /// Its first heartbeat began at `began`, its last at `last`; it runs
-    /// until its answers are in, at `ends`.
+    /// Its heartbeats went; it runs until its answers are in, at `ends`.
     Running {
-        began: Instant,
-        last: Instant,
         ends: Instant,
     },
 }
@@ -977,8 +971,6 @@ impl Node {
                         }
                         self.radio.beacon.ping.burst = Burst::Going {
                             left: CHANNELS,
-                            began: now,
-                            sent: now,
                             marks,
                         };
                         self.ask_after_burst();
@@ -1280,10 +1272,6 @@ impl Node {
         if hb.section.is_some() {
             self.section_sent(now, channel);
         }
-        if let (Beat::Burst, Burst::Going { sent, .. }) = (beat, &mut self.radio.beacon.ping.burst)
-        {
-            *sent = now;
-        }
         if let Some(slot) = plan.slot {
             self.radio.beacon.sending = Some(SlotSent {
                 on_time: plan.timing.is_none(),
@@ -1431,29 +1419,15 @@ impl Node {
     /// stands for a beat that is due (spec "Heartbeat", "Beats").
     fn burst_sent(&mut self, channel: Channel, sent: bool, now: Instant) {
         // Of a burst that ended while it went.
-        let Burst::Going {
-            left,
-            began,
-            sent: last,
-            marks,
-        } = self.radio.beacon.ping.burst
-        else {
+        let Burst::Going { left, marks } = self.radio.beacon.ping.burst else {
             return;
         };
         let left = left - 1;
-        let at = if sent { last } else { now };
         self.radio.beacon.ping.burst = match left {
             0 => Burst::Running {
-                began,
-                last: at,
                 ends: now + burst_tail(&self.config),
             },
-            _ => Burst::Going {
-                left,
-                began,
-                sent: last,
-                marks,
-            },
+            _ => Burst::Going { left, marks },
         };
         if left == 0 && sent && channel == self.home && marks.says_change {
             self.radio.beacon.change = None;
