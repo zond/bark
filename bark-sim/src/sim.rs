@@ -636,8 +636,15 @@ impl Sim {
                     && Stream::new(sc.seed, Purpose::Places, i as u64).chance(sc.places.none)
             })
             .collect();
+        // A node above every release runs a version above them, as a
+        // board built from a later image does.
+        let mut versions = vec![base.node.version; n];
+        for name in sc.update.iter().flat_map(|u| &u.above) {
+            versions[resolve(&placed, name)? as usize] = crate::update::ABOVE;
+        }
         let config_for = |i: usize| Config {
             node: NodeFacts {
+                version: versions[i],
                 position: match unplaced[i] {
                     true => Position::default(),
                     false => positions[i],

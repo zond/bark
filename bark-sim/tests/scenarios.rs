@@ -1440,8 +1440,8 @@ fn a_relay_whose_home_reads_loud_moves() {
 
 /// The twin of the bench's S2 (`scenarios/bench/s2-silenced.toml`): the
 /// relay silenced at 5 410 s is the one S held as its anchor then, and the
-/// same relay comes back at 6 000 s; S, above the release, gathers
-/// nothing, while A and C install it.
+/// same relay comes back at 6 000 s; S, above the release, runs a version
+/// above it and gathers nothing, while A and C install it.
 #[test]
 fn the_anchor_named_by_its_sleepy_node_is_silenced_and_back() {
     let sc = scenario("bench/s2-silenced.toml");
@@ -1451,6 +1451,8 @@ fn the_anchor_named_by_its_sleepy_node_is_silenced_and_back() {
     sim.trace_to(Box::new(std::fs::File::create(&file).unwrap()));
     // Relays first, in file order: A, B, C; then S.
     let s = 3;
+    let next = sim.update().expect("an update").next.version;
+    assert!(sim.relay(s).config().node.version > next);
     sim.run_until(at(5409));
     let anchor = sim.relay(s).anchor().expect("S has an anchor").id;
     let a = (0..3)

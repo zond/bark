@@ -933,7 +933,9 @@ pub struct UpdateSpec {
     /// When the relay is given a second release, one version up, seconds;
     /// `None` for none.
     pub next_at_s: Option<f64>,
-    /// Nodes that run a version above every release, and so take none.
+    /// Nodes that run a version above every release (`update::ABOVE`),
+    /// and so take none: their cores seek no image their version is not
+    /// below.
     pub above: Vec<String>,
 }
 

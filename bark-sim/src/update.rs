@@ -18,6 +18,14 @@ use std::fmt::Write;
 /// The version a forger's sections name: far above any release.
 pub const FORGED: u32 = 0x7fff_ffff;
 
+/// The version of the release a run gives its first relay; a second
+/// release is one up.
+pub const RELEASE: u32 = 2;
+
+/// The version a node runs that is above every release a run gives
+/// (`scenario::UpdateSpec::above`): above the second.
+pub const ABOVE: u32 = RELEASE + 2;
+
 /// How often a row of the series is taken.
 pub const SAMPLE_US: u64 = 600_000_000;
 
@@ -155,16 +163,13 @@ pub struct UpdateRun {
     sleepers: HashMap<u32, Vec<u32>>,
     /// The last heartbeat each node heard, its sender and when.
     beat_from: HashMap<u32, (u64, Instant)>,
-    /// Per node, whether it runs a version above every release, and so
-    /// takes none offered (`scenario::UpdateSpec::above`).
-    pub above: Vec<bool>,
 }
 
 impl UpdateRun {
     pub fn new(image_bytes: u32, holder: u32, at: Instant, nodes: usize) -> UpdateRun {
         let needs = blocks(image_bytes);
         let image = Image {
-            version: 2,
+            version: RELEASE,
             blocks: needs.len() as u8,
             last: *needs.last().expect("blocks") as u8,
             key: 0,
@@ -229,7 +234,6 @@ impl UpdateRun {
             proved_after: Vec::new(),
             sleepers: HashMap::new(),
             beat_from: HashMap::new(),
-            above: vec![false; nodes],
         }
     }
 
@@ -288,13 +292,13 @@ impl UpdateRun {
         Some(forger)
     }
 
-    /// The policy takes every image offered, unless its node runs a
-    /// version above it.
+    /// The policy takes every image offered; a node that runs a version
+    /// above it is offered none, by its core.
     pub fn offered(&mut self, node: u32, image: Image) -> bool {
         if image == self.forged {
             self.forged_offered.insert(node);
         }
-        !self.above[node as usize]
+        true
     }
 
     /// The core seeks `image`'s table: the pieces kept are those of the
@@ -810,9 +814,6 @@ impl Sim {
         };
         let at = Instant::ZERO + secs(u.at_s.unwrap_or_else(|| sc.settled_s()));
         let mut run = crate::update::UpdateRun::new(u.image_bytes, holder, at, self.xy.len());
-        for name in &u.above {
-            run.above[resolve(placed, name)? as usize] = true;
-        }
         if let Some(name) = &u.forger {
             let until = u
                 .forged_until_s
