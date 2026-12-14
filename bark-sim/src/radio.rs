@@ -303,17 +303,20 @@ impl Sim {
         let margin = self.margin_on();
         for i in 0..self.links.row(src).len() {
             let l = self.links.row(src)[i];
+            if !self.reach(src, l.rx) {
+                continue;
+            }
+            if let Some(sleepy) = beat {
+                self.nodes[l.rx as usize]
+                    .beats
+                    .push(start, end, ch.index(), sleepy);
+            }
             if !margin && !self.hears(l.rx, ch.index()) {
-                if let Some(sleepy) = beat {
-                    self.nodes[l.rx as usize]
-                        .beats
-                        .push(start, end, ch.index(), sleepy);
-                }
                 self.arrive_unheard(l.rx, tx_key, ch.index(), end, i as u32);
                 continue;
             }
             let dbm = self.links.rx_dbm(&l, ch);
-            if self.margin_on() {
+            if margin {
                 self.margin_rx(tx_key, l.rx, dbm);
             }
             let a = Arrival {
@@ -326,14 +329,7 @@ impl Sim {
                 frame: true,
                 link: u32::MAX,
             };
-            if let Some(sleepy) = beat {
-                self.nodes[l.rx as usize]
-                    .beats
-                    .push(start, end, ch.index(), sleepy);
-            }
-            if self.reach(src, l.rx) {
-                self.arrive(l.rx, a, Some(packet));
-            }
+            self.arrive(l.rx, a, Some(packet));
         }
         // Links with a walker at either end, worked out now and kept for
         // the frame's end.
@@ -342,7 +338,10 @@ impl Sim {
         };
         let extra = walks.links_from(src, start, ch, &self.xy, &self.sites);
         for l in &extra {
-            if self.margin_on() {
+            if !self.reach(src, l.rx) {
+                continue;
+            }
+            if margin {
                 self.margin_rx(tx_key, l.rx, l.dbm);
             }
             let a = Arrival {
@@ -360,9 +359,7 @@ impl Sim {
                     .beats
                     .push(start, end, ch.index(), sleepy);
             }
-            if self.reach(src, l.rx) {
-                self.arrive(l.rx, a, Some(packet));
-            }
+            self.arrive(l.rx, a, Some(packet));
         }
         if let Some(tx) = self.txs[slot as usize].as_mut() {
             tx.extra = extra;
@@ -833,14 +830,14 @@ impl Sim {
     }
 
     /// A frame over the `link`-th link of its sender's row reaches `b`,
-    /// which does not hear its channel: placed as [`Sim::arrive`] places
-    /// it at a receiver on another channel, without its power, which is
-    /// worked out if `b` comes to hear the channel while the frame is on
-    /// the air ([`Sim::hear`]). It keeps its place among `b`'s signals,
-    /// since the order they are summed in is part of the result.
+    /// in its reach ([`Sim::reach`]) but not hearing its channel: placed
+    /// as [`Sim::arrive`] places it at a receiver on another channel,
+    /// without its power, which is worked out if `b` comes to hear the
+    /// channel while the frame is on the air ([`Sim::hear`]). It keeps its
+    /// place among `b`'s signals, since the order they are summed in is
+    /// part of the result.
     fn arrive_unheard(&mut self, b: u32, key: u64, channel: u8, end: Instant, link: u32) {
-        let st = &self.nodes[b as usize];
-        if !st.alive || !st.present {
+        if !self.nodes[b as usize].alive {
             return;
         }
         self.settle(b);

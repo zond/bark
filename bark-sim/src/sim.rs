@@ -2517,6 +2517,32 @@ mod tests {
         assert_eq!(sim.checks.dark_since(n), dark);
     }
 
+    /// Two sleepy nodes out of reach together put their heartbeats on
+    /// the air to each other alone: the relay that hears them both in
+    /// reach meets none of them while they are out, anchorless or not.
+    #[test]
+    fn a_group_out_of_reach_together_is_not_met_by_others() {
+        let mut sc = Scenario::new("walk-out", 1, 2000.0)
+            .point("R", crate::scenario::RoleSpec::Relay, 0.0, 0.0)
+            .point("S1", crate::scenario::RoleSpec::Leaf, 50.0, 0.0)
+            .point("S2", crate::scenario::RoleSpec::Leaf, 60.0, 0.0)
+            .link("R", "S1", -90.0)
+            .link("R", "S2", -90.0)
+            .link("S1", "S2", -80.0);
+        sc.dark_groups.push(crate::scenario::DarkGroup {
+            near: "S1".into(),
+            count: 2,
+            at_s: 600.0,
+            for_s: 1800.0,
+            together: true,
+        });
+        let mut sim = Sim::new(&sc).unwrap();
+        sim.run_until(Instant::ZERO + secs(2000.0));
+        let met = sim.nodes[0].beats.beats.iter();
+        let late = met.filter(|b| b.0 > Instant::ZERO + secs(600.0));
+        assert_eq!(late.count(), 0);
+    }
+
     /// A relay whose GPS jumps beyond the hearing radius is handed the fix
     /// unchecked, and with the checks the jump is refused as far from every
     /// neighbour; a drift inside the radius passes. The fault begins once
