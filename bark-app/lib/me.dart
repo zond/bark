@@ -64,8 +64,7 @@ class MeState {
 
   /// For each of [rounds], the places of the items whose check held under
   /// it and which the app has taken, place p in bit p − 1: what the next
-  /// fetch to that home confirms (spec "Mailbox", What came). Optional,
-  /// as the last release's `me.json` has none.
+  /// fetch to that home confirms (spec "Mailbox", What came).
   final List<int> places;
 
   /// The node ID, in hex, of the home [rounds] went to; a fetch to
@@ -124,21 +123,14 @@ class MeState {
        ],
        left = [...left];
 
-  /// A file without the home's key, what the home reads, a home being
-  /// left or the homes left has the person's own home, if any, and leaves
-  /// and has left none. One without places, as the last release wrote,
-  /// has none of its rounds' taken, and its rounds went to its home.
+  /// The home's key, what the home reads, a home being left, the homes
+  /// left and where the rounds went are written only when there are any.
   static MeState fromJson(Map<String, dynamic> j) => MeState(
     parseHex(j['seed'] as String)!,
     name: j['name'] as String,
     home: _address(j['home']),
-    places: (j['places'] as List? ?? const []).cast<int>(),
-    roundsAt:
-        j['roundsAt'] as String? ??
-        switch (_address(j['home'])) {
-          null => null,
-          final h => hex(h.id),
-        },
+    places: (j['places'] as List).cast<int>(),
+    roundsAt: j['roundsAt'] as String?,
     nodeAddress: _address(j['nodeAddress']),
     nodeAt: j['nodeAt'] as int,
     cardTime: j['cardTime'] as int,
@@ -371,7 +363,7 @@ class Me extends ChangeNotifier {
     _take(
       MeState(
         f.seed,
-        // A file from an app before names were cut may hold a longer one.
+        // Cut as a name typed here is, as the file comes from outside.
         name: PersonCard.fitName(f.name),
         home: f.home?.address,
         givenKey: given == null || hex(given) == hex(k.mailbox.extractBytes())
@@ -630,8 +622,8 @@ class Leaving {
       ..at = time(j['at'])
       ..items = j['items'] as int?
       ..remaining = j['remaining'] as int
-      ..places = j['places'] as int? ?? 0
-      ..quiet = j['quiet'] as int? ?? 0
+      ..places = j['places'] as int
+      ..quiet = j['quiet'] as int
       ..leaveRound = j['leaveRound'] as int?
       ..leaveAt = time(j['leaveAt']);
   }
