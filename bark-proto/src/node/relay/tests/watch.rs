@@ -1648,3 +1648,28 @@ fn a_reboot_s_listen_takes_no_known_relay_heard_again_only_from_another_channel(
     assert_eq!(listens(&seen).1, [Listened::Anchorless]);
     assert_eq!(r.anchor().map(|a| a.id), None);
 }
+
+/// A sleepy node whose anchor was last heard longer ago than a relay's
+/// entry lasts, counting the time away, keeps the anchor's entry across a
+/// reboot it closed for: an anchor's entry never expires (spec "Relay
+/// choice"), and with the time away measured it keeps its watches.
+#[test]
+fn the_anchor_s_entry_outlasts_a_reboot_however_old() {
+    let (r, heard) = watching(131);
+    let kept: Vec<_> = r.remembered(heard).collect();
+    let away = secs(600);
+    let t0 = heard + away;
+    let mut b = stored(true, 131);
+    let given = crate::Away {
+        shorter: away,
+        longer: Some(away + Duration::from_millis(100)),
+    };
+    b.rebooted(given, None, t0);
+    for k in &kept {
+        b.remember(k, t0);
+    }
+    assert!(b.neighbours.get(name(80)).is_some(), "the anchor's entry");
+    boot_at(&mut b, t0);
+    assert!(b.listen_since().is_none(), "it keeps its watches");
+    assert!(b.watch_at().is_some());
+}
