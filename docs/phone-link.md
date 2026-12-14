@@ -138,7 +138,7 @@ and its characteristics in the order of this table, `000f` unused:
 | | | write | utc(4) offset(2) | 6 |
 | Home | `28bc0009-…` | read | set(1) mine(1) oldest(3) newest(3) | 8 |
 | | | write | 0 to clear; 1 then key(32) sent(4) to set | 1, 37 |
-| Neighbours | `28bc000a-…` | read | next(1) floor(1) own(7) entry_len(1), then per neighbour id(6) position(7) rssi(2) age(2) flags(1) | 10–244 |
+| Neighbours | `28bc000a-…` | read | next(1) floor(1) own(7) formats(1) entry_len(1), then per neighbour id(6) position(7) rssi(2) age(2) flags(1) formats(1) | 11–239 |
 | | | write | slot(1) | 1 |
 | Update | `28bc000b-…` | read | state(1) refused(1) held(4) version(4) hash(32) | 42 |
 | | | write | 0 then header(256) to begin; 1 to commit; 2 to reboot | 257, 1 |
@@ -347,18 +347,22 @@ holds, 0 when none.
 
 **Neighbours.** The node's neighbour table
 ([neighbour table](protocol.md#neighbour-table)), paged. The app writes a slot of the
-table, 0 first; a read gives the live neighbours in that slot and after
-it, as many as fit, 13, and the slot to write next, 0 at the table's end.
+table, 0 first; a read gives the neighbours whose entries have not
+expired, live or not ([neighbour table](protocol.md#neighbour-table)), in
+that slot and after it, as many as fit, 12, and the slot to write next, 0
+at the table's end.
 The slot read from is 0 at each connection. A neighbour keeps its slot
 while it stays in the table. A read starts with the slot to write next,
 the node's noise floor in dBm, signed ([busy estimate](protocol.md#busy-estimate)),
 the node's own position, zero while it has none (for a sleepy node not its
-address; [position](protocol.md#position)), and the bytes of each neighbour, 18, by
+address; [position](protocol.md#position)), the formats it speaks, as its heartbeat's
+second byte ([packet formats](protocol.md#packet-formats)), and the bytes of each neighbour, 19, by
 which the app steps. Each neighbour: its ID, its position, zero while the
 node knows no position to rebuild it near
 ([positions on the wire](protocol.md#positions-on-the-wire)), `rssi_ema` in
 tenths of a dBm, signed, the whole seconds since it was last heard, at
-most 65 535, and its flags:
+most 65 535, its flags, and the formats it speaks, from its last
+heartbeat:
 
 | | |
 |---|---|
@@ -370,6 +374,14 @@ most 65 535, and its flags:
 | bit 5 | carried |
 | bit 6 | its last heartbeat told it anchorless |
 | bit 7 | it has taken a message from this node |
+
+A neighbour that shares no format with the node the app marks on the
+map, asks no status of (Ask, below), and says which of the two needs an
+update, the one whose newest format is lower, a newest of 0 above any:
+"This node needs an update." or "That node needs an update."; where both
+are 0, "Different software." The line is in that neighbour's details,
+and on the map while any neighbour is so, once for each that holds
+(roadmap D295).
 
 While the map is open the app reads Neighbours again at each notification
 of Status.
@@ -483,7 +495,7 @@ An app and a node serve each other when each side's version is at least
 the other's oldest. When they do not, the node answers Recipient's write
 with the ATT error 0x82, incompatible, and ends the link, and the app
 tells the person which side to update (roadmap D177). This specification
-is link version 2, and each side's oldest is its own version (roadmap
+is link version 3, and each side's oldest is its own version (roadmap
 D188).
 
 A later version may add characteristics and append fields to the values
