@@ -24,7 +24,7 @@ use bark_proto::WireId;
 
 use crate::flash_ring::{took, FlashRing, Op, Region, PAGE_LEN};
 use crate::mailbox::{Arrival, Mailbox, Person, Ring, Search, Step, SLOT_LEN};
-use crate::seal::{self, Fetch, Form};
+use crate::seal::{self, Came, Fetch, Form};
 use crate::vectors::fixture;
 use crate::MAX_PAYLOAD;
 
@@ -225,6 +225,18 @@ impl Run<'_> {
                 ctx()
             );
         }
+        // Marks a fetch confirmed are in the index at once, and on the flash
+        // or in its queue once none waits for room.
+        if !m.marks_waiting() {
+            for i in 0..PLACES {
+                assert_eq!(
+                    m.marked_count(i),
+                    fresh.marked_count(i),
+                    "marks of {i}\n{}",
+                    ctx()
+                );
+            }
+        }
         let counts = (0..PLACES).map(|i| m.unread_count(i)).collect::<Vec<_>>();
         if let Some(all) = m.counts() {
             assert_eq!(&all[..PLACES], &counts[..], "counts\n{}", ctx());
@@ -236,7 +248,8 @@ impl Run<'_> {
     }
 
     /// A fetch at the running mailbox and at a fresh one: their summaries
-    /// say the same counts.
+    /// say the same counts, unless it confirms what came of the round
+    /// before, which the fresh one, as after a reboot, has forgotten.
     fn fetch(&mut self, i: usize, key: [u8; 32], sent: u32) {
         self.all();
         let snap = self.flash.borrow().clone();
@@ -244,10 +257,19 @@ impl Run<'_> {
         for j in 0..PLACES {
             fresh.set_person(j, self.m.person(j));
         }
+        let came = match self.r.chance(50) {
+            true => Came {
+                round: sent - 1,
+                places: self.r.next() as u32,
+            },
+            false => Came::NONE,
+        };
+        self.log.push(format!("  saying {came:?}"));
         let f = Fetch {
             sent,
             address: fixture().away,
             recipient: 9,
+            came,
             command: None,
         }
         .seal(&key, fixture().home.node, 7);
@@ -256,7 +278,7 @@ impl Run<'_> {
         assert_eq!(a, b, "arrival of fetch\n{}", self.ctx());
         let x = summary(&mut self.m, i, &key, sent);
         let y = summary(&mut fresh, i, &key, sent);
-        if let (Some(x), Some(y)) = (x, y) {
+        if let (Some(x), Some(y), Came::NONE) = (x, y, came) {
             assert_eq!(
                 (x.items, x.remaining),
                 (y.items, y.remaining),
@@ -379,7 +401,7 @@ fn run(seed: u64, faults: u64) {
                 sent[i] += 1;
                 t.log.push(format!("fetch by {i} sent={}", sent[i]));
                 t.fetch(i, key, sent[i]);
-                // Some replies handed, their marks queued; some given back.
+                // Some replies handed, some given back.
                 let mut out = [0u8; MAX_PAYLOAD];
                 for _ in 0..t.r.below(40) {
                     let Some(o) = t.m.next(&mut out) else { break };

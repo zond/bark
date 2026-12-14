@@ -390,11 +390,16 @@ pub fn json() -> String {
         ],
     ));
 
-    // Alice, away, fetches from her home node.
+    // Alice, away, fetches from her home node, saying that places 1 and 3
+    // of her round before came.
     let fetch = Fetch {
         sent: 1_000_500,
         address: f.away,
         recipient: seal::recipient(&f.alice.identity, f.away.node),
+        came: seal::Came {
+            round: 1_000_440,
+            places: 0b101,
+        },
         command: None,
     };
     let home = seal::recipient(&f.alice.identity, f.home.node);
@@ -405,6 +410,8 @@ pub fn json() -> String {
             ("sent", format!("{}", fetch.sent)),
             ("address", h(&fetch.address.encode())),
             ("recipient", format!("{}", fetch.recipient)),
+            ("came_round", format!("{}", fetch.came.round)),
+            ("came_places", format!("{}", fetch.came.places)),
             ("home", format!("{home}")),
             ("payload", h(&payload)),
         ],
@@ -488,6 +495,7 @@ pub fn json() -> String {
         let len = seal::seal_item(&f.alice.mailbox, to, round, place, item, &mut out).unwrap();
         let mut opened = [0u8; MAX_PAYLOAD];
         let m = seal::open_item(&f.alice.mailbox, round, &out[..len], &mut opened).unwrap();
+        let check = seal::HEAD_LEN + seal::PLACE_LEN;
         parts.push(entry(
             name,
             &[
@@ -495,8 +503,10 @@ pub fn json() -> String {
                 ("place", format!("{place}")),
                 ("nonce", h(&seal::reply_nonce(round, place))),
                 ("item", h(item)),
+                ("check", h(&out[check..check + seal::CHECK_LEN])),
                 ("payload", h(&out[..len])),
                 ("opened", h(&opened[..m])),
+                ("taken", h(&seal::taken_hash(item))),
             ],
         ));
     }

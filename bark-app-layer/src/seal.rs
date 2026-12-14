@@ -1,7 +1,7 @@
 //! The payload's forms, their format byte and the recipient tag
 //! (spec "The payload").
 
-use blake2::digest::consts::{U10, U16, U24};
+use blake2::digest::consts::{U10, U16, U24, U32};
 use blake2::digest::Mac;
 use blake2::{Blake2b, Blake2bMac, Digest};
 use crypto_box::aead::generic_array::GenericArray;
@@ -348,9 +348,10 @@ pub fn open_intro(me: &SecretKey, payload: &[u8], out: &mut [u8]) -> Result<usiz
     )
 }
 
-/// A fetch (spec "Mailbox"): the requester asks its home node for the
-/// newest batch of the items it has not sent, to be sent to `address`
-/// for the `recipient` tag, and may give it a command.
+/// A fetch (spec "Mailbox"): the requester tells its home node what came
+/// of an earlier round and asks for the newest batch of the items not
+/// known to have reached it, to be sent to `address` for the `recipient`
+/// tag, and may give it a command.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Fetch {
     /// The requester's clock, as a text's `sent`; a fetch is taken only
@@ -361,8 +362,36 @@ pub struct Fetch {
     /// The requester's recipient tag at that address's node, which the
     /// home node cannot make, as it does not know the identity.
     pub recipient: u8,
+    /// What came of an earlier round (spec "Mailbox", What came).
+    pub came: Came,
     /// A command for the home node (spec "Mailbox", The owner's commands).
     pub command: Option<Command>,
+}
+
+/// A round a fetch confirms, by its `sent`, and the places of it whose
+/// replies came, place p in bit p − 1; `sent` 0 names none (spec
+/// "Mailbox", What came).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Came {
+    /// The round's `sent`.
+    pub round: u32,
+    /// The places that came.
+    pub places: u32,
+}
+
+impl Came {
+    /// Bytes on the wire: the round, then the places.
+    pub const LEN: usize = 8;
+    /// No round: as at a first fetch.
+    pub const NONE: Came = Came {
+        round: 0,
+        places: 0,
+    };
+
+    /// Whether place `place`, 1 to 32, came.
+    pub fn has(&self, place: u8) -> bool {
+        (1..=MAX_REPLIES).contains(&place) && self.places & 1 << (place - 1) != 0
+    }
 }
 
 /// A fetch as a payload: its bytes and their length.
@@ -387,7 +416,10 @@ impl core::ops::DerefMut for FetchPayload {
 
 impl Fetch {
     /// Bytes of its plaintext without a command.
-    pub const PLAIN_LEN: usize = 4 + Address::LEN + 1;
+    pub const PLAIN_LEN: usize = Self::CAME_AT + Came::LEN;
+    /// Where what came sits in the plaintext: after `sent`, the address
+    /// and the tag.
+    const CAME_AT: usize = 4 + Address::LEN + 1;
     /// Bytes of its payload without a command.
     pub const LEN: usize = BOX_OVERHEAD + Self::PLAIN_LEN;
     /// Bytes of its payload with the longest command.
@@ -398,6 +430,9 @@ impl Fetch {
         b[..4].copy_from_slice(&self.sent.to_be_bytes());
         b[4..4 + Address::LEN].copy_from_slice(&self.address.encode());
         b[4 + Address::LEN] = self.recipient;
+        let at = Self::CAME_AT;
+        b[at..at + 4].copy_from_slice(&self.came.round.to_be_bytes());
+        b[at + 4..at + 8].copy_from_slice(&self.came.places.to_be_bytes());
         Self::PLAIN_LEN
             + self
                 .command
@@ -440,10 +475,15 @@ impl Fetch {
         let mut b = [0u8; Self::PLAIN_LEN + Command::MAX_LEN];
         let n = siv_open(&SivKeys::of(key), &me.0, payload, &mut b)?;
         let rest = &b[Self::PLAIN_LEN..n];
+        let at = Self::CAME_AT;
         Ok(Fetch {
             sent: be(&b[..4]),
             address: Address::decode(&b[4..])?,
             recipient: b[4 + Address::LEN],
+            came: Came {
+                round: be(&b[at..at + 4]),
+                places: be(&b[at + 4..at + 8]),
+            },
             command: match rest.is_empty() {
                 true => None,
                 false => Some(Command::decode(rest)?),
@@ -469,9 +509,16 @@ pub const PLACE_LEN: usize = 1;
 /// tag, the tag, the round's items, the items remaining and the flags.
 pub const SUMMARY_LEN: usize = HEAD_LEN + TAG_LEN + SUMMARY_PLAIN_LEN;
 
+/// Bytes of a reply's check: the first of the tag
+/// `crypto_secretbox_detached` makes over the item, by which the requester
+/// knows the reply's round whether the item opens or not (spec "Mailbox",
+/// The answer).
+pub const CHECK_LEN: usize = 4;
+
 /// Bytes a reply adds to the item it carries: its own format byte and
-/// recipient tag stand for the item's, and the place is added.
-pub const REPLY_OVERHEAD: usize = PLACE_LEN;
+/// recipient tag stand for the item's, and the place and the check are
+/// added.
+pub const REPLY_OVERHEAD: usize = PLACE_LEN + CHECK_LEN;
 
 /// The key a mailbox's replies are under, the summary's and the items'
 /// stream, derived from the mailbox key as the fetch's two are, so that
@@ -539,9 +586,9 @@ pub fn open_summary(key: &[u8; KEY_LEN], round: u32, payload: &[u8]) -> Result<S
 
 /// A reply carrying `item` at `place` in the round of `round`, for the
 /// fetch's `recipient` tag, into `out`; its length. Its form says the
-/// item's, the place goes in the clear, and the item without its format
-/// byte and recipient tag goes under the reply key's stream alone:
-/// the item proves itself.
+/// item's; the place goes in the clear, then the check; the item without
+/// its format byte and recipient tag goes under the reply key's stream.
+/// The check names the round; the item proves itself.
 pub fn seal_item(
     key: &[u8; KEY_LEN],
     recipient: u8,
@@ -562,7 +609,7 @@ pub fn seal_item(
     if item.len() > MAX_APP_PAYLOAD {
         return Err(Error::TooLong);
     }
-    let at = HEAD_LEN + PLACE_LEN;
+    let at = HEAD_LEN + REPLY_OVERHEAD;
     let len = at + item.len() - HEAD_LEN;
     if out.len() < len {
         return Err(Error::TooLong);
@@ -571,19 +618,34 @@ pub fn seal_item(
     out[RECIPIENT_AT] = recipient;
     out[HEAD_LEN] = place;
     out[at..len].copy_from_slice(&item[HEAD_LEN..]);
-    stream(
-        &reply_key(key),
-        &reply_nonce(round, place),
-        &mut out[at..len],
-    );
+    let tag = secretbox(&reply_key(key))
+        .encrypt_in_place_detached(
+            GenericArray::from_slice(&reply_nonce(round, place)),
+            &[],
+            &mut out[at..len],
+        )
+        .map_err(|_| Error::TooLong)?;
+    out[HEAD_LEN + PLACE_LEN..at].copy_from_slice(&tag[..CHECK_LEN]);
     Ok(len)
 }
 
-/// The item a reply carries, as the mailbox's round of `round` sent it,
-/// into `out`: its format byte from the reply's form and the reply's
-/// recipient tag in place of the item's, which no receiver checks; its
-/// length. Nothing here tells one round from another: the item does, by
-/// opening under the receiver's keys or not.
+/// The place of an item reply, 1 to 32, in the clear.
+pub fn place_of(payload: &[u8]) -> Option<u8> {
+    match Form::of(payload) {
+        Ok(Form::BoxedItem | Form::IntroductionItem) => payload
+            .get(HEAD_LEN)
+            .copied()
+            .filter(|p| (1..=MAX_REPLIES).contains(p)),
+        _ => None,
+    }
+}
+
+/// The item a reply carries, if its check holds under the round of
+/// `round`, into `out`: its format byte from the reply's form and the
+/// reply's recipient tag in place of the item's, which no receiver
+/// checks; its length. [`Error::Open`] if the check does not hold, as
+/// for a reply of another round. The item is then opened as any payload,
+/// which keeps its own proof.
 pub fn open_item(
     key: &[u8; KEY_LEN],
     round: u32,
@@ -595,25 +657,49 @@ pub fn open_item(
         Form::IntroductionItem => Form::Introduction,
         _ => return Err(Error::Malformed),
     };
-    let at = HEAD_LEN + PLACE_LEN;
+    let at = HEAD_LEN + REPLY_OVERHEAD;
     if payload.len() < at || payload.len() > MAX_PAYLOAD {
         return Err(Error::Malformed);
     }
-    let place = payload[HEAD_LEN];
-    if !(1..=MAX_REPLIES).contains(&place) {
-        return Err(Error::Malformed);
-    }
+    let place = place_of(payload).ok_or(Error::Malformed)?;
     let len = payload.len() - REPLY_OVERHEAD;
     if out.len() < len {
         return Err(Error::TooLong);
     }
+    // The tag is made over the ciphertext: the plaintext sealed again
+    // under the same nonce makes it again.
+    let nonce = reply_nonce(round, place);
+    let key = reply_key(key);
+    let body = &mut out[HEAD_LEN..len];
+    body.copy_from_slice(&payload[at..]);
+    stream(&key, &nonce, body);
+    let mut again = [0u8; MAX_PAYLOAD];
+    let again = &mut again[..body.len()];
+    again.copy_from_slice(body);
+    let tag = secretbox(&key)
+        .encrypt_in_place_detached(GenericArray::from_slice(&nonce), &[], again)
+        .map_err(|_| Error::Malformed)?;
+    if !bool::from(tag[..CHECK_LEN].ct_eq(&payload[HEAD_LEN + PLACE_LEN..at])) {
+        body.fill(0);
+        return Err(Error::Open);
+    }
     out[0] = form.format();
     out[RECIPIENT_AT] = payload[RECIPIENT_AT];
-    out[HEAD_LEN..len].copy_from_slice(&payload[at..]);
-    stream(
-        &reply_key(key),
-        &reply_nonce(round, place),
-        &mut out[HEAD_LEN..len],
-    );
     Ok(len)
+}
+
+/// Bytes by which the app knows a payload it has taken.
+pub const TAKEN_LEN: usize = 8;
+
+/// What the app knows a payload by, to take it once: the first
+/// [`TAKEN_LEN`] bytes of `crypto_generichash`, at its default length of
+/// 32 bytes, over what follows the format byte and the recipient tag: the
+/// same for a payload delivered and for the item a reply carries (spec
+/// "The payload", Records). The app makes it; it is here for its vector.
+pub fn taken_hash(payload: &[u8]) -> [u8; TAKEN_LEN] {
+    let mut h = Blake2b::<U32>::new();
+    h.update(payload.get(HEAD_LEN..).unwrap_or(&[]));
+    let mut out = [0u8; TAKEN_LEN];
+    out.copy_from_slice(&h.finalize()[..TAKEN_LEN]);
+    out
 }
