@@ -35,8 +35,8 @@ class HomeSection extends StatelessWidget {
     final guest = app.links.guestHere?.asGuest;
     final here = paired ? s.address : guest?.address;
     final atHome = paired ? app.mailbox.atHome : app.mailbox.guestAtHome;
-    final homeable = paired ? canBeHome(st) : guest?.homeable ?? false;
-    final noFlash = paired ? st?.noFlash ?? false : guest?.noFlash ?? false;
+    final homeable = paired ? canBeHome(st, s.node) : guest?.homeable ?? false;
+    final noFlash = paired ? s.node?.noFlash ?? false : guest?.noFlash ?? false;
     final full = guest?.room == 0;
     return [
       SettingsHeading(tr.homeNode, help: tr.homeHelp),

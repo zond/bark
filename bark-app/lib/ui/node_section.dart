@@ -60,7 +60,7 @@ class NodeSection extends StatelessWidget {
           padding: const EdgeInsets.only(top: 8),
           child: Ticking(when: s.bootLeftS > 0, (_) => Text(health(s))),
         ),
-      if (s.connected && (s.status?.noFlash ?? false))
+      if (s.connected && (s.node?.noFlash ?? false))
         Padding(
           padding: const EdgeInsets.only(top: 8),
           child: Text(tr.nodeNoFlash),

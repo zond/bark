@@ -331,7 +331,7 @@ ended, says "Still busy with the last tap. Wait a moment."
   - **Node**: the connection line and its help (as on the first
     screen), how the connected node fares, which says the thread's
     no-place line when that holds, and under it, on a node whose
-    external flash did not answer at its boot (Status's faults, spec
+    external flash did not answer at its boot (Node's faults, spec
     "Phone link", The service), "Memory chip not working. No mailbox or
     updates on this node.", then the nodes the phone is
     paired with, then one button that stops the phone using a node until

@@ -313,8 +313,8 @@ class Links extends ChangeNotifier {
     nodes.guest = errand ? n.name : null;
     r.asGuest = (
       address: session.address,
-      homeable: canBeHome(session.status),
-      noFlash: session.status?.noFlash ?? false,
+      homeable: canBeHome(session.status, session.node),
+      noFlash: session.node?.noFlash ?? false,
       room: session.node?.room,
     );
     if (session.receiving.guestRead) r.ringReadAt = now();

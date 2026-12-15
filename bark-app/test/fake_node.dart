@@ -1449,9 +1449,19 @@ class FakeNode implements NodeLink {
   /// The oldest link version whose apps it serves.
   int oldest = linkVersion;
 
+  /// Whether its external flash did not answer at boot, Node's faults
+  /// bit 0; a test sets it before the phone links.
+  bool noFlash = false;
+
   /// Node as a phone reads it.
-  NodeInfo get _info =>
-      NodeInfo(nodeId, image, version: version, oldest: oldest, room: room);
+  NodeInfo get _info => NodeInfo(
+    nodeId,
+    image,
+    version: version,
+    oldest: oldest,
+    room: room,
+    noFlash: noFlash,
+  );
 
   /// The records of the node's other phones, each another person's phone,
   /// a home one left behind, or both, which a test sets (spec "Phone
