@@ -2,8 +2,10 @@
 
 Roadmap D308. The change: the driver reads only from a chip it finds
 powered from before the read to after it, asks the chip's ID before it
-believes an end, and reads back what it programs; a bench loader drops
-the chip's rail in a swap to prove it on a board.
+believes an end, and reads back what it programs; the loader starts no
+image a swap or a swap back put in place before it hashes to its
+header; and a bench loader drops the chip's rail in a swap to prove it
+on a board.
 
 ## What goes wrong
 
@@ -112,13 +114,83 @@ have, 32 µs at the bus's 8 µs a byte; the ID after an end takes as many.
 A read of `CHUNK`, 16 bytes, takes 219 µs, a
 program's read back as much, within the firmware's stretch of 250 µs
 without an await. A swap moves three pages over the bus for each of
-the slot's 227, where it moved two: 255.7 ms a page instead of 223.0 ms,
-a full slot's swap 66.4 s instead of 59.0 s by the datasheets
-(`bark_image::boot::time`). The bound on the time away after an install
-grows with it, 74.1 s at the slot's longest instead of 66.7 s (spec
+the slot's 227, where it moved two: 255.7 ms a page instead of 223.0 ms
+(`bark_image::boot::time`). Its cost with the slot's check, below, is
+given there.
+
+## The slot checked before it starts
+
+The latch shows only a power-up. A sag that stays above 1 V, or falls
+below it for less than 300 µs, may garble a read with the chip answering
+throughout and its latch kept, and no check of the driver's sees it.
+The record holds what is needed to see it after the copy: the staged
+image's header, with its length and SHA-256, and the header of the
+image that ran when it was staged (`bark-image/src/record.rs`,
+`RUNNING_AT`).
+
+So the loader hashes the running slot's first `length` bytes, in
+internal flash, before it starts an image a swap or a swap back put in
+place (`bark_image::boot`, `whole`):
+
+| the boot | the header | if it does not match |
+|---|---|---|
+| a swap just whole, `Boot::Trial` | the staged one | the previous image swapped back at once, `Boot::BadCopy` |
+| a swap back just whole, and every boot after it until the image back starts (`State::Revert`, `unswapped`) | the one kept for the image that ran | nothing started; the loader resets, `Boot::BackNotWhole` |
+| a swap whole, found by a boot without the chip (`without_chip`) | the staged one | nothing started; the loader resets until the chip answers |
+
+A swap whole whose image never started, its check cut short by a reset,
+is swapped back by the next boot that finds the chip, as embassy-boot
+takes a swap found whole for a trial that failed. No other boot starts
+an image a swap moved: a swap refused or cancelled leaves the running
+slot untouched.
+
+**After a swap.** The staged image cannot be copied again: the swap
+overwrites each page of it on the chip with the previous image's, one
+page up. So the loader swaps back at once, as the next boot would. The
+image back gives the new one up, as for an image that failed its trial,
+and logs `update: the new image did not confirm itself, or the swap did
+not copy it whole`: the record holds no word that tells the two apart,
+and a new word would change its layout. A node that so gives up an
+image waits for a newer one.
+
+**After a swap back.** embassy-boot 0.7.0's `revert` copies the slot's
+page k to the chip's page k, then the chip's page k + 1, which holds the
+previous image's page k since the swap, to the slot's page k; the next
+step overwrites the chip's page k + 1. At its end the chip holds the
+new image, as the slot held it, and of the previous image only its last
+page. An image back that does not match has no whole copy anywhere, and
+starting it would run code that is not the image's. The loader starts
+nothing and resets at every boot, each a hash of the slot, until a
+person loads an image through the board's bootloader, which runs first
+at every reset and still takes a double press of the reset button. A
+reset is chosen over a halt so that a check misled once, by a fault
+that passes, is made again. With no header kept for the image back, as
+after a board flashed without one (`bark-fw/scripts/uf2.py` without
+`--header`) and only until its first update, there is nothing to check
+against, and it starts.
+
+**The time away.** A swap and a swap back in one boot keep the node off
+the air for two swaps, and the image back finds the mark its own image
+left before the reboot, which the new image never took. A bound from
+that mark would count one swap. So after a swap back the firmware does
+not use the mark, and without a reading of the clock chip the time away
+is not known (spec "Updates over the mesh", the install).
+
+**The cost.** The loader runs the hash from the internal flash with the
+instruction cache off. Its compression of a 64-byte block runs 3 151
+instructions, 1 053 of them loads, 80 of those from the flash, counted
+by running the loader's release build in an emulator; taken each at a
+cycle and the flash's 2 wait states at most (nRF52840 Product
+Specification, CPU, WFLASH), each load a cycle more, and the block's 16
+words read from the slot, that is at most 10 746 cycles, 168 µs a block
+at 64 MHz: 1.6 s for an image of 600 000 bytes, 2.4 s for one that fills
+the slot (`bark_image::boot::time::hash_us`). Not yet timed on a board.
+A full slot's swap is then 68.9 s by the datasheets' typical times,
+where it was 59.0 s before this change, and the bound on the time away
+after an install 76.6 s at the slot's longest, where it was 66.7 s (spec
 "Updates over the mesh", the install). The loader grows from 9 376 B to
-10 416 B of its 16 384; the firmware from 596 824 B to 598 384 B, 39
-blocks over the mesh as before.
+11 804 B of its 16 384; the firmware is 598 016 B, 39 blocks over the
+mesh as before.
 
 ## Proof
 
@@ -138,6 +210,15 @@ On the host (`cargo test -p bark-image`):
   belongs once the chip is back. With the ID asked after a read in place
   of the latch, the dips fail: a swap back reverted with the wrong image
   in place, and a good image refused by its hash.
+- `boot::tests::sag`: one bit of a page coming wrong in the read that
+  copies it into the slot, the chip answering throughout, for every
+  page of a swap and of a swap back of images that fill the slot. A
+  swap never starts the image, swaps back at once and leaves the
+  previous image whole and running; a swap back never starts the image
+  back, at that boot or any after it. A swap back found by a later boot
+  is checked again, and a swap whole but never checked does not start
+  without the chip. Each of the four fails with the slot's check
+  removed.
 - `a_dropped_rail_never_lets_a_wrong_image_boot`: the bench loader's
   rail, below, on the fake chip, at moments drawn as it draws them, in
   60 swaps and 60 swaps back, falling in reads among others; it fails
@@ -169,27 +250,31 @@ not hang on the chip's speed, and the bench holds the driver through
 the drop and gives the chip back the bus as it was. `bark-fw/scripts/swapbench.py --rail ID 200`
 runs the rounds of "Resets in a swap" with it and counts the drops by
 length and by what they fell in (roadmap, Phase 2, "The rail dropped in
-a swap"). Not yet run.
+a swap").
+
+The flash of board 9654, read after the hang, showed the second fault:
+the state page in a swap back, both bench words a drop "for a while" of
+10 ms in an external read (the swap's in page 130, the swap back's in
+page 39), and the running slot matching neither image.
+
+The console's `railfall` (`bark-fw/README.md`, Console) measures how
+long the rail must be down for the chip to meet a power-up: its latch
+set, the rail dropped, the latch read again. On board 3112, 2026-12-15,
+no try of five cleared it at any time from 300 µs to 10 s, with the
+chip's pins low or left as a dip leaves them: the chip's supply does
+not fall when the rail's enables do, on a board with its cell. So on
+the boards the rail bench does not starve the chip: it soaks real
+swaps and swaps back through the new driver, and the host's tests carry
+the proof for a chip that loses its supply.
 
 ## What is not covered
 
 - **A chip gone for good part way through a swap.** The running slot
   then holds part of each image, and the loader resets until the chip
   answers (roadmap D303). A person must bring the board back over USB.
-- **A sag that garbles a read without the chip's power-up**, above 1 V
-  or shorter than 300 µs (above, What the datasheet says); and an erase
-  cut short whose page the following write happens to match.
-
-Reading each page twice and comparing would catch a garbled read that
-differs between the two, at 32.8 ms a page more, 7.4 s a swap: not
-built. A clean way to close both, not built: the staged image's hash is
-in the record, and the record keeps the header, with its hash, of the
-image that ran when it was staged. Once a swap is whole, before it
-starts the image, the loader could hash the running slot's first
-`length` bytes, internal flash, about 0.15 s; a mismatch would reset
-without starting it, and the loader's next boot would swap the previous
-image back, as for an image that did not confirm. A swap back would be
-checked the same way against the kept header's hash. The figure is an
-estimate: SHA-256 on the nRF52840 at about 15 cycles a byte, 597 728
-bytes, 64 MHz. A swap back whose result fails its hash has nothing left
-to fall back to, and would still need a person.
+- **A swap back that copies the image back wrongly**, through a sag
+  that garbles a read without the chip's power-up, or an erase cut
+  short whose page the following write happens to match. The slot's
+  check keeps the image from starting, but nothing whole is left: a
+  person must bring the board back over USB. The same fault in a swap
+  costs only the new image, which is given up.

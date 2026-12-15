@@ -634,7 +634,8 @@ A bench build, version 0, takes any signed version.
 **The loader**, at every boot:
 
 1. With no swap asked for, it changes nothing, and leaves the external
-   flash unpowered.
+   flash unpowered; but after a swap back, until the image back has
+   started, it checks that image first, as in step 5.
 2. With one asked for, it raises the switched rail, waits 10 ms for it
    and 70 µs for the chip (tVSL), and reads the chip's ID
    (`bark-image/src/ext_flash.rs`), three times at most, 12 ms apart: a
@@ -683,18 +684,42 @@ A bench build, version 0, takes any signed version.
    over the bus, 7.4 s for one that fills the slot; a swap back as long
    without the hash (`bark_image::boot::time`). The bench measured 55 s
    from the reboot to the port back, before the loader read back its
-   writes. Then the rail falls again.
-5. On those boots it first starts the 32.768 kHz clock as the firmware
+   writes and checked the slot (step 5). Then the rail falls again.
+5. Before it starts an image a swap or a swap back put in place, it
+   hashes the running slot's first `length` bytes against the header
+   the record holds for it: the staged one after a swap, the one kept
+   for the image that ran before it after a swap back. A copy can go
+   wrong with the chip answering throughout, through a sag in its supply
+   too small to reset it, which no check of the driver's sees
+   (`docs/chip-silent-2026-12-15.md`). A new image that does not match
+   is never started: the loader swaps the previous image back at once,
+   as the next boot would, and that image logs `update: the new image
+   did not confirm itself, or the swap did not copy it whole` and gives
+   the version up, as for an image that failed its trial. An image back
+   that does not match is never started either; no copy of it is left
+   whole, as the swap back overwrites each page of it on the external
+   flash a step after copying it in, so the loader resets, at every
+   boot, until a person loads an image through the board's bootloader,
+   which a double press of the reset button still reaches. With no
+   header kept for the image back, as after a board flashed without
+   one, there is nothing to check it against, and it starts. A swap
+   made whole by a boot that ended before its check, found by a boot
+   without the chip, starts again on trial only if it matches. The hash
+   runs from the internal flash with the instruction cache off: at most
+   168 µs a 64-byte block, 1.6 s for an image of 600 000 bytes, 2.4 s
+   for one that fills the slot, worked out from the instructions it runs
+   and not yet timed on the bench (`bark_image::boot::time::hash_us`).
+6. On the boots with a swap it first starts the 32.768 kHz clock as the firmware
    does, on the crystal if it starts within 1 s (`bark_image::lfclk`),
    since the watchdog holds the clock running until a reset (roadmap
    D148, D229; "The clock under the watchdog", below); then the watchdog, with a period of
    600 s, `bark_image::TRIAL_SECONDS` (Product Specification, WDT: the
    timeout is (CRV + 1) / 32 768 s), counting while the CPU sleeps, and
    feeds it at every flash operation of the swap.
-6. It write-protects `0x00000..0x05000` (the MBR and itself) and `0xF4000..0x100000` (the bootloader, its settings and the
+7. It write-protects `0x00000..0x05000` (the MBR and itself) and `0xF4000..0x100000` (the bootloader, its settings and the
    MBR's parameters) through two ACL regions, until the next reset
    (Product Specification, ACL).
-7. It jumps to the firmware at `0x06000`.
+8. It jumps to the firmware at `0x06000`.
 
 **The firmware** at its start, once its core is set up and its radio is
 up (`update::started`, `bark_image::boot::start`), reads in the record
@@ -1010,8 +1035,11 @@ confirmed itself.
   mark as it resets (`bark_fw_logic::kept`), else, `tables: no mark of
   the reset`, the watchdog's 600 s; the swap at the external flash's
   maxima for the image's length; and the board's bootloader; with the
-  boot, which the clock measures. A boot by power-on or brown-out,
-  which may have cut the swap, knows no time away: the tables are erased
+  boot, which the clock measures. After a swap back the mark bounds
+  nothing, as the loader may have swapped the new image in and back in
+  one boot, its copy found wrong (Updates, the loader), and the node
+  does not use it. A boot by power-on or brown-out, which may have cut
+  the swap, knows no time away: the tables are erased
   unused, `tables: kept, but the time away is not known`, and the
   messages come back aged by the delivery TTL. The core's clock counts
   from 1 200.9 s before the boot, the longest a kept entry counts for, so
@@ -1128,7 +1156,7 @@ B: update: version 9 on trial: it confirms once it hears a node, within 585 s
 B: bench image: deaf to every frame until the next reset
 B: update: version 9 heard no node within 585 s; resetting so that the loader swaps the previous image back
 B: reboot
-B: update: the new image did not confirm itself; version 8 is back
+B: update: the new image did not confirm itself, or the swap did not copy it whole; version 8 is back
 B: update: version 9 given up: never gathered again
 B: heard a node
 B: update: offered version=9 blocks=31 key=255: not taken, given up
