@@ -67,10 +67,10 @@ pub enum Error {
 struct Bus {
     sda: Flex<'static>,
     scl: Flex<'static>,
-    /// Every transfer begun since the bus was taken, wrapping: each access
-    /// may put the chip's count ahead (`docs/node.md`, "The board's clock
-    /// chip").
-    accesses: u32,
+    /// Every byte clocked since the bus was taken, wrapping, addresses
+    /// included, and the nine clocks that free it as one: each may put the
+    /// chip's count ahead (`docs/node.md`, "The board's clock chip").
+    bytes: u32,
 }
 
 impl Bus {
@@ -82,11 +82,7 @@ impl Bus {
             pin.set_as_input_output(Pull::Up, OutputDrive::Standard0Disconnect1);
         }
         // INT, P0.16, is not read: it stays in its reset state.
-        Bus {
-            sda,
-            scl,
-            accesses: 0,
-        }
+        Bus { sda, scl, bytes: 0 }
     }
 
     /// Free a bus a reset left in the middle of a read, the chip holding
@@ -108,6 +104,8 @@ impl Bus {
         self.scl.set_low();
         wait_us(HALF_US);
         let _ = self.stop();
+        // Nine clocks, as a byte and its acknowledge.
+        self.bytes = self.bytes.wrapping_add(1);
         found
     }
 
@@ -177,26 +175,29 @@ impl Bus {
         Ok(read)
     }
 
-    /// Write a byte; whether it was acknowledged. SCL is held low after
-    /// it, so the chip waits while the task yields.
-    async fn write_byte(&mut self, byte: u8) -> Result<bool, Error> {
+    /// Clock a byte, every byte the bus carries: `out` sent, all ones to
+    /// leave SDA to the chip, and `ninth` as the acknowledge's bit; the
+    /// eight bits read, and the ninth. SCL is held low after it, so the
+    /// chip waits while the task yields.
+    async fn byte(&mut self, out: u8, ninth: bool) -> Result<(u8, bool), Error> {
+        self.bytes = self.bytes.wrapping_add(1);
+        let mut read = 0;
         for i in (0..8).rev() {
-            self.bit(byte >> i & 1 != 0)?;
+            read = read << 1 | u8::from(self.bit(out >> i & 1 != 0)?);
         }
-        let ack = !self.bit(true)?;
+        let ninth = self.bit(ninth)?;
         yield_now().await;
-        Ok(ack)
+        Ok((read, ninth))
+    }
+
+    /// Write a byte; whether it was acknowledged.
+    async fn write_byte(&mut self, byte: u8) -> Result<bool, Error> {
+        Ok(!self.byte(byte, true).await?.1)
     }
 
     /// Read a byte, and acknowledge it if more are to follow.
     async fn read_byte(&mut self, more: bool) -> Result<u8, Error> {
-        let mut byte = 0;
-        for _ in 0..8 {
-            byte = byte << 1 | u8::from(self.bit(true)?);
-        }
-        self.bit(!more)?;
-        yield_now().await;
-        Ok(byte)
+        Ok(self.byte(0xFF, !more).await?.0)
     }
 
     /// Write `bytes` to the registers from `register`, then read
@@ -205,8 +206,6 @@ impl Bus {
     async fn transfer(&mut self, register: u8, bytes: &[u8], out: &mut [u8]) -> Result<(), Error> {
         let done = async {
             self.start()?;
-            // Counted here, where every read and write passes.
-            self.accesses = self.accesses.wrapping_add(1);
             if !self.write_byte(ADDRESS << 1).await? {
                 return Err(Error::NoAnswer);
             }
@@ -278,8 +277,8 @@ pub struct Polled {
 /// search was given, in µs; the registers read right after; and the reads
 /// of the seconds in the search's seldom and close parts, each of which
 /// moves the chip's count (`docs/node.md`, "The board's clock chip").
-/// `counted` is the edge with the bus's count of accesses at the read that
-/// saw its new second.
+/// `counted` is the edge with the bus's count of bytes at the end of the
+/// read that saw its new second.
 #[derive(Clone, Copy, Debug)]
 pub struct Found {
     pub counted: Counted,
@@ -306,9 +305,10 @@ impl ClockChip {
         ClockChip { bus, found }
     }
 
-    /// Every access of the chip since it was taken, wrapping.
-    pub fn accesses(&self) -> u32 {
-        self.bus.accesses
+    /// Every byte on the chip's bus since it was taken, wrapping
+    /// (`Bus::bytes`).
+    pub fn bytes(&self) -> u32 {
+        self.bus.bytes
     }
 
     /// SDA and SCL as the chip was taken, high or not.
@@ -409,7 +409,7 @@ impl ClockChip {
         let (mut search, mut next) = Search::new(step_us);
         let mut last = None;
         let mut read = None;
-        let mut new_accesses = 0;
+        let mut new_bytes = 0;
         loop {
             next = match next {
                 Next::Read { at_us } => {
@@ -426,7 +426,7 @@ impl ClockChip {
                         vl_seconds,
                     };
                     last = Some((last.map_or(r, |(_, new)| new), r));
-                    new_accesses = self.bus.accesses;
+                    new_bytes = self.bus.bytes;
                     search.read(r)
                 }
                 Next::Registers => {
@@ -440,7 +440,7 @@ impl ClockChip {
                     return Ok(Found {
                         counted: Counted {
                             edge,
-                            accesses: new_accesses,
+                            bytes: new_bytes,
                         },
                         old_us: old.start_us,
                         new_us: new.start_us,

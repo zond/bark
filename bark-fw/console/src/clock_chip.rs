@@ -608,7 +608,7 @@ pub async fn searches(chip: &mut ClockChip, clock: &Clock, n: u32, step_ms: u32)
     let mut first: Option<Edge> = None;
     let mut total = 0;
     for k in 0..n {
-        let before = chip.chip.accesses();
+        let before = chip.chip.bytes();
         let (e, coarse) = match chip.search(clock, step).await {
             Ok(found) => found,
             Err(e) => {
@@ -617,14 +617,14 @@ pub async fn searches(chip: &mut ClockChip, clock: &Clock, n: u32, step_ms: u32)
             }
         };
         total += coarse + e.reads;
-        let accesses = chip.chip.accesses().wrapping_sub(before);
+        let bytes = chip.chip.bytes().wrapping_sub(before);
         let f = *first.get_or_insert(e);
         // As in `edges`.
         let chip_us = (i64::from(e.c) - i64::from(f.c)) * 1_000_000;
         let off = (e.at - f.at) as i64 - chip_us;
         let fine_off = (e.fine - f.fine) as i64 - chip_us;
         log::info!(
-            "clock search k={} step_ms={} c={} vl={} node_us={} off_us={} fine_us={} fine_off_us={} window_us={} coarse_reads={} fine_reads={} accesses={}",
+            "clock search k={} step_ms={} c={} vl={} node_us={} off_us={} fine_us={} fine_off_us={} window_us={} coarse_reads={} fine_reads={} bytes={}",
             k,
             step_ms,
             e.c,
@@ -636,7 +636,7 @@ pub async fn searches(chip: &mut ClockChip, clock: &Clock, n: u32, step_ms: u32)
             e.window,
             coarse,
             e.reads,
-            accesses
+            bytes
         );
         if k + 1 < n {
             let phase = u64::from(k + 1) * SEARCH_PHASE_MS % 1000;
@@ -682,9 +682,9 @@ impl fmt::Display for Poke {
 
 /// `clock poke n what`: an edge found by the node's search, n accesses of
 /// one kind back to back, and the next edge found again; both edges as
-/// `clock search` logs them, the accesses from the first edge's new read
-/// to the second's by the chip's own count, and the time the n took. From
-/// several n the advance of an access of each kind is fitted.
+/// `clock search` logs them, the bytes on the bus from the first edge's
+/// new read to the second's by the bus's own count, and the time the n
+/// took. From several n the advance of each kind is fitted.
 pub async fn poke(chip: &mut ClockChip, clock: &Clock, n: u32, what: Poke) {
     crystal();
     let first = match chip.chip.edge(|| clock.now_us(), chip::STEP_US).await {
@@ -709,7 +709,7 @@ pub async fn poke(chip: &mut ClockChip, clock: &Clock, n: u32, what: Poke) {
     };
     let (a, b) = (probed(clock, &first), probed(clock, &second));
     log::info!(
-        "clock poke what={} n={} c0={} node0_us={} fine0_us={} c1={} node1_us={} fine1_us={} accesses={} took_us={}",
+        "clock poke what={} n={} c0={} node0_us={} fine0_us={} c1={} node1_us={} fine1_us={} bytes={} took_us={}",
         what,
         n,
         a.c,

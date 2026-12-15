@@ -160,7 +160,7 @@ pub const fn away_us(
 /// The time away, µs, from taking what a reboot keeps to the image's
 /// clock's start, as its two ends: measured on the clock chip from what
 /// the tables' header kept of it and the boot's edge, `reading`, counted
-/// with the accesses since this boot's start, whatever
+/// with the bytes on the bus since this boot's start, whatever
 /// the reset but a power-on or a brown-out, the new clock's own error
 /// `clock_us` counted; else 0 and [`away_us`]'s bound; else 0 and none,
 /// not known (`docs/node.md`, "The board's clock chip").
@@ -448,7 +448,7 @@ mod tests {
                 at_us: 0,
                 half_us: 0,
             },
-            accesses: 61,
+            bytes: 244,
         };
         let reading = Some((taken, c2));
         let (shorter, longer) = away_ends(PIN, None, None, 0, reading, 0);

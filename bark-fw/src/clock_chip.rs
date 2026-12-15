@@ -9,7 +9,7 @@
 use core::cell::Cell;
 
 use bark_fw_logic::clock_chip::{
-    at_boot, C1Poll, Counted, Rate, Taken, AFTER_C1, STEP_US, TAKEN_LEN, TRY_US,
+    at_boot, C1Poll, Counted, Rate, Taken, AFTER_C1, SECONDS_BYTES, STEP_US, TAKEN_LEN, TRY_US,
 };
 use bark_parts::clock_chip::ClockChip;
 use embassy_sync::blocking_mutex::raw::CriticalSectionRawMutex;
@@ -96,10 +96,13 @@ pub async fn run(i2c: bark_board::I2c) {
         if let Err(e) = c1 {
             log::warn!("clock chip: no edge at the close: {:?}", e);
         }
-        // The next boot counts AFTER_C1 accesses after c1's new read: the
+        // The next boot counts AFTER_C1 bytes from c1's new read: the
         // search's last, and nothing reads the chip until another search.
         let c1 = c1.ok().filter(|c| {
-            let after = chip.accesses().wrapping_sub(c.accesses).wrapping_add(1);
+            let after = chip
+                .bytes()
+                .wrapping_sub(c.bytes)
+                .wrapping_add(SECONDS_BYTES);
             after == AFTER_C1 && on_crystal()
         });
         C1.lock(|c| {
@@ -133,11 +136,11 @@ async fn boot(chip: &mut ClockChip, awaits: bool) -> (Option<Counted>, bool) {
     match found {
         Ok((e, written)) => {
             log::info!(
-                "clock chip: c={} half_us={} written={} accesses={}",
+                "clock chip: c={} half_us={} written={} bytes={}",
                 e.edge.c,
                 e.edge.half_us,
                 u8::from(written),
-                e.accesses
+                e.bytes
             );
             (Some(e), written)
         }
@@ -172,13 +175,13 @@ pub async fn taken(taken: embassy_time::Instant) -> [u8; TAKEN_LEN] {
     };
     let c0 = C0.lock(Cell::get);
     let kept = c0.zip(c1).and_then(|(c0, c1)| {
-        let accesses = c0.to(&c1);
-        let rate = Rate::measured(c0.edge, c1.edge, accesses)?;
-        Some((Taken::new(c1.edge, rate, taken.as_micros())?, accesses))
+        let bytes = c0.to(&c1);
+        let rate = Rate::measured(c0.edge, c1.edge, bytes)?;
+        Some((Taken::new(c1.edge, rate, taken.as_micros())?, bytes))
     });
     match kept {
-        Some((t, accesses)) => {
-            log::info!("clock chip: keeps c1={} accesses={}", t.c1, accesses);
+        Some((t, bytes)) => {
+            log::info!("clock chip: keeps c1={} bytes={}", t.c1, bytes);
             t.encode()
         }
         None => {
