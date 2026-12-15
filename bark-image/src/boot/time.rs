@@ -68,20 +68,29 @@ pub const CLOCK_START_US: u64 = 1_000_000;
 const _: () = assert!(CLOCK_START_US == crate::lfclk::START_MS as u64 * 1000);
 
 /// The swap of an image of `length` bytes, µs: every page of the slot,
-/// which embassy-boot swaps whole whatever the length, the image's bytes
-/// read over the bus for its hash before the swap and hashed again in the
-/// slot after it ([`hash_us`]), the running image hashed in the slot
-/// before the swap, taken at the slot's longest, and the clock's start.
-/// 61.5 s to 71.3 s;
-/// the bench measured 55 s where these figures gave 59.0 s, before the
-/// loader read back what it writes to the external flash and checked the
-/// slot before and after the swap (roadmap, Phase 2, "A swap"). A swap
-/// back is counted the same, its hash of the image back in place of the
-/// bus's.
+/// which embassy-boot swaps whole whatever the length; the loader's
+/// hashes, each taken at [`hash_us`], as the SHA-256 of a block read over
+/// the bus costs no more than one read from the slot; and the clock's
+/// start. The hashes of an install, in order:
+///
+/// 1. the staged image, read over the bus, before the swap;
+/// 2. the running image in the slot, against the header kept for it,
+///    before the swap, taken at the slot's longest;
+/// 3. the new image in the slot, after the swap;
+/// 4. after a swap back, the image back in the slot, against the header
+///    kept for it. Where that fails, the new image in the slot, then on
+///    the external flash, and the swap again: the loader counts that
+///    pass, which bounds no time away (`crate::kept::Word::Loader`).
+///
+/// A swap, the first three: 61.5 s to 73.8 s; the bench measured 55 s where
+/// these figures gave 59.0 s, before the loader read back what it writes
+/// to the external flash and checked the slot before and after the swap
+/// (roadmap, Phase 2, "A swap"). A swap back, its pages and the fourth,
+/// takes less.
 pub const fn swap_us(length: u32) -> u64 {
     (ACTIVE.len / PAGE) as u64 * PAGE_US
         + bus_us(length as u64)
-        + hash_us(length)
+        + 2 * hash_us(length)
         + hash_us(ACTIVE.len)
         + CLOCK_START_US
 }
@@ -93,7 +102,7 @@ const PAGE_MAX_MORE_US: u64 = (ERASE_MAX_US - ERASE_TYP_US) as u64
     + (PAGE / PROGRAM_PAGE * (PROGRAM_MAX_US - PROGRAM_TYP_US)) as u64;
 
 /// [`swap_us`] with every external flash time at its maximum, 68.2 s to
-/// 78.0 s, rounded up.
+/// 80.4 s, rounded up.
 pub const fn swap_max_us(length: u32) -> u64 {
     swap_us(length) + (ACTIVE.len / PAGE) as u64 * PAGE_MAX_MORE_US
 }
@@ -148,28 +157,28 @@ mod tests {
     fn the_swap_from_the_loaders_figures() {
         assert_eq!(PAGE_US, 85_000 + 41_984 + 10_000 + 20_800 + 97_875);
         assert_eq!(swap_us(0) / 100_000, 614);
-        assert_eq!(swap_us(ACTIVE.len) / 100_000, 713);
+        assert_eq!(swap_us(ACTIVE.len) / 100_000, 737);
     }
 
     #[test]
     fn the_longest_swap_at_the_flash_maxima() {
         assert_eq!(PAGE_MAX_MORE_US, 2_000 + 16 * 1_700);
         assert_eq!(swap_max_us(0) / 100_000, 681);
-        assert_eq!(swap_max_us(ACTIVE.len) / 100_000, 779);
+        assert_eq!(swap_max_us(ACTIVE.len) / 100_000, 803);
     }
 
     /// The bounds the spec states, rounded up to a tenth of a second: a
-    /// swap at the slot's longest with the bootloader, 79.0 s; without the
-    /// mark, two of them and two watchdog periods, 1 357.9 s (spec "Updates
+    /// swap at the slot's longest with the bootloader, 81.4 s; without the
+    /// mark, two of them and two watchdog periods, 1 362.8 s (spec "Updates
     /// over the mesh", the install).
     #[test]
     fn the_specs_bounds() {
         let tenths = |us: u64| us.div_ceil(100_000);
         assert_eq!(tenths(swap_max_us(0)), 682);
-        assert_eq!(tenths(swap_max_us(ACTIVE.len)), 780);
+        assert_eq!(tenths(swap_max_us(ACTIVE.len)), 804);
         let swap = reset_to_clock_max_us(Some(ACTIVE.len));
-        assert_eq!(tenths(swap), 790);
-        assert_eq!(tenths(to_reset_max_us(None, 0) + swap), 13_579);
+        assert_eq!(tenths(swap), 814);
+        assert_eq!(tenths(to_reset_max_us(None, 0) + swap), 13_628);
         assert_eq!(reset_to_clock_max_us(None), 2_000_000);
     }
 

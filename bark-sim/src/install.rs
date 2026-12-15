@@ -62,7 +62,7 @@ pub const RADIO_WAIT: Duration = Duration::from_micros(
 /// install.
 pub const IMAGE_LEN: u32 = bark_image::layout::ACTIVE.len;
 
-/// The swap's time off the air, 71.3 s: the loader's figures for an
+/// The swap's time off the air, 73.8 s: the loader's figures for an
 /// image of [`IMAGE_LEN`] (`bark_image::boot::time`).
 pub const SWAP_US: u64 = bark_image::boot::time::swap_us(IMAGE_LEN);
 
