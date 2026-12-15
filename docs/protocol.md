@@ -1833,7 +1833,7 @@ nodes, 23 texts a day each ([capacity and sizing](#capacity-and-sizing)),
 | counts | its record's highest counts as it enters the queue ([message records](#message-records)), raised by every later copy ([receiving DATA](#receiving-data)); they outlive the record ([hop count](#hop-count)) |
 | stale | queued the delivery TTL ago or longer; it stays, and goes at its node's next beat as any other |
 | a message arriving at a full queue | takes the place of the oldest stale message, else of a return held for a sleepy parent ([return to parent](#return-to-parent)); with neither, a message for another node is refused ([receiving DATA](#receiving-data)) |
-| **inbox** | every node, sleepy or not, keeps the messages for its own application by the same rule, 23 of them ([receiving](phone-link.md#receiving)) |
+| **inbox** | every node, sleepy or not, keeps the messages for its own application, 23 of them, each until the application confirms it ([receiving](phone-link.md#receiving)). None makes way, whatever its age: a message for a full inbox is refused ([receiving DATA](#receiving-data)) |
 
 A queued message goes to the send queue one per node at a time, oldest
 first: when it arrives, when the node beats, when the node takes the one

@@ -352,10 +352,10 @@ application confirms it (spec "Phone link"; roadmap D122). The core announces ea
 `inbox_len()` how many wait, and `confirm(msg_id)` forgets the oldest if it is `msg_id`,
 and answers whether it was. What the driver hands a phone or the mailbox is the
 message's ID, `msg_id.wire()` (§7). The driver reads them between `handle` calls; confirming needs no
-`handle` call and changes nothing else. A full inbox follows the delivery queue's rule
-(spec "Delivery queue"): a stale message makes way, and while every one is fresh a
-message for the application is refused with a wait, so the simulator's driver and the
-tests', which confirm each message at once, never fill it. The firmware's driver takes
+`handle` call and changes nothing else. None makes way for another: a
+message for the application that finds the inbox full is refused (spec "Delivery
+queue"). The simulator's driver and the tests', which confirm each message at once,
+never fill it. The firmware's driver takes
 the application's confirmations, and its map point set and clear, as
 `bark_driver::Request`s when the application is ready. The core never inspects a
 payload (spec "Phone link": the app owns identity and encryption).
