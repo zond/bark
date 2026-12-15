@@ -59,4 +59,6 @@ in the end the origin's app says that it was not delivered.
    wake-up again. Tests: `a_full_inbox_refuses_and_keeps_every_message`,
    `a_full_inbox_refuses_whatever_the_age_of_its_messages`. Its review:
    open.
-3. The simulator's tests.
+3. The simulator's tests, 2026-12-15: all pass; `district-x64-install`
+   seed 2 runs to its end, after the fix of a separate fault it had
+   found, a node closing for a reboot that left its feed's wakeup due.
