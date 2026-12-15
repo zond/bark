@@ -110,9 +110,9 @@ Enable, `06h`, before every read, and after it reads the status, `05h`:
 the write enable latch, which only a power-up clears of all the chip
 meets in between (datasheet, "Write Disable (WRDI)"), must still be set
 and no write in progress, else the read fails; then Write Disable,
-`04h`. It believes the end of a program or an erase only from a chip
-that then answers its ID, `BA 60 15`; and it reads back what it
-programs, each bit a program clears read clear, or, for a write onto
+`04h`. After a program or an erase it asks the chip's ID, `BA 60 15`,
+which a chip silent then fails, though a chip that reset during the
+operation answers too; and it reads back what it programs, each bit a program clears read clear, or, for a write onto
 erased bytes, each byte as sent, which also fails an erase the chip did
 not finish (`docs/chip-silent-2026-12-15.md`, roadmap D308). The checks
 of a read cost four bytes on the bus, the read back the bytes

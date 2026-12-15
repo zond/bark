@@ -15,10 +15,12 @@
 //! read leaves the chip answering again by its end, the bytes between
 //! lost. So the driver sets the chip's write enable latch before every
 //! read and finds it still set after, which only a chip powered
-//! throughout can show ([`ReadNorFlash::read`]); asks the chip its identity before
-//! it believes that a program or an erase ended; and reads back what it
-//! programs. A chip that was not there throughout fails the operation,
-//! and never passes its silence off as bytes or as a write done.
+//! throughout can show ([`ReadNorFlash::read`]); asks the chip its identity
+//! after a program or an erase, which a chip silent then fails; and reads
+//! back what it programs, as an identity shows only that the chip answers
+//! now: one that reset during the operation answers too. A chip that was
+//! not there throughout fails a read and the read back of a program, and
+//! never passes its silence off as bytes or as a write done.
 //!
 //! Software, not an SPIM, drives the pins: every input stays at a rail
 //! between uses, which deep power-down's current needs; loader and firmware
@@ -370,10 +372,12 @@ impl<B: Bus> Chip<B> {
     }
 
     /// Wait for the last program or erase to end, then ask the chip its
-    /// identity and put it to sleep: the end is believed only from a chip
-    /// that answers. Asked even when [`Chip::done`] saw the end, or another
-    /// user's wait took it, so that the one who started the operation
-    /// learns whether the chip that said so was there.
+    /// identity and put it to sleep, so that a chip silent now, whose
+    /// status reads as not busy, fails. Asked even when [`Chip::done`] saw
+    /// the end, or another user's wait took it. An answer shows only that
+    /// the chip is there now, not that the operation ran to its end: a
+    /// chip that reset during it answers too. What a program wrote is
+    /// known from its read back ([`Chip::programmed`]).
     pub fn finish(&mut self) -> Result<(), Error> {
         let ended = self.ready();
         let answered = self.answers();

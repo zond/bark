@@ -1424,9 +1424,13 @@ impl Store {
             return Ok(Poll::Busy);
         }
         if let Some(op) = self.op {
-            // A chip that stopped answering reads as done: its end is
-            // believed once the chip answers. The rest waits for the next
-            // step, so that a step moves at most a chunk over the bus.
+            // A chip that stopped answering reads as done: the step fails
+            // until the chip answers again. An answer does not show that
+            // the operation ran to its end: a slot is checked as it is
+            // read, by its CRC and its block's hash, but a block decoded
+            // into the staged slot only by the image's hash at its
+            // staging. The rest waits for the next step, so that a step
+            // moves at most a chunk over the bus.
             flash.finish()?;
             self.op = None;
             return Ok(self.finished(op).unwrap_or(Poll::Again));

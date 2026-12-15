@@ -218,7 +218,7 @@ Verified on the host:
   order inside `0x01000..0xEA000`; the loader's at `0x01000`, the rest
   of the old SoftDevice's pages erased, the firmware's at `0x06000`, the
   erased state page and record.
-- The loader builds to 9 856 B at `0x01000` (2026-12-15), and
+- The loader builds to 12 476 B at `0x01000` (2026-12-16), and
   `cargo clippy --release -- -D warnings` passes in `../bark-loader`.
 - The swap, on a flash in RAM with the board's layout
   (`cargo test -p bark-image` in the host workspace): a staged image is
@@ -397,7 +397,7 @@ Inside:
 | Region | Start | Size | Why |
 |---|---|---|---|
 | MBR | `0x00000` | 4 KiB | the chip's first code; the bootloader's linker script |
-| loader | `0x01000` | 16 KiB, 4 pages | where the bootloader jumps with no SoftDevice; 9.6 KiB as built, the fourth page room to grow, since the layout cannot move once boards are in the field; a UF2 with the loader erases what is left of the SoftDevice up to `0x26000` |
+| loader | `0x01000` | 16 KiB, 4 pages | where the bootloader jumps with no SoftDevice; 12.2 KiB as built, the fourth page room to grow, since the layout cannot move once boards are in the field; a UF2 with the loader erases what is left of the SoftDevice up to `0x26000` |
 | loader state | `0x05000` | 4 KiB | the swap's request, progress and confirmation (embassy-boot's state page: 2 + 4 words a slot page, 910 of its 1024); a UF2 writes it erased |
 | firmware, running | `0x06000` | 908 KiB, 227 pages | the CPU runs from internal flash; everything up to the record |
 | staged image's record | `0xE9000` | 4 KiB | its header, the loader's word that it matched it, and the header of the image that ran when it was staged, which a swap back finds again (`bark_image::record`); inside, since it holds the hash the firmware checked before it staged, and the last page the bootloader's drive writes, so every UF2 writes it: erased, or with `uf2.py --header` holding the header of the image the UF2 carries, checked |
@@ -633,10 +633,9 @@ A bench build, version 0, takes any signed version.
 
 **The loader**, at every boot:
 
-1. With no swap asked for, it changes nothing, and leaves the external
-   flash unpowered; but after a swap back, until the image back has
-   started, it checks that image first, as in step 5.
-2. With one asked for, it raises the switched rail, waits 10 ms for it
+1. With no swap asked for, and none swapped back whose image has not
+   started, it changes nothing, and leaves the external flash unpowered.
+2. Otherwise it raises the switched rail, waits 10 ms for it
    and 70 µs for the chip (tVSL), and reads the chip's ID
    (`bark-image/src/ext_flash.rs`), three times at most, 12 ms apart: a
    chip whose supply stayed up through a reset may be finishing an erase,
@@ -685,7 +684,7 @@ A bench build, version 0, takes any signed version.
    1 Mbit/s measured (roadmap, Phase 2, "The external flash's bus"):
    255.7 ms a page, 58.0 s, and the hash reads the image
    over the bus, 7.4 s for one that fills the slot; a swap back as long
-   without the hash (`bark_image::boot::time`). The bench measured 55 s
+   without the hashes (`bark_image::boot::time`). The bench measured 55 s
    from the reboot to the port back, before the loader read back its
    writes and checked the slot (step 5). Then the rail falls again.
 5. Before it starts an image a swap or a swap back put in place, it
@@ -699,23 +698,33 @@ A bench build, version 0, takes any signed version.
    as the next boot would, and that image logs `update: the new image
    did not confirm itself, or the swap did not copy it whole` and gives
    the version up, as for an image that failed its trial. An image back
-   that does not match is never started either; no copy of it is left
-   whole, as the swap back overwrites each page of it on the external
-   flash a step after copying it in, and the slot hashed to the header
-   before the swap (step 3), so the loader resets, at every
-   boot, until a person loads an image through the board's bootloader,
-   which a double press of the reset button still reaches. With no
-   header kept for the image back, as after a board flashed without
-   one, there is nothing to check it against, and it starts. A swap
+   that does not match is never started either: the slot hashed to the
+   header before the swap (step 3), so the swap back copied it wrongly,
+   and no copy of it is left whole, as the swap back overwrites each page
+   of it on the external flash a step after copying it in. But the swap
+   back copied each page of the new image out first, so the external
+   flash holds the new image whole: the loader hashes it there, asks the
+   swap again as the firmware does, hashes the slot after it, and marks
+   the image booted, kept and not on trial, as a failed trial could only
+   bring the same copy back. A slot that still holds the new image whole
+   after a swap back, as when a cut in its marking as booted made
+   embassy-boot swap back without copying, is kept the same way. Where
+   the new image is whole in neither place, as after a swap that copied
+   it wrongly and a swap back that did too, or the chip does not answer,
+   the loader resets, at every boot, until the chip answers or a person
+   loads an image through the board's bootloader, which a double press
+   of the reset button still reaches. With no header kept for the image
+   back, as after a board flashed without one, there is nothing to check
+   it against, and it starts unless the slot holds the new image whole. A swap
    made whole by a boot that ended before its check, found by a boot
    without the chip, starts again on trial only if it matches. The hash
    runs from the internal flash with the instruction cache off: at most
    168 µs a 64-byte block, 1.6 s for an image of 600 000 bytes, 2.4 s
    for one that fills the slot, worked out from the instructions it runs
    and not yet timed on the bench (`bark_image::boot::time::hash_us`);
-   an install pays it twice, for the running image in step 3 and the new
-   one here.
-6. On the boots with a swap it first starts the 32.768 kHz clock as the firmware
+   an install pays it three times: for the staged image and the running
+   one in step 3, and the new one here.
+6. On the boots of step 2 it first starts the 32.768 kHz clock as the firmware
    does, on the crystal if it starts within 1 s (`bark_image::lfclk`),
    since the watchdog holds the clock running until a reset (roadmap
    D148, D229; "The clock under the watchdog", below); then the watchdog, with a period of
@@ -1044,7 +1053,11 @@ confirmed itself.
   boot, which the clock measures. After a swap back the mark bounds
   nothing, as the loader may have swapped the new image in and back in
   one boot, its copy found wrong (Updates, the loader), and the node
-  does not use it. A boot by power-on or brown-out, which may have cut
+  does not use it. Nor does anything bound it after the loader reset, as
+  it does on a flash fault in a swap or a swap back, or swapped the new
+  image in again: each adds a bootloader and copies, and the loader
+  counts them in the same RAM, `boot: the loader reset, or swapped the
+  new image in again, N times`. A boot by power-on or brown-out, which may have cut
   the swap, knows no time away: the tables are erased
   unused, `tables: kept, but the time away is not known`, and the
   messages come back aged by the delivery TTL. The core's clock counts
