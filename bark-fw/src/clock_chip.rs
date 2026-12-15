@@ -3,12 +3,14 @@
 //! for the rate, which is also the time away's `c2` after a reboot the
 //! node closed for, and which the radio's task then waits for before the
 //! core's first event; and as the node closes for a reboot, the edge `c1`
-//! that the tables' header keeps (`tables.rs`), polled beside the close
-//! so that the radio is not held.
+//! that the tables' header keeps (`tables.rs`), searched for beside the
+//! close so that the radio is not held.
 
 use core::cell::Cell;
 
-use bark_fw_logic::clock_chip::{at_boot, C1Poll, Edge, Rate, Taken, TAKEN_LEN, WAIT_US};
+use bark_fw_logic::clock_chip::{
+    at_boot, C1Poll, Counted, Rate, Taken, AFTER_C1, STEP_US, TAKEN_LEN, TRY_US,
+};
 use bark_parts::clock_chip::ClockChip;
 use embassy_sync::blocking_mutex::raw::CriticalSectionRawMutex;
 use embassy_sync::blocking_mutex::Mutex;
@@ -25,7 +27,7 @@ pub struct Start {
 static START: Signal<CriticalSectionRawMutex, Start> = Signal::new();
 
 /// The edge found at this boot, for the rate at the next taking.
-static C0: Mutex<CriticalSectionRawMutex, Cell<Option<Edge>>> = Mutex::new(Cell::new(None));
+static C0: Mutex<CriticalSectionRawMutex, Cell<Option<Counted>>> = Mutex::new(Cell::new(None));
 
 /// The poll for `c1`, one at a time.
 static C1: Mutex<CriticalSectionRawMutex, Cell<C1Poll>> = Mutex::new(Cell::new(C1Poll::NEW));
@@ -38,7 +40,7 @@ static ENDED: Signal<CriticalSectionRawMutex, ()> = Signal::new();
 
 /// The boot's reading, for a node that waits for it: `c2`, or none where
 /// the boot has no reading.
-static READING: Signal<CriticalSectionRawMutex, Option<Edge>> = Signal::new();
+static READING: Signal<CriticalSectionRawMutex, Option<Counted>> = Signal::new();
 
 /// The rail is up and settled: the boot's poll may begin.
 pub fn start(s: Start) {
@@ -60,7 +62,7 @@ pub fn closing() {
 }
 
 /// The boot's reading, for a boot that told [`start`] it awaits it.
-pub async fn reading() -> Option<Edge> {
+pub async fn reading() -> Option<Counted> {
     READING.wait().await
 }
 
@@ -90,11 +92,16 @@ pub async fn run(i2c: bark_board::I2c) {
     }
     loop {
         CLOSING.wait().await;
-        let c1 = chip.edge(now_us, WAIT_US).await;
+        let c1 = chip.edge(now_us, STEP_US).await.map(|f| f.counted);
         if let Err(e) = c1 {
             log::warn!("clock chip: no edge at the close: {:?}", e);
         }
-        let c1 = c1.ok().filter(|_| on_crystal());
+        // The next boot counts AFTER_C1 accesses after c1's new read: the
+        // search's last, and nothing reads the chip until another search.
+        let c1 = c1.ok().filter(|c| {
+            let after = chip.accesses().wrapping_sub(c.accesses).wrapping_add(1);
+            after == AFTER_C1 && on_crystal()
+        });
         C1.lock(|c| {
             let mut p = c.get();
             p.ended(c1);
@@ -108,7 +115,7 @@ pub async fn run(i2c: bark_board::I2c) {
 /// VL or STOP asks for, as the count then began afresh (`docs/node.md`,
 /// "The board's clock chip"); a boot that `awaits` a reading is then told
 /// at once that there is none.
-async fn boot(chip: &mut ClockChip, awaits: bool) -> (Option<Edge>, bool) {
+async fn boot(chip: &mut ClockChip, awaits: bool) -> (Option<Counted>, bool) {
     let found = async {
         let r = chip.registers().await?;
         let written = r.vl() || r.stopped();
@@ -119,16 +126,18 @@ async fn boot(chip: &mut ClockChip, awaits: bool) -> (Option<Edge>, bool) {
             chip.set().await?;
         }
         chip.clkout_off().await?;
-        Ok::<_, bark_parts::clock_chip::Error>((chip.edge(now_us, WAIT_US).await?, written))
+        let e = chip.edge(now_us, STEP_US).await?;
+        Ok::<_, bark_parts::clock_chip::Error>((e.counted, written))
     }
     .await;
     match found {
         Ok((e, written)) => {
             log::info!(
-                "clock chip: c={} half_us={} written={}",
-                e.c,
-                e.half_us,
-                u8::from(written)
+                "clock chip: c={} half_us={} written={} accesses={}",
+                e.edge.c,
+                e.edge.half_us,
+                u8::from(written),
+                e.accesses
             );
             (Some(e), written)
         }
@@ -142,14 +151,14 @@ async fn boot(chip: &mut ClockChip, awaits: bool) -> (Option<Edge>, bool) {
 /// What the tables' header keeps of the chip at `taken`: `c1` as the poll
 /// begun at the close found it, and the rate since this boot's edge; all
 /// ones, which hold no rate, where there is none. The reset waits for a
-/// running poll at most [`WAIT_US`] after the taking, so that it cuts no
-/// transfer: the poll began at the close, before the taking, so its first
-/// try has ended by then unless the taking came within its reads, about
-/// 4 ms, of the close; a second, after reads that failed the edge's
-/// checks, has what is left of that wait, and past it the node keeps no
-/// reading, which a cut transfer cannot then spoil.
+/// running search at most a try's whole, [`TRY_US`], after the taking, so
+/// that it cuts no transfer: the search began at the close, before the
+/// taking, so its first try, its reads on time, has ended by then; a
+/// second, after an edge refused or a try lost, has what is left of that
+/// wait, and past it the node keeps no reading, which a cut transfer cannot
+/// then spoil.
 pub async fn taken(taken: embassy_time::Instant) -> [u8; TAKEN_LEN] {
-    let deadline = taken + embassy_time::Duration::from_micros(WAIT_US);
+    let deadline = taken + embassy_time::Duration::from_micros(TRY_US);
     let c1 = loop {
         if let Some(c1) = C1.lock(|c| c.get().taken()) {
             break c1;
@@ -162,11 +171,16 @@ pub async fn taken(taken: embassy_time::Instant) -> [u8; TAKEN_LEN] {
         }
     };
     let c0 = C0.lock(Cell::get);
-    let kept = c0
-        .zip(c1)
-        .and_then(|(c0, c1)| Taken::new(c1, Rate::measured(c0, c1)?, taken.as_micros()));
+    let kept = c0.zip(c1).and_then(|(c0, c1)| {
+        let accesses = c0.to(&c1);
+        let rate = Rate::measured(c0.edge, c1.edge, accesses)?;
+        Some((Taken::new(c1.edge, rate, taken.as_micros())?, accesses))
+    });
     match kept {
-        Some(t) => t.encode(),
+        Some((t, accesses)) => {
+            log::info!("clock chip: keeps c1={} accesses={}", t.c1, accesses);
+            t.encode()
+        }
         None => {
             log::warn!("clock chip: nothing to keep");
             [0xFF; TAKEN_LEN]

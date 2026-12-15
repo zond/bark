@@ -983,8 +983,8 @@ pub struct Installs {
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum AwayForm {
-    /// Measured on the board's clock chip, the reading arriving within the
-    /// wait for an edge after the boot.
+    /// Measured on the board's clock chip, the reading arriving a second
+    /// after the chip's first edge after the boot.
     #[default]
     Measured,
     /// No reading: the firmware's bound, given at the boot.
