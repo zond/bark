@@ -243,8 +243,10 @@ impl Bus {
 
 /// A poll that saw the seconds change: the start of the last read of the
 /// old second and its byte, the start and end of the first of the new, on
-/// the clock the poll was given, in µs; the new seconds' byte; and every
-/// register, read twice right after.
+/// the clock the poll was given, in µs; the new seconds' byte; every
+/// register, read twice right after; and how many times the seconds were
+/// read, which the console's probe logs, as each read moves the chip's
+/// count (`docs/node.md`, "The board's clock chip").
 #[derive(Clone, Copy, Debug)]
 pub struct Polled {
     pub old_us: u64,
@@ -254,6 +256,7 @@ pub struct Polled {
     pub polled: u8,
     pub registers: Registers,
     pub again: Registers,
+    pub reads: u32,
 }
 
 /// The clock chip on the board's I2C pins.
@@ -336,10 +339,12 @@ impl ClockChip {
     pub async fn poll(&mut self, now: impl Fn() -> u64, limit_us: u64) -> Result<Polled, Error> {
         let begun = now();
         let mut last = (begun, self.vl_seconds().await?);
+        let mut reads = 1;
         loop {
             let new_us = now();
             let s = self.vl_seconds().await?;
             let end_us = now();
+            reads += 1;
             if bark_fw_logic::clock_chip::seconds(s) != bark_fw_logic::clock_chip::seconds(last.1) {
                 return Ok(Polled {
                     old_us: last.0,
@@ -349,6 +354,7 @@ impl ClockChip {
                     polled: s,
                     registers: self.registers().await?,
                     again: self.registers().await?,
+                    reads,
                 });
             }
             if new_us - begun > limit_us {
