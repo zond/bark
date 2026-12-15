@@ -835,6 +835,46 @@ void main() {
     app.disposeWithNode();
   });
 
+  testWidgets('a node whose memory chip did not answer says so, and '
+      'cannot be made home', (t) async {
+    final app = await model(t);
+    await app.connectFake();
+    final fake = app.fakeNode!
+      ..noFlash = true
+      ..changed();
+    await t.pump();
+    await t.pumpWidget(MaterialApp(home: SettingsScreen(app)));
+    const line = 'Memory chip not working. No mailbox or updates on this node.';
+    const home = 'A home needs a working memory chip.';
+    final make = find.widgetWithText(FilledButton, 'Set home');
+    await t.scrollUntilVisible(
+      make,
+      100,
+      scrollable: find.byType(Scrollable).first,
+    );
+    expect(find.text(line), findsOneWidget);
+    expect(find.text(home), findsOneWidget);
+    expect(find.text('A home must stay on power in one place.'), findsNothing);
+    expect(t.widget<FilledButton>(make).enabled, isFalse);
+    // A notification without the faults keeps what the last read said.
+    fake.notifiedCut();
+    await t.pump();
+    expect(app.session.status!.noFlash, isTrue);
+    expect(find.text(line), findsOneWidget);
+
+    fake
+      ..noFlash = false
+      ..changed();
+    await t.pump();
+    expect(find.text(line), findsNothing);
+    expect(find.text(home), findsNothing);
+    expect(t.widget<FilledButton>(make).enabled, isTrue);
+    await t.pumpWidget(const SizedBox());
+    await app.session.disconnect();
+    await t.pump();
+    app.disposeWithNode();
+  });
+
   testWidgets('this node\'s place says where it comes from, a sleepy '
       'node\'s its anchor\'s; Clear only with a place set by hand', (t) async {
     var clock = DateTime.utc(2026, 12, 12);

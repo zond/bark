@@ -60,6 +60,11 @@ class NodeSection extends StatelessWidget {
           padding: const EdgeInsets.only(top: 8),
           child: Ticking(when: s.bootLeftS > 0, (_) => Text(health(s))),
         ),
+      if (s.connected && (s.status?.noFlash ?? false))
+        Padding(
+          padding: const EdgeInsets.only(top: 8),
+          child: Text(tr.nodeNoFlash),
+        ),
       ..._paired(context),
       // Below the paired nodes, so that Disconnect, which only ends the
       // link, is not taken for Unpair.

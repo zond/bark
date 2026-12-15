@@ -270,6 +270,10 @@ class FakeNode implements NodeLink {
   /// it. Its address is then where its GPS puts it, as near the anchor.
   bool anchorKnown = true;
 
+  /// Whether its external flash did not answer at boot, Status's faults
+  /// bit 0; a test may set it.
+  bool noFlash = false;
+
   /// It has a place: a fix or a map point.
   bool get _placed => fixed || _mapPoint != null;
 
@@ -650,6 +654,12 @@ class FakeNode implements NodeLink {
   /// Notifies the status after a test changed what it says.
   void changed() => _notify();
 
+  /// Notifies the status to the paired phone as a notification at the
+  /// default MTU carries it, without its last byte, the faults.
+  void notifiedCut() => _pairedPhone.status.add(
+    Status.decode(_now().encode().sublist(0, defaultAttMtu - 3)),
+  );
+
   void _notify() {
     if (_pairedPhone.connected) _pairedPhone.status.add(_now());
     for (final g in guests) {
@@ -682,6 +692,7 @@ class FakeNode implements NodeLink {
       phones: g == null ? _phonesNow : 0,
       gpsCn0: fixed && !sleepy ? gpsCn0 : 0,
       gpsAge: fixed && !sleepy ? gpsAge : gpsAgeNone,
+      noFlash: noFlash,
     );
   }
 

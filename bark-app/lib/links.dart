@@ -314,6 +314,7 @@ class Links extends ChangeNotifier {
     r.asGuest = (
       address: session.address,
       homeable: canBeHome(session.status),
+      noFlash: session.status?.noFlash ?? false,
       room: session.node?.room,
     );
     if (session.receiving.guestRead) r.ringReadAt = now();

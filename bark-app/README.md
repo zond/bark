@@ -330,7 +330,10 @@ ended, says "Still busy with the last tap. Wait a moment."
   phones.
   - **Node**: the connection line and its help (as on the first
     screen), how the connected node fares, which says the thread's
-    no-place line when that holds, the nodes the phone is
+    no-place line when that holds, and under it, on a node whose
+    external flash did not answer at its boot (Status's faults, spec
+    "Phone link", The service), "Memory chip not working. No mailbox or
+    updates on this node.", then the nodes the phone is
     paired with, then one button that stops the phone using a node until
     the person taps a node's row again: **Disconnect** while a link is
     up, which stops the search too, or **Stop looking** while the search
@@ -373,7 +376,8 @@ ended, says "Still busy with the last tap. Wait a moment."
     no place yet, so it cannot be a home. Set it under This node."; a
     sleepy or carried node cannot be made home, the button is off, and
     a line says "A home must stay on power in one place" (spec
-    "Mailbox"). On a node that keeps the person's mail and is not
+    "Mailbox"), or on a node without its flash "A home needs a working
+    memory chip.". On a node that keeps the person's mail and is not
     their home nor one the app is leaving, a line says so with **Forget
     me here** (Making a node the home, below). While an old home is being left, a line says
     "Leaving ID …: it sends you its mail, then forgets you." When the
@@ -952,8 +956,8 @@ Whenever Status counts messages in the inbox, it reads the oldest,
 stores it, writes its message ID back so the node forgets it, and
 repeats.
 
-**Versions.** The app speaks link version 1 and serves nodes of that
-version, `oldestNode` (roadmap D188). The node says in Node the oldest
+**Versions.** The app speaks link version `linkVersion` and serves
+nodes of that version, `oldestNode` (roadmap D188). The node says in Node the oldest
 app version it serves. The app reads Node first and goes on only when
 each side's version is at least the other's oldest (spec "Phone link",
 Versions; roadmap D177); otherwise it closes the link and says which
