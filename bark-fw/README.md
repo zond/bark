@@ -657,7 +657,10 @@ A bench build, version 0, takes any signed version.
    swap and the running firmware boots, which logs `update: the staged
    image was refused, or a reset kept it from the loader` and clears the
    header's magic, keeping the running image's header beside it. If they
-   match, it notes it in the record,
+   match, it hashes the running slot against the header the record keeps
+   for the running image, if one, and strikes out that header's magic if
+   the slot does not hash to it, so that a swap back later checks against
+   it only what it was (step 5); then it notes the check in the record,
    so that a swap a power cut stopped half way, whose slot no longer
    matches anything, goes on without the check.
 4. It runs embassy-boot's `prepare_boot`, which swaps the slots, goes on
@@ -698,7 +701,8 @@ A bench build, version 0, takes any signed version.
    the version up, as for an image that failed its trial. An image back
    that does not match is never started either; no copy of it is left
    whole, as the swap back overwrites each page of it on the external
-   flash a step after copying it in, so the loader resets, at every
+   flash a step after copying it in, and the slot hashed to the header
+   before the swap (step 3), so the loader resets, at every
    boot, until a person loads an image through the board's bootloader,
    which a double press of the reset button still reaches. With no
    header kept for the image back, as after a board flashed without
@@ -708,7 +712,9 @@ A bench build, version 0, takes any signed version.
    runs from the internal flash with the instruction cache off: at most
    168 µs a 64-byte block, 1.6 s for an image of 600 000 bytes, 2.4 s
    for one that fills the slot, worked out from the instructions it runs
-   and not yet timed on the bench (`bark_image::boot::time::hash_us`).
+   and not yet timed on the bench (`bark_image::boot::time::hash_us`);
+   an install pays it twice, for the running image in step 3 and the new
+   one here.
 6. On the boots with a swap it first starts the 32.768 kHz clock as the firmware
    does, on the crystal if it starts within 1 s (`bark_image::lfclk`),
    since the watchdog holds the clock running until a reset (roadmap

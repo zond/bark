@@ -153,6 +153,32 @@ not copy it whole`: the record holds no word that tells the two apart,
 and a new word would change its layout. A node that so gives up an
 image waits for a newer one.
 
+**The header kept for the image back.** A `BackNotWhole` on a healthy
+board would stop it for good, a worse fault than the one it guards
+against, so the header at `RUNNING_AT` must describe the slot's bytes
+before the swap. It comes from two places. A UF2 writes the record
+afresh, with the state page: erased, or with `--header`, as the release
+UF2s are made, the header of the image it carries, which `uf2.py`
+checks against the firmware's bytes, length, hash and table. A staging
+(`Stager::finish`) copies the header of the running version from either
+of the record's two places into `RUNNING_AT`, by its version alone. A
+swap put the image whose header is at the first place in the slot, and
+the loader now checks it there; a swap back put the image whose header
+is at the second; versions only rise along a node's history, as no
+staging takes an image at or below the running version, so the two
+places never hold the running version twice. So a correct firmware
+keeps the right header. A firmware at fault, or an image an earlier
+loader copied wrongly without checking, could still leave a header for
+other bytes, and the loader cannot be updated to mend a mistake later.
+So at the boot that first checks a staged image, before it notes the
+check and before any copy, the loader hashes the running slot against
+the header kept for it, if any, and strikes out its magic, as it
+strikes a staged one, if the slot does not match (`check`). A power cut
+after the strike makes the next boot check again and find nothing kept.
+A swap back then finds either nothing to check against or a header the
+slot matched before the swap, so a mismatch can only be the swap back's
+copy.
+
 **After a swap back.** embassy-boot 0.7.0's `revert` copies the slot's
 page k to the chip's page k, then the chip's page k + 1, which holds the
 previous image's page k since the swap, to the slot's page k; the next
@@ -185,11 +211,13 @@ Specification, CPU, WFLASH), each load a cycle more, and the block's 16
 words read from the slot, that is at most 10 746 cycles, 168 µs a block
 at 64 MHz: 1.6 s for an image of 600 000 bytes, 2.4 s for one that fills
 the slot (`bark_image::boot::time::hash_us`). Not yet timed on a board.
-A full slot's swap is then 68.9 s by the datasheets' typical times,
-where it was 59.0 s before this change, and the bound on the time away
-after an install 76.6 s at the slot's longest, where it was 66.7 s (spec
+An install pays it twice, for the running image before the swap and the
+new one after, counted at the slot's longest for the first. A full
+slot's swap is then 71.3 s by the datasheets' typical times, where it
+was 59.0 s before this change, and the bound on the time away after an
+install 79.0 s at the slot's longest, where it was 66.7 s (spec
 "Updates over the mesh", the install). The loader grows from 9 376 B to
-11 804 B of its 16 384; the firmware is 598 016 B, 39 blocks over the
+11 852 B of its 16 384; the firmware is 598 016 B, 39 blocks over the
 mesh as before.
 
 ## Proof
@@ -219,6 +247,13 @@ On the host (`cargo test -p bark-image`):
   is checked again, and a swap whole but never checked does not start
   without the chip. Each of the four fails with the slot's check
   removed.
+- `boot::tests::kept`: the header kept for the image back over a
+  board's histories: flashed with its header, then a trial that fails;
+  an image confirmed, then a second whose trial fails; two swaps back in
+  turn; a hand flash during a swap back; and a header kept for other
+  bytes, which the loader strikes before the swap, so that the swap back
+  starts the image back. Without the strike that last one ends
+  `BackNotWhole` on a healthy board.
 - `a_dropped_rail_never_lets_a_wrong_image_boot`: the bench loader's
   rail, below, on the fake chip, at moments drawn as it draws them, in
   60 swaps and 60 swaps back, falling in reads among others; it fails

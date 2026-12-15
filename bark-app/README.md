@@ -1256,7 +1256,7 @@ installing version N, back in about a minute", and the search waits
 for it as for a node the phone updated (above), but only for 55 s
 (`swapAway`), from a reboot into an image of 227 pages
 to the node back on the bench, 2026-11-06, the loader's hash and swap
-then 51.6 to 59.0 s by the datasheets, now 59.0 to 68.9 s since the
+then 51.6 to 59.0 s by the datasheets, now 61.5 to 71.3 s since the
 loader reads back what it writes (`bark_image::boot::time::swap_us`,
 roadmap D308), and the boot, and then the first of the two rounds that call a node out of
 reach, as a round with the screen off may miss it. Meanwhile it looks
