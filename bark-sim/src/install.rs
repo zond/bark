@@ -67,19 +67,19 @@ pub const IMAGE_LEN: u32 = bark_image::layout::ACTIVE.len;
 pub const SWAP_US: u64 = bark_image::boot::time::swap_us(IMAGE_LEN);
 
 /// The longest from one edge of the clock chip's seconds to the next,
-/// 1 002.14 ms (`bark_fw_logic::clock_chip::SECOND_MOST_US`): the boot's
+/// 1 004.14 ms (`bark_fw_logic::clock_chip::SECOND_MOST_US`): the boot's
 /// search finds the first edge within it and takes the one after
 /// (`docs/node.md`, "The board's clock chip").
-pub const SECOND_MOST_US: u64 = 1_002_140;
+pub const SECOND_MOST_US: u64 = 1_004_140;
 
 /// The most from the boot to the clock chip's reading, which comes before
-/// the core's first event: a try's whole, 2 018.82 ms
+/// the core's first event: a try's whole, 2 020.82 ms
 /// (`bark_fw_logic::clock_chip::TRY_US`). The model leaves out the
 /// rare second try after an edge refused or a try lost. Both figures are
 /// the firmware's, which a test here pins; the firmware's crate is not a
 /// dependency: it would bring the firmware's workspace and the crates it
 /// vendors under `cargo fmt --all`.
-pub const READING_WAIT_US: u64 = 2_018_820;
+pub const READING_WAIT_US: u64 = 2_020_820;
 
 /// Where a kept message was, for the report.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

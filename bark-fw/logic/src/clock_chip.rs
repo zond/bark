@@ -143,12 +143,11 @@ impl fmt::Display for Time {
 }
 
 /// The widest spread of the chip's edges about one straight line through
-/// them, µs. Provisional, and the one place to set it: 2 ms, about twice
-/// the 0.85 ms that board 9654's edges lay within once the reads' advance
-/// was taken out (`docs/clock-reads-2026-12-15.md`), until the probe's
-/// long runs with the search below measure it on two boards. Every limit
-/// of the search follows from it.
-pub const W_US: u64 = 2_000;
+/// them, µs: twice 1.86 ms, the widest board 9654's edges lay from one line
+/// over the second half of 600 searches in 20 minutes, with the reads'
+/// advance taken out. Provisional, and the one place to set it, until
+/// board 3112 confirms it. Every limit of the search follows from it.
+pub const W_US: u64 = 4_000;
 
 /// How far the rate over the time away may differ from the rate over the
 /// image's run, ns per second of the chip: two 32.768 kHz tuning forks
@@ -260,12 +259,12 @@ pub const fn try_us(step_us: u64) -> u64 {
 /// A try's whole with [`STEP_US`], µs: the most the reset waits for a
 /// search running at the taking. Written out for the simulator, which pins
 /// it (`bark-sim`, `install.rs`); the assertion holds it to [`try_us`].
-pub const TRY_US: u64 = 2_018_820;
+pub const TRY_US: u64 = 2_020_820;
 const _: () = assert!(TRY_US == try_us(STEP_US));
 
 /// The longest from one edge to the next, µs: [`span_most_us`]`(1)`.
 /// Written out for the simulator, as [`TRY_US`].
-pub const SECOND_MOST_US: u64 = 1_002_140;
+pub const SECOND_MOST_US: u64 = 1_004_140;
 const _: () = assert!(SECOND_MOST_US == span_most_us(1));
 
 /// An edge of the chip's seconds: its count `c`, seconds since 2000, at
@@ -893,10 +892,10 @@ mod tests {
         // fast.
         let r = Rate::measured(edge(10, 1_000_000, 300), edge(110, 100_680_000, 200)).unwrap();
         assert_eq!(r.k_ns, 996_800_000);
-        // W, A and the half-windows, (2 000 + 13 338 + 300 + 200) µs,
+        // W, A and the half-windows, (4 000 + 14 586 + 300 + 200) µs,
         // over 100 s, and the rounding's 1 ns.
-        assert_eq!((W_US, A_US), (2_000, 13_338));
-        assert_eq!(r.dk_ns, 158_381);
+        assert_eq!((W_US, A_US), (4_000, 14_586));
+        assert_eq!(r.dk_ns, 190_861);
         assert_eq!(
             Rate::measured(edge(10, 0, 0), edge(10, 5, 0)),
             None,
@@ -951,7 +950,7 @@ mod tests {
         let (shorter, longer) = t.away(edge(1_060, 300_000, 200), 0).unwrap();
         let m = 60_100_000;
         // W, A, both half-windows, and D over 60 s, 6 ms.
-        let e = 2_000 + 13_338 + 300 + 200 + 6_000;
+        let e = 4_000 + 14_586 + 300 + 200 + 6_000;
         assert_eq!((shorter, longer), (m - e, m + e));
         // e1 negative: c1 before the taking.
         let t = Taken {
@@ -1020,10 +1019,10 @@ mod tests {
                 dk_ns: 0,
             },
         };
-        // m = 0.999 999 999 s and e = W + A + D × 1 s = 15.438 ms: m − e
+        // m = 0.999 999 999 s and e = W + A + D × 1 s = 18.686 ms: m − e
         // and m + e fall between microseconds.
         let (shorter, longer) = t.away(edge(1, 0, 0), 0).unwrap();
-        assert_eq!((shorter, longer), (984_561, 1_015_438));
+        assert_eq!((shorter, longer), (981_313, 1_018_686));
     }
 
     /// The edges board 3112 gave over 20 minutes: each a count, the node's
@@ -1319,13 +1318,13 @@ mod tests {
         #[test]
         fn the_search_s_figures() {
             assert_eq!(STEP_US, 23_000);
-            assert_eq!((span_least_us(1), span_most_us(1)), (997_860, 1_002_140));
+            assert_eq!((span_least_us(1), span_most_us(1)), (995_860, 1_004_140));
             assert_eq!(seldom_most(STEP_US), 45);
-            assert_eq!(close_us(STEP_US), 29_878);
-            assert_eq!(close_most(STEP_US), 60);
-            assert_eq!(most_accesses(STEP_US), 171);
-            assert_eq!(A_US, 13_338);
-            assert_eq!(TRY_US, 2_018_820);
+            assert_eq!(close_us(STEP_US), 33_878);
+            assert_eq!(close_most(STEP_US), 68);
+            assert_eq!(most_accesses(STEP_US), 187);
+            assert_eq!(A_US, 14_586);
+            assert_eq!(TRY_US, 2_020_820);
         }
 
         /// An edge at every phase of the step, and the next a nominal
