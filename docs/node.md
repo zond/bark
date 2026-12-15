@@ -186,9 +186,13 @@ a reboot, the first edge `c1` after the close, at `t1`, most often before
 it takes what it keeps. `k = (t1 − t0) / (c1 − c0)` and
 `δk = (W + h0 + h1) / (c1 − c0)`, rounded up. There is no rate without
 `c0`, with `c1` the same second, or with `k` more than 2 % from a second,
-a check that the edges were read right: the chips of boards 3112 and
-a89b ran 0.32 % fast (2026-12-13, `docs/clock-probe-2026-12-13.md`). No
-rate is assumed.
+a check that the edges were read right: a chip left alone kept the
+second of its node's crystal within 0.1 % over hours, and one polled
+without pause ran 0.32 % fast on boards 3112 and a89b and up to 0.82 %
+on 9654 (`docs/clock-probe-2026-12-13.md`, with its correction of
+2026-12-15). No rate is assumed. A search for an edge polls for a second
+at most, so it moves the chip's count ahead by at most 8.2 ms, which
+`W` (below) covers beside the spread on 9654, 17.6 ms.
 
 *The time away.* The tables' header ([updates over the
 mesh](protocol.md#updates-over-the-mesh), the install) keeps `c1`, `e1`,

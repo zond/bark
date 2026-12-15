@@ -201,9 +201,9 @@ impl Edge {
 
 /// The most the node's second may differ from the chip's, ns, for a rate
 /// to be taken: 2 %. A check that the edges were read right, not a bound
-/// of the parts: the boards' chips ran 0.32 % fast (`docs/node.md`, "The
-/// board's clock chip"), six times less, and the node's crystal is within
-/// some 20 ppm (`crate::lfclk`); an edge a minute off over a run under
+/// of the parts: a chip polled without pause ran at most 0.82 % fast and
+/// one left alone far less (`docs/node.md`, "The board's clock chip"),
+/// and the node's crystal is within some 20 ppm (`crate::lfclk`); an edge a minute off over a run under
 /// fifty minutes fails it.
 pub const RATE_SANE_NS: u64 = 20_000_000;
 

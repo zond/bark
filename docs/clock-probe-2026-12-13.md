@@ -248,3 +248,21 @@ throughout. A boot on USB found the bus idle. Read from the repository:
   bus busy, freed it, and the one after read. Mended: a stop releases
   both lines whatever SCL does, and the rail is raised before the first
   read.
+
+## Correction, 2026-12-15: the chip is fast only while it is polled
+
+Board 9654, at room temperature, on USB and for 89 minutes of it on its
+cell. From 21:08:06 to 00:48:14 the chip counted 13 208 s, the host
+13 208 s and the node's clock 13 209.47 s. Polled without pause for the
+next 20 minutes (`clock edge 1200`), it counted 1 199 s in 1 190.60 s of
+the node's clock, 7 050 ppm fast. Read once and then left for half an
+hour, it counted 1 797 s in 1 797.88 s: level, within the reads' one
+second.
+
+So the 3 178 and 3 202 ppm above, and 6 361 to 8 200 ppm on 9654, are
+the rate of a chip being read some two thousand times a second, not of
+its crystal; "the error is the chip's crystal" above is withdrawn, and
+the times away in the table were not long by 0.32 %. The cause was not
+looked for. What follows for the node is in `docs/node.md`, "The board's
+clock chip": the rate is measured over the run, as before, and a search
+for an edge moves the count ahead by at most 8.2 ms.
