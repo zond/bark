@@ -70,13 +70,20 @@ const _: () = assert!(CLOCK_START_US == crate::lfclk::START_MS as u64 * 1000);
 /// The swap of an image of `length` bytes, µs: every page of the slot,
 /// which embassy-boot swaps whole whatever the length, the image's bytes
 /// read over the bus for its hash before the swap and hashed again in the
-/// slot after it ([`hash_us`]), and the clock's start. 59.0 s to 68.9 s;
+/// slot after it ([`hash_us`]), the running image hashed in the slot
+/// before the swap, taken at the slot's longest, and the clock's start.
+/// 61.5 s to 71.3 s;
 /// the bench measured 55 s where these figures gave 59.0 s, before the
 /// loader read back what it writes to the external flash and checked the
-/// slot after the swap (roadmap, Phase 2, "A swap"). A swap back is
-/// counted the same, its hash of the image back in place of the bus's.
+/// slot before and after the swap (roadmap, Phase 2, "A swap"). A swap
+/// back is counted the same, its hash of the image back in place of the
+/// bus's.
 pub const fn swap_us(length: u32) -> u64 {
-    (ACTIVE.len / PAGE) as u64 * PAGE_US + bus_us(length as u64) + hash_us(length) + CLOCK_START_US
+    (ACTIVE.len / PAGE) as u64 * PAGE_US
+        + bus_us(length as u64)
+        + hash_us(length)
+        + hash_us(ACTIVE.len)
+        + CLOCK_START_US
 }
 
 /// What one page of the swap adds at the external flash's maxima, 29.2 ms:
@@ -85,8 +92,8 @@ pub const fn swap_us(length: u32) -> u64 {
 const PAGE_MAX_MORE_US: u64 = (ERASE_MAX_US - ERASE_TYP_US) as u64
     + (PAGE / PROGRAM_PAGE * (PROGRAM_MAX_US - PROGRAM_TYP_US)) as u64;
 
-/// [`swap_us`] with every external flash time at its maximum, 65.7 s to
-/// 75.6 s, rounded up.
+/// [`swap_us`] with every external flash time at its maximum, 68.2 s to
+/// 78.0 s, rounded up.
 pub const fn swap_max_us(length: u32) -> u64 {
     swap_us(length) + (ACTIVE.len / PAGE) as u64 * PAGE_MAX_MORE_US
 }
@@ -140,29 +147,29 @@ mod tests {
     #[test]
     fn the_swap_from_the_loaders_figures() {
         assert_eq!(PAGE_US, 85_000 + 41_984 + 10_000 + 20_800 + 97_875);
-        assert_eq!(swap_us(0) / 100_000, 590);
-        assert_eq!(swap_us(ACTIVE.len) / 100_000, 688);
+        assert_eq!(swap_us(0) / 100_000, 614);
+        assert_eq!(swap_us(ACTIVE.len) / 100_000, 713);
     }
 
     #[test]
     fn the_longest_swap_at_the_flash_maxima() {
         assert_eq!(PAGE_MAX_MORE_US, 2_000 + 16 * 1_700);
-        assert_eq!(swap_max_us(0) / 100_000, 656);
-        assert_eq!(swap_max_us(ACTIVE.len) / 100_000, 755);
+        assert_eq!(swap_max_us(0) / 100_000, 681);
+        assert_eq!(swap_max_us(ACTIVE.len) / 100_000, 779);
     }
 
     /// The bounds the spec states, rounded up to a tenth of a second: a
-    /// swap at the slot's longest with the bootloader, 76.6 s; without the
-    /// mark, two of them and two watchdog periods, 1 353.1 s (spec "Updates
+    /// swap at the slot's longest with the bootloader, 79.0 s; without the
+    /// mark, two of them and two watchdog periods, 1 357.9 s (spec "Updates
     /// over the mesh", the install).
     #[test]
     fn the_specs_bounds() {
         let tenths = |us: u64| us.div_ceil(100_000);
-        assert_eq!(tenths(swap_max_us(0)), 657);
-        assert_eq!(tenths(swap_max_us(ACTIVE.len)), 756);
+        assert_eq!(tenths(swap_max_us(0)), 682);
+        assert_eq!(tenths(swap_max_us(ACTIVE.len)), 780);
         let swap = reset_to_clock_max_us(Some(ACTIVE.len));
-        assert_eq!(tenths(swap), 766);
-        assert_eq!(tenths(to_reset_max_us(None, 0) + swap), 13_531);
+        assert_eq!(tenths(swap), 790);
+        assert_eq!(tenths(to_reset_max_us(None, 0) + swap), 13_579);
         assert_eq!(reset_to_clock_max_us(None), 2_000_000);
     }
 
