@@ -105,9 +105,28 @@ Each user of the driver:
   they now also learn of a chip gone silent.
 - **The store of coded pieces** (`bark-image/src/pieces.rs`) claims the
   end of its own program or erase with `finish`, in a poll of its own
-  so that no step moves more than a chunk over the bus. It reads nothing
-  back: a slot's CRC-32, a block's hash and the staged image's hash
-  already catch a lost write.
+  so that no step moves more than a chunk over the bus. A lane's slot
+  needs nothing more: its CRC-32 and its block's hash catch a lost
+  write as the slot is read. What it writes into the head and into the
+  staged slot nothing checks after, but the image's hash at its staging,
+  which counts as a verdict on the image: a lost write there would give
+  a good version up for good. So it reads back, `CHUNK` bytes a step,
+  each sector of the head and of the staged slot it erases, as erased,
+  and each program into them, byte for byte, as each writes onto erased
+  bytes, before the step after it. A sector not erased is erased again.
+  A program that reads back with bits still set that it clears, as one
+  cut short leaves them, is programmed again; with a bit clear that it
+  sets, which a program cannot mend, it is read again. Each failed read
+  back is the step's error, `NotWritten`: the firmware logs `update: the
+  store's flash failed`, at most once a minute with a count of those
+  since, and polls again a second later, as for any flash error. The
+  store stays where it was, its block's further writes and its done
+  mark waiting, and goes on once the bytes read back right; it gives
+  nothing up and has no limit, as no other flash error of the store's
+  has. A full slot's image costs some 13 s of reads back over its
+  programs and as much over its erases, against the hours its gathering
+  takes, and a block's decode 1 017 steps more, 137 599 for one from
+  none of its data pieces.
 
 A read's checks take four bytes on the bus, as many as the ID would
 have, 32 µs at the bus's 8 µs a byte; the ID after an end takes as many.
@@ -330,6 +349,14 @@ On the host (`cargo test -p bark-image`):
   kept or without; it ended `BackNotWhole`, or started as the image back
   and gave its own version up, before. The swap back is known from the
   state page until the image back starts.
+- `pieces::tests`: the fake chip's supply dipped as the store programs
+  into the staged slot, the first time and the fortieth, and as it
+  erases there over an image staged before, the first and the third
+  time, the chip answering its ID after: one step fails `NotWritten`,
+  the store programs or erases again, and the staged slot holds the
+  image whole. Without the reads back the slot differs. A program that
+  cleared a bit it sets is read again at every step and nothing more is
+  programmed.
 - `a_dropped_rail_never_lets_a_wrong_image_boot`: the bench loader's
   rail, below, on the fake chip, at moments drawn as it draws them, in
   60 swaps and 60 swaps back, falling in reads among others; it fails
@@ -405,15 +432,12 @@ the proof for a chip that loses its supply.
   swap back and once in the rarer swap again; closing it needs a word
   the loader writes before the erase and clears after, in a page a
   person's UF2 also resets.
-- **A write lost into the staged slot as the store decodes into it.**
-  The store of gathered pieces checks each block's hash in RAM before it
-  writes the block, and does not read back what it programs: a chip
-  that reset during a program or an erase answers its ID again, and the
-  store goes on. A block lost so fails only the whole image's hash at
-  its staging, which counts as a verdict on the image: the node gives a
-  good version up for good. The lanes' slots are safe, as a slot is
-  checked by its CRC and its block's hash as it is read. Proposed, not
-  built: the store reads back each program into the staged slot and its
-  head byte for byte, as it writes onto erased bytes, which also fails
-  an erase cut short; then the image's hash can fail only on an image
-  whose header and table disagree, a verdict.
+- **A program into the store's head or staged slot that clears a bit
+  it sets**, as a program whose bytes or address a sag garbled on the
+  bus might. Only an erase mends it, and the sector holds the decoded
+  blocks beside it, whose pieces are gone and whose done marks the head
+  cannot unset. The store reads the bytes again at every step and stops
+  there, reporting a flash error each time; a reset decodes the block
+  onto the same bytes again. The gather ends only with a newer image,
+  whose start clears the store, never with a verdict on this one. A
+  program garbled to another address is not seen at all.

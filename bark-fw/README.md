@@ -1003,7 +1003,12 @@ confirmed itself.
   signature, hash or table wrong, or one that does not fit the slot, is
   given up: its version goes in the page of versions given up, `update:
   version N given up: never gathered again (Image)`, which the policy
-  takes no more, and the core is told (`UpdateStore::Rejected`). A
+  takes no more, and the core is told (`UpdateStore::Rejected`). The
+  store reads back what it erases and programs in the staged slot and
+  its head, so a write the chip lost there is a flash error as it
+  happens, `update: the store's flash failed: NotWritten`, done again
+  until it reads back right, and never fails the image's hash
+  (`docs/chip-silent-2026-12-15.md`). A
   staging that the flash or the node's state cut short is no verdict on
   the image: it stays whole in the store, `update: version N not staged
   (Flash); staged again in 60 s`, and the core is told nothing. Once
@@ -2324,7 +2329,7 @@ under 250 µs holds the radio up by no more than its bound. Many polls
 with a short mean, `busy_us` over `polls`, are a task woken without end,
 which keeps the processor awake; many with a longer one are work done a
 step a poll, such as a block decoded from none of its data pieces, some
-135 000 steps. The update's task logs `update: block <n> decoding` as a
+137 600 steps. The update's task logs `update: block <n> decoding` as a
 block's decode starts, so that the polls up to `block <n> decoded and
 written` can be counted.
 
