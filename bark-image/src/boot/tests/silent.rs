@@ -1,8 +1,9 @@
 //! A swap and a swap back through the driver whose chip stops answering
 //! part way: its supply cut at the start of each operation on the staged
 //! slot, or half way through its bytes on the bus, DO then read low, as
-//! the board's pull-down leaves it, or high; and the chip back at the
-//! next boot, or gone for good until a later one. No boot takes the silent
+//! the board's pull-down leaves it, or high; and the chip back some bytes
+//! later in the same operation, at the next boot, or gone until a later
+//! one. No boot takes the silent
 //! chip's zeros or ones for an image: whatever it boots is whole and the
 //! one it names, and once the chip answers again the swap ends with each
 //! image whole where it belongs.
@@ -24,6 +25,9 @@ enum When {
 /// How long the chip stays silent.
 #[derive(Clone, Copy, Debug)]
 enum Gone {
+    /// For this many bytes on the bus, then back in the same boot: a dip
+    /// within a command, whose end the chip answers again.
+    Briefly(u64),
     /// Until the reset that follows: the loader's rail falls with it and
     /// comes up again at the next boot.
     ThisBoot,
@@ -36,17 +40,19 @@ enum Gone {
 struct Watched {
     chip: Chip<Fake>,
     ops: u32,
-    /// The operation to cut in, and after how many of its bytes.
-    cut: Option<(u32, u64)>,
+    /// The operation to cut in, after how many of its bytes, and for how
+    /// many bytes if not until the reset.
+    cut: Option<(u32, u64, Option<u64>)>,
     /// Each operation's bytes on the bus, from and to.
     spans: Vec<(u64, u64)>,
 }
 
 impl Watched {
     fn op<R>(&mut self, f: impl FnOnce(&mut Chip<Fake>) -> R) -> R {
-        if let Some((k, after)) = self.cut {
+        if let Some((k, after, back)) = self.cut {
             if k == self.ops {
                 self.chip.fake().fuse = Some(after);
+                self.chip.fake().back = back;
             }
         }
         self.ops += 1;
@@ -109,7 +115,7 @@ fn internal(bytes: &[u8]) -> Internal {
 fn boot_on(
     internal: &Internal,
     mut fake: Fake,
-    cut: Option<(u32, u64)>,
+    cut: Option<(u32, u64, Option<u64>)>,
 ) -> (Fake, Result<Boot, FlashError>, Vec<(u64, u64)>) {
     let gone = fake.absent;
     if !gone {
@@ -204,8 +210,16 @@ fn everywhere(start: &Start, back: bool, a: &[u8], b: &[u8], when: When, gone: G
             }
             boot
         };
-        let (mut chip, boot, _) = boot_on(&flash, chip, Some((k as u32, after)));
-        assert!(chip.absent, "{what}: the chip was not cut");
+        let briefly = match gone {
+            Gone::Briefly(n) => Some(n),
+            _ => None,
+        };
+        let (mut chip, boot, _) = boot_on(&flash, chip, Some((k as u32, after, briefly)));
+        assert_eq!(
+            chip.cuts,
+            start.chip.cuts + 1,
+            "{what}: the chip was not cut"
+        );
         let mut boots = std::vec![checked(boot)];
         if let Gone::TwoBoots = gone {
             for _ in 0..2 {
@@ -214,9 +228,11 @@ fn everywhere(start: &Start, back: bool, a: &[u8], b: &[u8], when: When, gone: G
                 boots.push(checked(boot));
             }
         }
-        // Boots with the chip back, until one ends the phase.
+        // Boots with the chip back, until one ends the phase; a chip back
+        // within the boot may have let it end already.
         chip.absent = false;
-        for _ in 0..3 {
+        let ended = briefly.is_some() && boots[0].is_ok();
+        for _ in 0..3 * usize::from(!ended) {
             let (c, boot, _) = boot_on(&flash, chip, None);
             chip = c;
             boots.push(checked(boot));
@@ -278,8 +294,32 @@ fn both_levels(back: bool, when: When, gone: Gone) {
     }
 }
 
-// Eight tests, not one, so that they run side by side: each copies the
+// Twelve tests, not one, so that they run side by side: each copies the
 // slot over a thousand times through the fake bus.
+
+/// A dip of 64 bytes on the bus: within a page's read, long before its
+/// end, and the chip ready again well before the read ends.
+const DIP: Gone = Gone::Briefly(64);
+
+#[test]
+fn a_swap_dipped_at_an_operations_start() {
+    both_levels(false, When::Start, DIP);
+}
+
+#[test]
+fn a_swap_dipped_half_way_through_an_operation() {
+    both_levels(false, When::Half, DIP);
+}
+
+#[test]
+fn a_swap_back_dipped_at_an_operations_start() {
+    both_levels(true, When::Start, DIP);
+}
+
+#[test]
+fn a_swap_back_dipped_half_way_through_an_operation() {
+    both_levels(true, When::Half, DIP);
+}
 
 #[test]
 fn a_swap_cut_at_an_operations_start_for_a_boot() {

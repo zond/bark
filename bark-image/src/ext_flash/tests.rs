@@ -148,7 +148,7 @@ fn a_chip_that_stops_answering_fails_every_operation() {
         c.fake().floating = floating;
         c.fake().cut();
         let mut back = [0u8; 4];
-        assert_eq!(c.read(0, &mut back), Err(Error::Absent([floating; 3])));
+        assert_eq!(c.read(0, &mut back), Err(Error::Unpowered(floating)));
         assert!(c.write(SECTOR, &[0x11; 16]).is_err());
         assert!(c.erase(SECTOR, 2 * SECTOR).is_err());
         assert!(c.start_erase(SECTOR).is_ok());
@@ -160,6 +160,35 @@ fn a_chip_that_stops_answering_fails_every_operation() {
         c.pause_us(VSL_US);
         c.read(0, &mut back).unwrap();
         assert_eq!(back, [0x5a; 4]);
+    }
+}
+
+#[test]
+fn a_read_the_chip_lost_its_supply_in_fails() {
+    for floating in [0x00, 0xff] {
+        let mut c = chip();
+        let data: std::vec::Vec<u8> = (0..1024u32).map(|i| i as u8 | 1).collect();
+        c.write(0, &data).unwrap();
+        c.fake().floating = floating;
+        // The supply dips a few bytes into the read's data and is back long
+        // before its end: the chip then answers its identity as ever.
+        c.fake().fuse = Some(40);
+        c.fake().back = Some(16);
+        let mut back = [0u8; 1024];
+        // Its status shows the latch cleared at its power-up.
+        assert_eq!(c.read(0, &mut back), Err(Error::Unpowered(0)));
+        assert_ne!(&back[..], &data[..]);
+        assert!(!c.fake().absent);
+        // Read again, whole.
+        c.read(0, &mut back).unwrap();
+        assert_eq!(&back[..], &data[..]);
+        // The same in a program's check.
+        c.fake().fuse = Some(40);
+        c.fake().back = Some(16);
+        assert!(matches!(
+            c.programmed(0, &data[..256]),
+            Err(Error::Unpowered(_) | Error::NotWritten)
+        ));
     }
 }
 
