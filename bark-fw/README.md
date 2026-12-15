@@ -94,7 +94,7 @@ after `bench build: commands on the serial port`.
 
 `BARK_ADV_INTERVAL_MS=<ms>` at build time sets the phone link's
 advertising interval, a multiple of 5 ms from 20 to 10 240, in place of
-its 1 022.5 ms (`src/ble.rs`), to see on the bench whether how often
+its 1 022.5 ms (`src/ble/`), to see on the bench whether how often
 the node advertises changes how often a phone connects.
 
 The core runs in the loop of `bark-driver` (`src/node.rs`), the same loop
@@ -137,7 +137,7 @@ and `drain_relay=` and `drain_sleepy=`, the drains the core has learned
 as a relay and as a sleepy node, in ten-thousandths of a percent of the
 cell an hour, as each closed sample's `Drain` trace gives them (node.md
 "The battery", How long the battery lasts).
-Its application is the phone link over BLE (`src/ble.rs`;
+Its application is the phone link over BLE (`src/ble/`;
 spec "Phone link"), whose bench procedure in nRF Connect is in
 `docs/phone-link-2026-11-05.md`, "On the bench"; since roadmap D135 the
 link needs a pairing first, with the code the screen shows (Phone
@@ -297,7 +297,7 @@ Unverified, in the order they will fail if wrong:
   the revert in Updates, below); on the host only so far.
 - Whether USB enumerates when the cable comes after a boot on battery,
   the 32 MHz crystal then asked of the MPSL (`src/main.rs`,
-  `src/ble.rs`).
+  `src/ble/`).
 - That the controller's resolving list holds the eight records' phones,
   and that a phone whose record holds its bond, and that pairs again on a
   full node, is known by its address and taken (Phone link, below;
@@ -775,7 +775,7 @@ time and lets the executor run between, about 6 s for the whole image
 (Work beside the radio, below).
 What is begun stays across connections while a paired phone is linked
 and for the delivery TTL, 600 s, after the last one's link ended; then
-the task `abandoned` in `src/ble.rs` drops it, so that the slot is the
+the task `abandoned` in `src/ble/` drops it, so that the slot is the
 mesh's again, and Update reads idle (`bark_fw_logic::abandoned`; spec
 "Updates from the phone"). A committed image stays until the node
 resets. The log has a line for each change, none for a piece:
@@ -1380,7 +1380,7 @@ sleep mode 1. The front light (P1.11) stays off.
 
 ## Phone link
 
-The link (`src/ble.rs`, spec "Phone link") is the paired phones', up
+The link (`src/ble/`, spec "Phone link") is the paired phones', up
 to eight, all alike (roadmap D135, D168), and on a public node, as
 every node is unless its paired phones make it private, also its guests'
 (below). Every characteristic of the service needs a link encrypted
@@ -1469,7 +1469,7 @@ The copy starts zeroed, apart from `LINK`, so that it lies in `.bss`
 and not in flash. It costs 2.5 KB of flash and 2.9 KB of static RAM,
 taken from the stack (2026-11-07, `llvm-size`).
 
-The node builds the GAP and GATT services itself (`src/ble.rs`,
+The node builds the GAP and GATT services itself (`src/ble/`,
 `server`), as the host's builder leaves the GATT service empty: Service
 Changed and the database hash, which the host computes once the table is
 whole (spec "Phone link", Changes to the table). Each record keeps the
@@ -1524,7 +1524,7 @@ and confirms it to the core once it is written. Every phone reads and
 confirms its own from it the same way, by its recipient tag, from its
 place: a paired phone's the last its record says it confirmed, a guest's
 kept for its link alone, before the oldest item as the link begins
-(`Reader` in `src/ble.rs`). A read gives the oldest of the phone's items
+(`Reader` in `src/ble/`). A read gives the oldest of the phone's items
 after its place, read whole in the same step that finds it, and kept as
 that link's own value (`INBOXES`); a write of an ID is looked for among
 them, oldest first, and found confirms it and those before it. A paired
@@ -1543,7 +1543,7 @@ confirms it again, which clears nothing new. The looks go a step at a
 time in the link's task (`src/mailbox.rs`, `find`, `clear`; Work beside
 the radio, below), and the log says `ble: confirm id=...
 record=Some(0) item=Some(12)`, the item confirmed or `None`. Whose turn
-it is at the one message the node holds, and so whose Ready is set, is `bark_link::turn::Turn`, which `src/ble.rs` tells
+it is at the one message the node holds, and so whose Ready is set, is `bark_link::turn::Turn`, which `src/ble/` tells
 of each link and each Send out of turn, an ask (spec "Phone link",
 Sending). Each message the node hands the core carries a tag naming its
 sender, a record's phone, the guest's link, the mailbox, the message
@@ -1581,7 +1581,7 @@ removed bond's phone's link closed and the bond gone from the host. Node's `room
 Each change to what Phones lists, made by any writer of the records
 through `phones::with` or by a paired phone's link coming or going, moves
 Status's `phones` and notifies Status to every linked phone still paired,
-once the records are written (`phones_moved` in `src/ble.rs`), so a
+once the records are written (`phones_moved` in `src/ble/`), so a
 phone's list follows another's pairing, removal, home and name without
 connecting again.
 
@@ -1599,7 +1599,7 @@ its status (spec "Neighbour status", "The neighbour map", Ask; roadmap
 D157, D158). The phone's write of an ID goes to the core as
 `bark_driver::Request::Ask`; the core sends the ask, and the answer
 comes back as `AppEvent::Status`, which the node keeps as Ask's value
-and notifies to every paired phone (`told_status` in `src/ble.rs`). The
+and notifies to every paired phone (`told_status` in `src/ble/`). The
 log says `ble: ask [..]` for the write and `status of [..]: Status {
 .. }` for each answer. An empty write asks who is in reach: it goes to
 the core as `bark_driver::Request::Scan`, and the node bursts unless a

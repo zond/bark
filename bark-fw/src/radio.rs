@@ -7,7 +7,7 @@ use crate::clock::Clock;
 pub type Radio<'a> = bark_parts::radio::Radio<Thermometer<'a>, &'a Clock>;
 
 /// The processor's die temperature, as the MPSL reads its sensor, which
-/// it owns (`ble.rs`).
+/// it owns (`ble/`).
 pub struct Thermometer<'a>(pub &'a nrf_mpsl::MultiprotocolServiceLayer<'static>);
 
 impl bark_parts::radio::Thermometer for Thermometer<'_> {

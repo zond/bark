@@ -13,7 +13,7 @@ use embassy_sync::blocking_mutex::raw::CriticalSectionRawMutex;
 use embassy_sync::blocking_mutex::Mutex;
 
 /// The 32.768 kHz clock's tolerance, ppm, as the MPSL is told it
-/// (`bark_fw_logic::lfclk`; `ble.rs`, `mpsl`).
+/// (`bark_fw_logic::lfclk`; `ble/`, `mpsl`).
 pub fn ppm(source: bark_image::lfclk::Source) -> u32 {
     use bark_fw_logic::lfclk::{CRYSTAL_BOUND_PPM, RC_CALIBRATED_PPM};
     match source {
