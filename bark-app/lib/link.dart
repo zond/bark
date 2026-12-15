@@ -80,13 +80,15 @@ class AttError {
   static const insufficientEncryption = 0x0F;
   static const invalidLength = 0x0D;
 
-  /// A confirmation the node could not finish in time, the phone's place
-  /// not moved (spec "Phone link", Receiving).
+  /// A write the node did not take in time, whatever the write: no state
+  /// of the node, and the app may write it again (spec "Phone link", The
+  /// service).
   static const unlikelyError = 0x0E;
   static const valueNotAllowed = 0x13;
 
-  /// The node takes no message now, and waits for ready; or, to the
-  /// empty Ask, it begins no burst now for a reason other than airtime.
+  /// The node takes no message now, and the app waits for ready; to the
+  /// empty Ask, it begins no burst now for a reason other than airtime;
+  /// to a home set, it has no mailbox this boot.
   static const notReady = 0x80;
 
   /// The node refused an update's begin, commit or reboot; Update says
