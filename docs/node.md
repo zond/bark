@@ -164,40 +164,56 @@ reads it only to measure the time away across a reboot it closed for
 ([updates over the mesh](protocol.md#updates-over-the-mesh), the
 install); its time of day means nothing to the node.
 
-*An edge.* The node polls the seconds register. An edge lies between the
-start of the last poll that read the old second and the end of the first
-that read the new, about 0.52 ms on the bench; the chip holds an
-increment due during a read until the read ends (PCF8563 datasheet
-§8.5). The edge is placed at the window's middle, with half the window,
-`h`, as its error.
+*Reading the chip moves it.* Each access puts the chip's count ahead:
+a read of the seconds by about 39 µs on board 9654 and 17 µs on boards
+3112 and a89b, measured 2026-12-15 (`docs/clock-reads-2026-12-15.md`).
+Left alone, a chip kept the second of its node's crystal within 0.1 %
+over hours. So the node reads the chip as seldom as placing an edge
+allows, counts every access it makes, reads and writes alike, and adds
+78 µs for each, twice the most measured, to its error: `a` below, for
+the accesses between two edges, the read that saw each edge counted on
+both its sides. Provisional until more boards are measured.
+
+*An edge.* The node reads the seconds register once every step, 23 ms,
+until the seconds change; reads nothing until 2 ms before the earliest
+the next edge can come; and then reads back to back, a read 0.52 ms,
+until the seconds change again. That edge lies between the start of the
+last read of the old second and the end of the first of the new, about
+0.52 ms apart; the chip holds an increment due during a read until the
+read ends (PCF8563 datasheet §8.5). The edge is placed at the window's
+middle, with half the window, `h`, as its error. The step is the one
+with the fewest reads: a search makes about 1 s / step of the seldom
+reads and step / 0.52 ms of the close ones, least at
+√(1 s × 0.52 ms) = 22.8 ms, rounded up; 54 accesses on the mean.
+
+From one edge to the next is a second of the chip, within both crystals'
+tolerance, 2 × 20 ppm, and `D` (below), 0.14 ms, and within `W` (below):
+995.86 ms to 1 004.14 ms on the node's clock. The seldom reads so end
+after at most 45, the first and one a step until one starts past the
+longest second. The close reads begin 2 ms, room for a late wake, before
+the shortest second after the start of the seldom part's last read of
+the old second, sooner by 78 µs for each access since; and end after at
+most 33.9 ms, 68 reads: the step and a read, the 8.28 ms between the
+shortest and the longest second, a read's advance, and the 2 ms.
+
 The node then reads Control_status_1 to Years in one access, twice, and
-takes the edge only if the poll's new second is the old one's next, the
-two reads are alike, their seconds are the poll's new second, and the
-voltage-low flag is clear; else it takes the next edge, and with none no
-reading. A poll waits at most 1 005 ms for an edge: 1 s, longer by both
-crystals' tolerance, 2 × 20 ppm, and by `D` (below), 0.14 ms; by the most
-one second strays from the mean, taken twice as `W` is, 3.8 ms; and by a
-poll, 0.52 ms; rounded up. A chip with no edge within it, as with its
-STOP bit set, gives no reading.
+takes the edge only if the new second is the old one's next, the two
+reads are alike, their seconds are the new second, and the voltage-low
+flag is clear. An edge refused, or close reads that began after their
+edge or saw none, get one more try at the following edge, again after
+reading nothing until it is due; then there is no reading. A chip whose
+seconds never change, as with its STOP bit set, gives none after the
+seldom reads. A read or a wake that other tasks delay widens the window,
+and with it `h`, or costs the try; it does not misplace the edge.
 
 *The rate.* `k` is the node's seconds per second of the chip. At every
 boot the node finds an edge `c0`, at its clock's `t0`; as it closes for
-a reboot, the first edge `c1` after the close, at `t1`, most often before
-it takes what it keeps. `k = (t1 − t0) / (c1 − c0)` and
-`δk = (W + h0 + h1) / (c1 − c0)`, rounded up. There is no rate without
-`c0`, with `c1` the same second, or with `k` more than 2 % from a second,
-a check that the edges were read right: a chip left alone kept the
-second of its node's crystal within 0.1 % over hours
-(`docs/clock-probe-2026-12-13.md`, with its corrections of 2026-12-15).
-No rate is assumed.
-
-*Reading the chip moves it.* Each read of the seconds puts the chip's
-count ahead, by about 39 µs on board 9654 and about 17 µs on 3112 and
-a89b, a cycle of its crystal or half of one. A search that polls without
-pause for up to a second, some 1 950 reads, so puts the count up to
-about 76 ms ahead on 9654: 9 to 72 ms, 43 ms on the mean, over 39
-searches. `W` and `e` below do not hold this, so the time away is read
-long by as much; the mend is not built (`docs/status.md`).
+a reboot, the edge `c1` that a search begun at the close finds, at `t1`,
+most often before it takes what it keeps. `k = (t1 − t0) / (c1 − c0)`
+and `δk = (W + a + h0 + h1) / (c1 − c0)`, rounded up, `a` for the
+accesses from `c0` to `c1`. There is no rate without `c0`, with `c1` the
+same second, or with `k` more than 2 % from a second, a check that the
+edges were read right. No rate is assumed.
 
 *The time away.* The tables' header ([updates over the
 mesh](protocol.md#updates-over-the-mesh), the install) keeps `c1`, `e1`,
@@ -207,24 +223,28 @@ in the header, then finds the edge `c2`, at its new clock's `e2`, which
 is also this boot's `c0`. With `H = c2 − c1`, the time away, from the
 taking to the new clock's start, lies within `m ± e`:
 
-`m = k × H + e1 − e2`, `e = W + h1 + h2 + (δk + D) × H`,
+`m = k × H + e1 − e2`, `e = W + a + h1 + h2 + (δk + D) × H`,
 
-the shorter end rounded down, the longer up, to the microsecond.
+the shorter end rounded down, the longer up, to the microsecond; `a` for
+the accesses from `c1` to `c2`: the three that end `c1`'s search, after
+which the node reads nothing more before its reset, and all at the new
+boot up to the read that saw `c2`.
 
 | | |
 |---|---|
-| `W` | 26 ms: twice the widest spread of the chip's edges about one straight line, 13.1 ms over the second half of 1 196 edges in 20 minutes on board 3112 (2026-12-13, room temperature); provisional until boards are measured cold and warm |
+| `W` | 4 ms: twice the widest spread of the chip's edges about one straight line once the accesses' advance is taken out, 1.86 ms over the second half of 600 searches in 20 minutes on board 9654 (2026-12-15, room temperature); provisional until boards are measured cold and warm |
 | `D` | 100 ppm, how far the rate over the time away may differ from that over the run: both crystals are 32.768 kHz tuning forks, slowing by at most 0.04 ppm/°C² from a turnover of 20 to 30 °C (NX2012SE datasheet, MU01260; the boards' own parts are not named), so from 30 °C to −20 °C one slows by up to 0.04 × 50² = 100 ppm while the other may not. Provisional, as `W` |
 | the RC oscillator | after a reboot under the running watchdog, the node's clock runs on its RC oscillator until the crystal has started, about 0.25 s and at most 1 s, at up to ±2 % (nRF52840 Product Specification, LFRC, fTOL,LFRC), so `e2` errs by up to 2 % of that time, 5 ms typically and 20 ms at most, which is added to `e` |
 
 An install, away about a minute after an image that ran ten minutes,
-has `e` about 35 ms, at most about 55 ms with the RC oscillator. Of the
-slots' allowance, 125 ms ([updates over the
-mesh](protocol.md#updates-over-the-mesh), the install), `W` and the
-half-windows take about 26.5 ms, leaving 98.5 ms for `(δk + D) × H`: the
-slots stop being kept after about 16 minutes away after a long run, `δk`
-near 0, and 11 after a ten-minute run, `δk` 26.5 ms over 600 s, 44 ppm;
-with the RC oscillator's 20 ms, after 13 and 9 minutes.
+has `e` about 17 ms, at most about 37 ms with the RC oscillator: `W`,
+4 ms; `a` for some 59 accesses, 4.6 ms; the half-windows, 1 ms; and
+`(δk + D) × H`, 7 ms. Of the slots' allowance, 125 ms ([updates over the
+mesh](protocol.md#updates-over-the-mesh), the install), these first
+three take about 9.6 ms, leaving 115 ms for `(δk + D) × H`: the slots
+stop being kept after about 19 minutes away after a long run, `δk` near
+0, and 16 after a ten-minute run, `δk` 9.5 ms over 600 s, 16 ppm; with
+the RC oscillator's 20 ms, after 15 and 13 minutes.
 
 *No reading.* There is none, and the time away is bounded or not known
 as if there were no chip ([updates over the
@@ -248,28 +268,30 @@ button's included, and whatever its error.
 
 *Where it runs.* The polls run in a task of their own. A boot whose
 tables' header holds an unused `c1`, and whose reset kept the chip's
-supply, waits for the reading before the core's first event: about half
-a second on average, once the tables are read; at most the bus's
-recovery, 0.1 ms, a read of the registers, 1.6 ms, CLKOUT's write,
-0.4 ms, and two tries, each the wait, 1 005 ms, the poll that overran
-it, 0.5 ms, and two reads, 3.2 ms: 2.02 s, and what other tasks hold
-between the bus's bytes. A chip whose time had to be written, the
+supply, waits for the reading before the core's first event: about a
+second and a half on average, once the tables are read; at most the
+bus's recovery, 0.1 ms, a read of the registers, 1.6 ms, CLKOUT's write,
+0.4 ms, and the search: a try's whole, 2 020.8 ms, which is 44 steps, a
+read, the longest second, two reads and the registers read twice,
+3.1 ms; and for a second try the longest second and two reads more:
+3.03 s, and what other tasks hold between the bus's bytes. A chip whose time had to be written, the
 voltage-low flag or STOP set, gives no reading, and the boot does not
 wait for its edge. The kept state, the tables, the messages and a
 relay's slots, then goes back once, with the time away measured to one
 instant. Every other boot finds `c0` beside
-the radio's work. The poll for `c1` begins at the close, by a phone's
-ask or an install's, beside it. One poll runs at a time: a close asked
+the radio's work. The search for `c1` begins at the close, by a phone's
+ask or an install's, beside it. One search runs at a time: a close asked
 again while one runs takes its edge; a close after the node opened again
-polls afresh. The reset waits for a running poll, at most the wait after
-the taking, a second try included; past it the node keeps no reading.
+searches afresh, and the accesses from `c0` then count both. The reset
+waits for a running search at most a try's whole, 2 020.8 ms, after the
+taking; past it the node keeps no reading.
 
-*What it costs.* The bus is driven in software, and a poll yields
-between bytes (roadmap D218) but never sleeps: 3 to 6 mA for up to a
-second, at each boot and each close, under 2 µAh each. Freeing a held
-clock takes nine clocks, yielding after each, which holds the processor
-at most 50 µs at a time; every other step of the bus at most a byte,
-about 90 µs.
+*What it costs.* The bus is driven in software, and a read yields
+between bytes (roadmap D218); between reads the search sleeps. A search
+reads for some 30 ms in all, at 3 to 6 mA, at each boot and each close:
+under 0.1 µAh each. Freeing a held clock takes nine clocks, yielding
+after each, which holds the processor at most 50 µs at a time; every
+other step of the bus at most a byte, about 90 µs.
 
 *The chip's own state.* A boot that finds the voltage-low flag or the
 STOP bit set writes, in one access from Control_status_1, both control
