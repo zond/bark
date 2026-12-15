@@ -222,6 +222,7 @@ pub fn node(n: &Node) -> Vec<String> {
         format!("oldest {}", n.oldest),
         format!("image {}", n.image),
         format!("room {}", n.room),
+        format!("faults {}", named(&[(n.faults.no_flash, "no_flash")])),
     ]
 }
 
@@ -273,6 +274,21 @@ fn gps_age(age: ReadingAge) -> String {
 mod tests {
     use super::*;
     use bark_proto::NodeId;
+
+    #[test]
+    fn node_names_its_faults() {
+        let mut n = Node {
+            version: 4,
+            oldest: 4,
+            id: NodeId([1; 6]),
+            image: 9,
+            room: 2,
+            faults: bark_link::Faults::default(),
+        };
+        assert_eq!(node(&n).last().unwrap(), "faults none");
+        n.faults.no_flash = true;
+        assert_eq!(node(&n).last().unwrap(), "faults no_flash");
+    }
 
     #[test]
     fn status_names_its_flags_and_a_place() {

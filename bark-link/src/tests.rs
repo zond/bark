@@ -19,9 +19,11 @@ fn payload() -> impl Strategy<Value = std::vec::Vec<u8>> {
 
 proptest! {
     #[test]
-    fn node_round_trips(version: u8, oldest: u8, id in id(), image: u32, room: u8) {
-        let n = Node { version, oldest, id, image, room };
-        prop_assert_eq!(Node::decode(&n.encode()), Ok(n));
+    fn node_round_trips(version: u8, oldest: u8, id in id(), image: u32, room: u8, no_flash: bool) {
+        let n = Node { version, oldest, id, image, room, faults: Faults { no_flash } };
+        let b = n.encode();
+        prop_assert_eq!(b[Node::LEN - 1], u8::from(no_flash));
+        prop_assert_eq!(Node::decode(&b), Ok(n));
     }
 
     #[test]
@@ -178,8 +180,13 @@ fn vectors() {
         id: to,
         image: 7,
         room: 3,
+        faults: Faults { no_flash: true },
     };
-    assert_eq!(node.encode(), [3, 3, 1, 2, 3, 4, 5, 6, 0, 0, 0, 7, 3]);
+    assert_eq!(node.encode(), [4, 4, 1, 2, 3, 4, 5, 6, 0, 0, 0, 7, 3, 1]);
+    // The faults' other bits are for later faults, and ignored.
+    let mut later = node.encode();
+    later[Node::LEN - 1] = 0xfe;
+    assert!(!Node::decode(&later).unwrap().faults.no_flash);
 
     // 2026-11-05 12:35:19 UTC, at UTC+01:00 and UTC−03:30.
     let clock = Clock {
@@ -360,6 +367,7 @@ fn reads_ignore_what_a_later_version_appends() {
         id: NodeId([4; 6]),
         image: 9,
         room: 2,
+        faults: Faults::default(),
     };
     let mut longer = [0xAA; Node::LEN + 1];
     longer[..Node::LEN].copy_from_slice(&n.encode());
@@ -444,7 +452,7 @@ fn every_value_fits_its_pdu() {
     assert_eq!(value_room(DEFAULT_ATT_MTU), 20);
     assert_eq!(Status::LEN, 20);
     assert_eq!(Answer::LEN, 31);
-    assert_eq!(Node::LEN, 13);
+    assert_eq!(Node::LEN, 14);
     assert_eq!(home::Home::LEN, 8);
 }
 
@@ -476,14 +484,14 @@ fn recipient_and_public_are_taken_whole() {
     // The tag, the versions and the person's name; a guest's, no name.
     let named = Recipient {
         tag: 0xab,
-        version: 3,
-        oldest: 3,
+        version: 4,
+        oldest: 4,
         name: phones::Name::new("Åsa".as_bytes()).unwrap(),
     };
     assert!(named.compatible());
     let mut b = [0; Recipient::MAX_LEN];
     let n = named.encode(&mut b);
-    assert_eq!(&b[..n], &[0xab, 3, 3, 0xc3, 0x85, b's', b'a']);
+    assert_eq!(&b[..n], &[0xab, 4, 4, 0xc3, 0x85, b's', b'a']);
     assert_eq!(Recipient::decode(&b[..n]), Ok(named));
     assert_eq!(
         Recipient::decode(&b[..3]).map(|r| r.name),
