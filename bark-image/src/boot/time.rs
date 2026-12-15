@@ -29,6 +29,37 @@ pub const PAGE_US: u64 = INTERNAL_ERASE_US as u64
     + (PAGE / PROGRAM_PAGE * PROGRAM_TYP_US) as u64
     + bus_us(3 * PAGE as u64);
 
+/// The processor's clock, Hz (nRF52840 Product Specification, CPU).
+const CPU_HZ: u64 = 64_000_000;
+
+/// Wait states of an access to the internal flash with the instruction
+/// cache off, as the loader leaves it, at most (nRF52840 Product
+/// Specification, CPU, WFLASH).
+const FLASH_WAITS: u64 = 2;
+
+/// Bytes SHA-256 takes at once.
+const SHA_BLOCK: u64 = 64;
+
+/// The loader's SHA-256 of one block of the internal flash, cycles, at
+/// most. Its compression of a block runs 3 151 instructions, 1 053 of
+/// them loads and 80 of those from the flash, the round constants: so
+/// counted by running the loader's release build of 2026-12-15 in an
+/// emulator. Each instruction is taken as fetched alone from the flash,
+/// a cycle and the wait states; a load takes a cycle more (Cortex-M4
+/// Technical Reference Manual, "Load/store timings"), and one from the
+/// flash its wait states too; and the block's 16 words come from the slot
+/// into the buffer, each a load with its wait states and a store.
+const HASH_BLOCK_CYCLES: u64 =
+    3_151 * (1 + FLASH_WAITS) + 1_053 + 80 * FLASH_WAITS + 16 * (2 + FLASH_WAITS + 1);
+
+/// The loader's SHA-256 of an image of `length` bytes in the internal
+/// flash, µs, at most: its blocks with the padding, which adds a byte
+/// and the length's 8 (FIPS 180-4, 5.1.1), rounded up. 1.6 s for an
+/// image of 600 000 bytes; the bench has not timed it.
+pub const fn hash_us(length: u32) -> u64 {
+    ((length as u64 + 9).div_ceil(SHA_BLOCK) * HASH_BLOCK_CYCLES * 1_000_000).div_ceil(CPU_HZ)
+}
+
 /// The longest the loader waits for the 32.768 kHz clock to start
 /// (`lfclk::START_MS`).
 pub const CLOCK_START_US: u64 = 1_000_000;
@@ -38,12 +69,14 @@ const _: () = assert!(CLOCK_START_US == crate::lfclk::START_MS as u64 * 1000);
 
 /// The swap of an image of `length` bytes, µs: every page of the slot,
 /// which embassy-boot swaps whole whatever the length, the image's bytes
-/// read over the bus for its hash, and the clock's start. 59.0 s to 66.4 s;
+/// read over the bus for its hash before the swap and hashed again in the
+/// slot after it ([`hash_us`]), and the clock's start. 59.0 s to 68.9 s;
 /// the bench measured 55 s where these figures gave 59.0 s, before the
-/// loader read back what it writes to the external flash (roadmap, Phase
-/// 2, "A swap").
+/// loader read back what it writes to the external flash and checked the
+/// slot after the swap (roadmap, Phase 2, "A swap"). A swap back is
+/// counted the same, its hash of the image back in place of the bus's.
 pub const fn swap_us(length: u32) -> u64 {
-    (ACTIVE.len / PAGE) as u64 * PAGE_US + bus_us(length as u64) + CLOCK_START_US
+    (ACTIVE.len / PAGE) as u64 * PAGE_US + bus_us(length as u64) + hash_us(length) + CLOCK_START_US
 }
 
 /// What one page of the swap adds at the external flash's maxima, 29.2 ms:
@@ -53,7 +86,7 @@ const PAGE_MAX_MORE_US: u64 = (ERASE_MAX_US - ERASE_TYP_US) as u64
     + (PAGE / PROGRAM_PAGE * (PROGRAM_MAX_US - PROGRAM_TYP_US)) as u64;
 
 /// [`swap_us`] with every external flash time at its maximum, 65.7 s to
-/// 73.1 s, rounded up.
+/// 75.6 s, rounded up.
 pub const fn swap_max_us(length: u32) -> u64 {
     swap_us(length) + (ACTIVE.len / PAGE) as u64 * PAGE_MAX_MORE_US
 }
@@ -98,31 +131,38 @@ mod tests {
     use super::*;
 
     #[test]
+    fn the_hash_from_the_loaders_figures() {
+        assert_eq!(HASH_BLOCK_CYCLES, 9_453 + 1_053 + 160 + 80);
+        assert_eq!(hash_us(600_000) / 100_000, 15);
+        assert_eq!(hash_us(ACTIVE.len) / 100_000, 24);
+    }
+
+    #[test]
     fn the_swap_from_the_loaders_figures() {
         assert_eq!(PAGE_US, 85_000 + 41_984 + 10_000 + 20_800 + 97_875);
         assert_eq!(swap_us(0) / 100_000, 590);
-        assert_eq!(swap_us(ACTIVE.len) / 100_000, 664);
+        assert_eq!(swap_us(ACTIVE.len) / 100_000, 688);
     }
 
     #[test]
     fn the_longest_swap_at_the_flash_maxima() {
         assert_eq!(PAGE_MAX_MORE_US, 2_000 + 16 * 1_700);
         assert_eq!(swap_max_us(0) / 100_000, 656);
-        assert_eq!(swap_max_us(ACTIVE.len) / 100_000, 730);
+        assert_eq!(swap_max_us(ACTIVE.len) / 100_000, 755);
     }
 
     /// The bounds the spec states, rounded up to a tenth of a second: a
-    /// swap at the slot's longest with the bootloader, 74.1 s; without the
-    /// mark, two of them and two watchdog periods, 1 348.2 s (spec "Updates
+    /// swap at the slot's longest with the bootloader, 76.6 s; without the
+    /// mark, two of them and two watchdog periods, 1 353.1 s (spec "Updates
     /// over the mesh", the install).
     #[test]
     fn the_specs_bounds() {
         let tenths = |us: u64| us.div_ceil(100_000);
         assert_eq!(tenths(swap_max_us(0)), 657);
-        assert_eq!(tenths(swap_max_us(ACTIVE.len)), 731);
+        assert_eq!(tenths(swap_max_us(ACTIVE.len)), 756);
         let swap = reset_to_clock_max_us(Some(ACTIVE.len));
-        assert_eq!(tenths(swap), 741);
-        assert_eq!(tenths(to_reset_max_us(None, 0) + swap), 13_482);
+        assert_eq!(tenths(swap), 766);
+        assert_eq!(tenths(to_reset_max_us(None, 0) + swap), 13_531);
         assert_eq!(reset_to_clock_max_us(None), 2_000_000);
     }
 
