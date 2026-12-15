@@ -70,7 +70,7 @@ GONE_S = 15.0
 
 BANNER = re.compile(r"image version (\d+), id=")
 CONFIRMED = re.compile(r"update: version (\d+) confirmed")
-BACK = re.compile(r"update: the new image did not confirm itself; version (\d+) is back")
+BACK = re.compile(r"update: the new image did not confirm itself, or the swap did not copy it whole; version (\d+) is back")
 CUT = re.compile(
     r"update: bench (reset|rail off until the reset|rail off for a while) in the (swap|swap back) at (\d+) us: (.*)$"
 )

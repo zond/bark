@@ -161,6 +161,8 @@ pub struct Boot {
     /// The length of the image a swap has just put in place, at that
     /// boot, for the time the swap took.
     pub swapped: Option<u32>,
+    /// A swap back has just put this image in place again.
+    pub back: bool,
 }
 
 impl Boot {
@@ -169,6 +171,7 @@ impl Boot {
         standing: Standing::Unconfirmed,
         first: false,
         swapped: None,
+        back: false,
     };
 }
 
@@ -232,7 +235,7 @@ pub fn started(flash: &Flash) -> Boot {
         }
         Ok(Started::Reverted { gave_up }) => {
             log::warn!(
-                "update: the new image did not confirm itself; version {} is back",
+                "update: the new image did not confirm itself, or the swap did not copy it whole; version {} is back",
                 BARK_IMAGE_VERSION
             );
             match gave_up {
@@ -267,6 +270,7 @@ pub fn started(flash: &Flash) -> Boot {
         },
         first,
         swapped: first.then(|| recorded(flash)).flatten().map(|h| h.length),
+        back: matches!(started, Ok(Started::Reverted { .. })),
     }
 }
 

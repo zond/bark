@@ -38,6 +38,8 @@ pub struct Boot {
     /// The length of the image a swap has just put in place, at its first
     /// boot, for the time the swap took (`tables.rs`).
     pub swapped: Option<u32>,
+    /// A swap back has just put this image in place again.
+    pub back: bool,
     /// A deaf bench image (`base::DEAF`) on the boot that swapped it in:
     /// the node drops every frame it receives.
     pub deaf: bool,
@@ -60,6 +62,7 @@ pub fn started(flash: &Flash) -> Boot {
     }
     Boot {
         swapped: boot.swapped,
+        back: boot.back,
         deaf,
     }
 }
