@@ -9,7 +9,7 @@
 //! image whole where it belongs.
 
 use super::*;
-use crate::boot::cut::{prepare_railed, recorded, Plan, Railed, Stop, Supply};
+use crate::boot::cut::{prepare_railed, recorded, Op, Plan, Railed, Stop, Supply, RAIL_OFF_MS};
 use crate::ext_flash::fake::Fake;
 use crate::ext_flash::{Bus as _, Chip};
 
@@ -371,6 +371,7 @@ impl Supply<Fake> for FakeSupply {
 
     fn on(&mut self, chip: &mut Fake) {
         chip.restore();
+        chip.deselect();
         chip.delay_us(ext_flash::RAIL_SETTLE_US);
     }
 }
@@ -390,8 +391,9 @@ fn boot_railed(internal: &Internal, mut fake: Fake, draw: u32) -> (Fake, Result<
 }
 
 /// The bench loader's dropped rail, on the fake chip, at moments drawn
-/// as it draws them, both kinds: each phase ends as it should, the rail
-/// dropped where the record says, and no boot boots a wrong image.
+/// as it draws them, until the reset and for each while: each phase ends
+/// as it should, the rail dropped where the record says, and no boot
+/// boots a wrong image.
 #[test]
 fn a_dropped_rail_never_lets_a_wrong_image_boot() {
     let (a, b) = (a(), b());
@@ -402,7 +404,9 @@ fn a_dropped_rail_never_lets_a_wrong_image_boot() {
         x ^= x << 5;
         x
     };
-    let mut fell = [0usize; 2];
+    // Falls until the reset, and for each while; and falls inside a read.
+    let mut fell = [0usize; 1 + RAIL_OFF_MS.len()];
+    let mut in_reads = 0;
     for back in [false, true] {
         let start = match back {
             false => before_the_swap(&a, &b),
@@ -412,7 +416,7 @@ fn a_dropped_rail_never_lets_a_wrong_image_boot() {
             false => Boot::Trial,
             true => Boot::Reverted,
         };
-        for round in 0..40 {
+        for round in 0..60 {
             let flash = internal(&start.internal);
             let mut chip = start.chip.clone();
             let mut last = None;
@@ -432,10 +436,18 @@ fn a_dropped_rail_never_lets_a_wrong_image_boot() {
             assert!(matches!(noted.stop, Stop::Rail | Stop::RailWhile));
             if let Some(f) = noted.fell {
                 assert_eq!(f.side, Side::External);
-                fell[usize::from(noted.stop == Stop::RailWhile)] += 1;
+                let k = match noted.stop {
+                    Stop::RailWhile => {
+                        1 + RAIL_OFF_MS.iter().position(|&ms| ms == f.permille).unwrap()
+                    }
+                    _ => 0,
+                };
+                fell[k] += 1;
+                in_reads += usize::from(f.op == Op::Read);
             }
         }
     }
-    // Both kinds fell, most draws within the phase.
-    assert!(fell[0] > 10 && fell[1] > 10, "{fell:?}");
+    // Every kind fell, most draws within the phase, many inside a read.
+    assert!(fell.iter().all(|&n| n >= 5), "{fell:?}");
+    assert!(in_reads >= 30, "{in_reads}");
 }

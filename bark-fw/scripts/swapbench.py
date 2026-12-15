@@ -14,8 +14,9 @@ once in each swap and once in each swap back at a moment it draws, and a
 console image of version 1; puts the board in its bootloader with the
 1200-baud touch and copies the two to it. With --rail the loader is built
 with BARK_LOADER_BENCH=rail: at its moment it drops the external flash's
-rail, until the reset or for a while, and goes on, so that the swap meets
-a chip that does not answer. Then it runs the rounds, in turn:
+rail inside whatever command falls there, until the reset or for 1, 3,
+10, 30 or 100 ms, drawn alike, and goes on, so that the swap meets a chip
+that lost its supply part way. Then it runs the rounds, in turn:
 
     up     a console image one version above the running one: the swap is
            cut once, the next boot ends it, and the new version confirms;
@@ -28,8 +29,8 @@ every boot that brings the port back, each with one open (README, "Log"),
 until the console is ready. A round prints the time from `reboot` to the
 port of its last boot, where each cut fell as the firmware logs it from
 the record (`bench reset in the swap at ... us: external erase of page
-113, 37.0 % through`, `bench rail off until the reset in the swap at ...
-us: external read of page 40`, or `not reached`), and whether the version
+113, 37.0 % through`, `bench rail off for a while in the swap at ...
+us: external read of page 40, down 3 ms`, or `not reached`), and whether the version
 expected runs. The first round that fails stops the run. Every line the board
 sends goes to target/swapbench/<time>.log, after the host's clock.
 """
@@ -195,9 +196,10 @@ def cuts(lines: list[str]) -> dict[str, str]:
         if m:
             stop, phase, _, fell = m.groups()
             fell = re.sub(r" of page (\d+), ([\d.]+) % through", r" p\1 \2 %", fell)
+            fell = re.sub(r" of page (\d+), down (\d+) ms$", r" p\1 (\2 ms)", fell)
             fell = re.sub(r" of page (\d+)$", r" p\1", fell)
-            if stop != "reset" and fell != "not reached":
-                fell = f"{fell} ({'until the reset' if stop.endswith('reset') else 'a while'})"
+            if stop == "rail off until the reset" and fell != "not reached":
+                fell = f"{fell} (until the reset)"
             out["back" if phase == "swap back" else "swap"] = fell
     return out
 
@@ -291,6 +293,16 @@ def main() -> None:
             f"{kind}: {len(rs)} rounds, {fired} of {noted} {stops} fired, "
             f"reboot to port {times[0]:.1f} / {times[len(times) // 2]:.1f} / {times[-1]:.1f} s (min / median / max)"
         )
+        if a.rail:
+            # How long the rail stayed down, and in what, for each drop.
+            falls = [f for r in rs for f in r["cuts"].values() if f != "not reached"]
+            lengths = {}
+            for f in falls:
+                m = re.search(r"\(([^)]*)\)$", f)
+                key = m.group(1) if m else "?"
+                lengths[key] = lengths.get(key, 0) + 1
+            ops = {op: sum(1 for f in falls if f.startswith(f"external {op}")) for op in ("read", "write", "erase")}
+            print(f"  down: {lengths}; in: {ops}")
     if len(rows) < a.rounds or any("why" in r for r in rows):
         sys.exit(1)
 

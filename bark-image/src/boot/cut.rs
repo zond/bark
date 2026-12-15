@@ -4,8 +4,9 @@
 //! power cut would, and resets the chip. The next boot goes on from there.
 //! Or, built to drop the external flash's rail instead ([`Stop`]), it
 //! takes the chip's supply away once in each phase, at a moment drawn
-//! evenly over the time the chip's bus is busy, and goes on: the driver
-//! must fail what the silent chip did not do, and the loader then resets
+//! evenly over the time the chip's bus is busy, inside whatever command
+//! falls there, until the reset or for a drawn while, and goes on: the
+//! driver must fail what the chip did not do, and the loader then resets
 //! as on any flash error.
 //!
 //! A reset cannot land inside an internal flash operation: the CPU halts
@@ -35,7 +36,6 @@ use super::{
 };
 use crate::ext_flash::{
     self, program_us, read_us, Bus, Chip, ERASE_TYP_US, FINISH_US, PROGRAM_PAGE, PROGRAM_TYP_US,
-    RAIL_SETTLE_US,
 };
 use crate::layout::{ACTIVE, PAGE, RECORD, STATE};
 use crate::record::{CUTS_AT, CUTS_LEN};
@@ -102,24 +102,31 @@ pub enum Stop {
     /// It drops the external flash's rail and goes on, the rail down until
     /// the reset that follows.
     Rail,
-    /// It drops the rail between two commands to the external flash, for
-    /// [`RAIL_OFF_US`], then raises it and goes on.
+    /// It drops the rail for one of [`RAIL_OFF_MS`], then raises it and
+    /// goes on.
     RailWhile,
 }
 
 /// How long a bench loader's rail stays down when it comes back in the
-/// boot: ten times the rise the driver allows it ([`RAIL_SETTLE_US`]). No
-/// source gives the rail's fall, so whether the chip's supply drops
-/// below its reset level within it is not known: a phase that ends with
-/// nothing failed shows only that the chip went on or came back whole.
-pub const RAIL_OFF_US: u32 = 10 * RAIL_SETTLE_US;
+/// boot, in milliseconds: from about three times the least time below
+/// 1 V that the datasheet says ensures the chip's power-up, tPWD of
+/// 300 µs (ZD25WQ16B datasheet, "Power Up/Down and Voltage Drop"), to ten
+/// times the rise the driver allows the rail
+/// ([`ext_flash::RAIL_SETTLE_US`]). No
+/// source gives the rail's fall, so how deep each drop takes the chip's
+/// supply is not known: the lengths span it.
+pub const RAIL_OFF_MS: [u32; 5] = [1, 3, 10, 30, 100];
 
 impl Stop {
-    /// The kind a loader that drops the rail takes from a boot's draw.
-    pub const fn drawn(draw: u32) -> Stop {
-        match draw & 1 {
-            0 => Stop::Rail,
-            _ => Stop::RailWhile,
+    /// The kind a loader that drops the rail takes from a boot's draw, and
+    /// how long the rail stays down for [`Stop::RailWhile`]: each of
+    /// [`RAIL_OFF_MS`] and until the reset alike likely. The low bits
+    /// choose, which move the moment drawn from the high ones by less than
+    /// a microsecond.
+    pub const fn drawn(draw: u32) -> (Stop, u32) {
+        match (draw % (RAIL_OFF_MS.len() as u32 + 1)) as usize {
+            0 => (Stop::Rail, 0),
+            n => (Stop::RailWhile, RAIL_OFF_MS[n - 1]),
         }
     }
 
@@ -255,14 +262,17 @@ pub struct Fell {
     pub op: Op,
     /// The page, or sector, by its number on that flash.
     pub page: u32,
-    /// How far into the operation, in thousandths of its time.
+    /// How far into the operation, in thousandths of its time, for a
+    /// reset; for a dropped rail, how many milliseconds it stayed down, 0
+    /// until the reset.
     pub permille: u32,
 }
 
 impl Fell {
     /// As the record holds it: the page in the low 16 bits, the
-    /// thousandths in the next 10, bit 30 for an erase, bit 29 for a read
-    /// and bit 31 for the external flash. Never all ones, an erased word.
+    /// thousandths or milliseconds in the next 10, bit 30 for an erase,
+    /// bit 29 for a read and bit 31 for the external flash. Never all ones,
+    /// an erased word.
     fn encode(self) -> u32 {
         (self.page & 0xffff)
             | self.permille << 16
@@ -296,6 +306,8 @@ impl Fell {
 pub struct Plan {
     draw: u32,
     stop: Stop,
+    /// How long a dropped rail stays down, 0 until the reset.
+    off_ms: u32,
     /// The phase and the moment, while the copy has yet to reach it.
     armed: Cell<Option<(Phase, Moment)>>,
     /// Erasing and writing so far in this boot: microseconds for a drawn
@@ -307,7 +319,7 @@ pub struct Plan {
 impl Plan {
     /// A plan from 32 random bits, fresh at every boot.
     pub const fn new(draw: u32) -> Plan {
-        Plan::stopping(draw, Stop::Reset)
+        Plan::stopping(draw, (Stop::Reset, 0))
     }
 
     /// A plan that drops the external flash's rail, from 32 random bits,
@@ -316,10 +328,11 @@ impl Plan {
         Plan::stopping(draw, Stop::drawn(draw))
     }
 
-    const fn stopping(draw: u32, stop: Stop) -> Plan {
+    const fn stopping(draw: u32, (stop, off_ms): (Stop, u32)) -> Plan {
         Plan {
             draw,
             stop,
+            off_ms,
             armed: Cell::new(None),
             elapsed: Cell::new(0),
             fell: Cell::new(None),
@@ -334,6 +347,11 @@ impl Plan {
     /// How the phase is stopped.
     pub fn stop(&self) -> Stop {
         self.stop
+    }
+
+    /// How long a dropped rail stays down, µs; 0 until the reset.
+    pub fn off_us(&self) -> u32 {
+        self.off_ms * 1000
     }
 
     /// Account for `us` of the external flash's bus, as a loader that
@@ -357,7 +375,7 @@ impl Plan {
                 side: Side::External,
                 op,
                 page,
-                permille: 0,
+                permille: self.off_ms,
             },
         )));
         true
@@ -560,24 +578,28 @@ impl<F: NorFlash, P: Partial<F>> NorFlash for Cutting<'_, F, P> {
 pub trait Supply<B> {
     /// The rail down, those pins low.
     fn off(&mut self, bus: &mut B);
-    /// The rail up again and settled, those pins back.
+    /// The rail up again, CS# raised with it as the chip's power-up asks
+    /// (datasheet 4.5, "Operation Conditions"), settled, and those pins
+    /// back.
     fn on(&mut self, bus: &mut B);
 }
 
 /// The external flash's bus, which drops the chip's rail at the plan's
-/// moment ([`Plan::bus`]): until the reset, wherever it falls; or, for a
-/// while ([`Stop::RailWhile`]), at the end of the command it falls in, so
-/// that the chip comes back between two commands. While the rail is
-/// down, CS# is held low and only zeros are clocked out, so that the
-/// pins feed the chip as little as they can, and the bytes exchanged are
-/// what DO reads from a chip that drives nothing.
+/// moment ([`Plan::bus`]), inside whatever command it falls in: until
+/// the reset, or for a while ([`Plan::off_us`]) of the bus's time, then
+/// raises it again, with CS# high until the driver's next command. While
+/// the rail is down, CS# is held low and only zeros are clocked out, so
+/// that the pins feed the chip as little as they can, and the bytes
+/// exchanged are what DO reads from a chip that drives nothing.
 pub struct Railed<'p, B, S> {
     bus: B,
     supply: S,
     plan: &'p Plan,
     down: bool,
-    /// The moment fell inside a command: the rail drops at its end.
-    pending: bool,
+    /// The bus's time left until a rail down for a while comes up.
+    up_in: Option<u32>,
+    /// Back within a command: CS# stays high until the next.
+    lost: bool,
     /// The command under way, its first four bytes, and how many came.
     command: [u8; 4],
     taken: usize,
@@ -593,7 +615,8 @@ impl<'p, B: Bus, S: Supply<B>> Railed<'p, B, S> {
             supply,
             plan,
             down: false,
-            pending: false,
+            up_in: None,
+            lost: false,
             command: [0; 4],
             taken: 0,
             doing: (Op::Read, 0),
@@ -610,18 +633,28 @@ impl<'p, B: Bus, S: Supply<B>> Railed<'p, B, S> {
         self.bus.select();
     }
 
-    /// Count `us` of the bus, and drop the rail if the moment falls in
-    /// them.
+    /// Count `us` of the bus: drop the rail if the moment falls in them,
+    /// and raise it once a while down has passed.
     fn spent(&mut self, us: u32) {
+        if let Some(left) = self.up_in {
+            match left.checked_sub(us).filter(|&l| l > 0) {
+                Some(l) => self.up_in = Some(l),
+                None => {
+                    self.up_in = None;
+                    self.down = false;
+                    self.lost = true;
+                    self.supply.on(&mut self.bus);
+                }
+            }
+            return;
+        }
         if self.down || !self.plan.bus(us, self.doing) {
             return;
         }
-        match self.plan.stop {
-            Stop::RailWhile => self.pending = true,
-            Stop::Rail | Stop::Reset => {
-                self.off();
-                self.down = true;
-            }
+        self.off();
+        self.down = true;
+        if self.plan.stop == Stop::RailWhile {
+            self.up_in = Some(self.plan.off_us());
         }
     }
 }
@@ -629,21 +662,14 @@ impl<'p, B: Bus, S: Supply<B>> Railed<'p, B, S> {
 impl<B: Bus, S: Supply<B>> Bus for Railed<'_, B, S> {
     fn select(&mut self) {
         self.taken = 0;
+        self.lost = false;
         if !self.down {
             self.bus.select();
         }
     }
 
     fn deselect(&mut self) {
-        if self.down {
-            return;
-        }
-        self.bus.deselect();
-        if self.pending {
-            self.pending = false;
-            self.off();
-            self.bus.delay_us(RAIL_OFF_US);
-            self.supply.on(&mut self.bus);
+        if !self.down && !self.lost {
             self.bus.deselect();
         }
     }
@@ -663,7 +689,7 @@ impl<B: Bus, S: Supply<B>> Bus for Railed<'_, B, S> {
                 }
             }
         }
-        let back = match self.down {
+        let back = match self.down || self.lost {
             true => self.bus.transfer(0),
             false => self.bus.transfer(out),
         };
@@ -925,7 +951,8 @@ impl core::fmt::Display for Recorded {
         write!(f, "{side} {op} of page {}", fell.page)?;
         match self.stop {
             // The bus does not know how far into its operation it is.
-            Stop::Rail | Stop::RailWhile => Ok(()),
+            Stop::Rail => Ok(()),
+            Stop::RailWhile => write!(f, ", down {} ms", fell.permille),
             Stop::Reset => write!(
                 f,
                 ", {}.{} % through",

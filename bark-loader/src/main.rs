@@ -246,6 +246,7 @@ impl<B: Bus> Supply<B> for Rail {
     fn on(&mut self, bus: &mut B) {
         self.rail.0.set_high();
         self.rail.1.set_high();
+        bus.deselect();
         bus.delay_us(RAIL_SETTLE_US);
         self.held.drive(Level::High);
     }
