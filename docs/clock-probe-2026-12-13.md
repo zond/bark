@@ -264,5 +264,14 @@ the rate of a chip being read some two thousand times a second, not of
 its crystal; "the error is the chip's crystal" above is withdrawn, and
 the times away in the table were not long by 0.32 %. The cause was not
 looked for. What follows for the node is in `docs/node.md`, "The board's
-clock chip": the rate is measured over the run, as before, and a search
-for an edge moves the count ahead by at most 8.2 ms.
+clock chip".
+
+**Later the same day: it is the reads, not the time.** `clock edge n`
+sleeps 900 ms after each edge and polls only the last 93 ms or so, about
+180 reads, for its 7 ms a second: about 39 µs a read on 9654, a little
+over one cycle of 32.768 kHz, and about 17 µs on 3112 and a89b. A single
+`clock edge 1` first polls without pause until an edge, up to a second.
+Forty of them, some 2.7 s apart, put the chip 1 665 ms ahead of the
+node's clock over 111 s: 43 ms a search on the mean, 9 to 72 ms, as
+7.5 % of a search of 0 to 1 s would. The node's own search polls without
+pause in the same way (`bark-fw/parts/src/clock_chip.rs`, `poll`).

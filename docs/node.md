@@ -187,12 +187,17 @@ it takes what it keeps. `k = (t1 − t0) / (c1 − c0)` and
 `δk = (W + h0 + h1) / (c1 − c0)`, rounded up. There is no rate without
 `c0`, with `c1` the same second, or with `k` more than 2 % from a second,
 a check that the edges were read right: a chip left alone kept the
-second of its node's crystal within 0.1 % over hours, and one polled
-without pause ran 0.32 % fast on boards 3112 and a89b and up to 0.82 %
-on 9654 (`docs/clock-probe-2026-12-13.md`, with its correction of
-2026-12-15). No rate is assumed. A search for an edge polls for a second
-at most, so it moves the chip's count ahead by at most 8.2 ms, which
-`W` (below) covers beside the spread on 9654, 17.6 ms.
+second of its node's crystal within 0.1 % over hours
+(`docs/clock-probe-2026-12-13.md`, with its corrections of 2026-12-15).
+No rate is assumed.
+
+*Reading the chip moves it.* Each read of the seconds puts the chip's
+count ahead, by about 39 µs on board 9654 and about 17 µs on 3112 and
+a89b, a cycle of its crystal or half of one. A search that polls without
+pause for up to a second, some 1 950 reads, so puts the count up to
+about 76 ms ahead on 9654: 9 to 72 ms, 43 ms on the mean, over 39
+searches. `W` and `e` below do not hold this, so the time away is read
+long by as much; the mend is not built (`docs/status.md`).
 
 *The time away.* The tables' header ([updates over the
 mesh](protocol.md#updates-over-the-mesh), the install) keeps `c1`, `e1`,
