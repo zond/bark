@@ -15,6 +15,7 @@ mod clock_chip;
 mod console;
 mod discharge;
 mod radio;
+mod rail_fall;
 mod update;
 
 use core::fmt::Write as _;
