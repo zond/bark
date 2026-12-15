@@ -31,9 +31,9 @@ async fn erase() {
 }
 
 /// Keep `core`'s tables as they were at `taken`, when what it holds was
-/// kept too (`carry::keep`), just before the reset: the entries a page at
-/// a time, then the header, with the time since `taken`, the relay's next
-/// slot and the clock chip's reading.
+/// kept too (`carry::Carry::hold`), just before the reset: the entries a
+/// page at a time, then the header, with the time since `taken`, the
+/// relay's next slot and the clock chip's reading.
 pub async fn keep(core: &Node, taken: embassy_time::Instant) {
     erase().await;
     let now = crate::clock::core(taken);

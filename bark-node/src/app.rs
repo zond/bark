@@ -278,7 +278,7 @@ impl<S: Copy> App<S> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::carry::encode;
+    use crate::carry::{encode, tidy, Tidy};
     use bark_proto::{Held, HeldAt};
     use std::vec::Vec;
 
@@ -296,6 +296,18 @@ mod tests {
             at: HeldAt::Own { tag: PHONE },
         })
         .expect("fits")
+    }
+
+    /// Another node's message the core holds to pass on.
+    fn passing_on(payload: &[u8]) -> Held<'_> {
+        Held {
+            at: HeldAt::Forward {
+                parent: None,
+                place: 0,
+            },
+            payload,
+            ..decode(&slot(b"")).expect("whole")
+        }
     }
 
     fn id_of(s: &[u8; SLOT_LEN]) -> MsgId {
@@ -502,6 +514,110 @@ mod tests {
         let mut payload = [0; MAX_PAYLOAD];
         assert!(app.take(&mut node, &mut payload).is_some());
         assert_eq!(app.reboot(), None);
+    }
+
+    /// A node's carry region as a board keeps it (`bark-fw/src/carry.rs`):
+    /// the slots from its start.
+    #[derive(Default)]
+    struct Region(Vec<[u8; SLOT_LEN]>);
+
+    impl Region {
+        fn hold<'a>(
+            &mut self,
+            own: Option<[u8; SLOT_LEN]>,
+            held: impl Iterator<Item = Held<'a>> + 'a,
+        ) {
+            match tidy(self.0.len(), own, held) {
+                Tidy::Leave => {}
+                Tidy::Erase => self.0.clear(),
+                Tidy::Write(slots) => self.0 = slots.collect(),
+            }
+        }
+
+        /// A boot, after a reboot or any reset: the own message to `app`,
+        /// what else the region holds to the core, returned; then the
+        /// region holds the own message alone.
+        fn boot(&mut self, app: &mut App<[u8; SLOT_LEN]>) -> Vec<[u8; SLOT_LEN]> {
+            *app = App::new();
+            let (own, core): (Vec<_>, Vec<_>) = self
+                .0
+                .iter()
+                .partition(|s| matches!(decode(s).expect("whole").at, HeldAt::Own { .. }));
+            let own = own.last().copied();
+            if let Some(s) = own {
+                app.keep(s, true);
+            }
+            self.hold(own, core::iter::empty());
+            core
+        }
+
+        /// The loop's tidying: erased once the core has taken the own
+        /// message.
+        fn tidy(&mut self, app: &App<[u8; SLOT_LEN]>) {
+            if app.own().is_none() {
+                self.hold(None, core::iter::empty());
+            }
+        }
+    }
+
+    /// A relay carries its phone's text across an install; the boot after
+    /// it offers the text, and a second reboot begins before the core asks
+    /// again, by which time the text is acknowledged and the core holds
+    /// nothing. The second reboot keeps nothing and leaves nothing kept,
+    /// so the boot after it puts nothing back twice.
+    #[test]
+    fn a_reboot_that_keeps_nothing_leaves_nothing_from_the_one_before() {
+        let text = slot(b"the phone's text");
+        let on = passing_on(b"another's");
+        let mut region = Region::default();
+        let mut app = App::new();
+        let mut node = Node::default();
+        let mut payload = [0; MAX_PAYLOAD];
+        // The first install: the core holds the text and a message to pass on.
+        let first = decode(&text).expect("whole");
+        region.hold(app.reboot(), [first, on].into_iter());
+        assert_eq!(region.0.len(), 2);
+        assert_eq!(region.boot(&mut app).len(), 1, "the message to pass on");
+        assert_eq!(region.0, [text], "the text alone, until the core takes it");
+        // A reset now, unannounced, puts back the text alone.
+        let mut again = Region(region.0.clone());
+        assert!(again.boot(&mut App::new()).is_empty());
+        assert_eq!(again.0, [text]);
+        // Offered; the core asks no more, closing for the second reboot.
+        assert!(app.take(&mut node, &mut payload).is_some());
+        region.tidy(&app);
+        assert_eq!(region.0, [text]);
+        // Acknowledged, the core holds nothing at the second reboot.
+        region.hold(app.reboot(), core::iter::empty());
+        assert!(region.0.is_empty());
+        assert!(region.boot(&mut app).is_empty());
+        assert_eq!(app.own(), None);
+    }
+
+    /// The text not yet offered at the second reboot is kept again, in the
+    /// slot it holds, with what the core holds after it; and once the core
+    /// has taken it the region is erased.
+    #[test]
+    fn an_own_message_not_taken_is_kept_and_erased_once_taken() {
+        let text = slot(b"the phone's text");
+        let on = passing_on(b"another's");
+        let mut region = Region(Vec::from([text]));
+        let mut app = App::new();
+        let mut node = Node::default();
+        let mut payload = [0; MAX_PAYLOAD];
+        assert!(region.boot(&mut app).is_empty());
+        region.hold(app.reboot(), core::iter::empty());
+        assert_eq!(region.0, [text], "left as it is");
+        region.boot(&mut app);
+        region.hold(app.reboot(), [on].into_iter());
+        assert_eq!(region.0.len(), 2);
+        assert_eq!(region.0[0], text);
+        assert_eq!(region.boot(&mut app).len(), 1);
+        assert!(app.take(&mut node, &mut payload).is_some());
+        // The next ask shows it taken.
+        app.take(&mut node, &mut payload);
+        region.tidy(&app);
+        assert!(region.0.is_empty());
     }
 
     #[test]

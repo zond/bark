@@ -1837,7 +1837,13 @@ impl Serving<'_, '_, '_> {
         // The link was asked to close: its end takes a moment to come, and
         // the time that is up must not wake the loop again meanwhile.
         let mut closing = false;
+        // A paired phone's link. Once the link is asked to close the host
+        // no longer tells its security, so this is what it was last told.
+        let mut paired = false;
         loop {
+            if self.conn.raw().security_level().is_ok() {
+                paired = record_of(self.conn).is_some();
+            }
             // A link not a paired phone's ends in its time, a guest's and a
             // stranger's on a private node alike, one that pairs in its
             // pairing's (spec "Phone link", Pairing).
@@ -1845,7 +1851,7 @@ impl Serving<'_, '_, '_> {
             let pairing = LINK.lock(|l| l.borrow().phones[self.slot].pairing);
             code = pairing.then(|| code.unwrap_or(now));
             let ends = link::ends_at(
-                record_of(self.conn).is_some(),
+                paired,
                 began.as_micros(),
                 code.map(|c: embassy_time::Instant| c.as_micros()),
             )
@@ -1880,7 +1886,7 @@ impl Serving<'_, '_, '_> {
                         u8::from(reason),
                         self.slot
                     );
-                    if record_of(self.conn).is_some() {
+                    if paired {
                         self.update.take().await.phone.link_closed();
                     }
                     // A pairing cut short leaves no code on the screen.
