@@ -9,14 +9,14 @@
 use core::cell::Cell;
 
 use bark_fw_logic::clock_chip::{
-    at_boot, C1Poll, Counted, Rate, Taken, AFTER_C1, SECONDS_BYTES, STEP_US, TAKEN_LEN, TRY_US,
+    at_boot, C1Search, Counted, Rate, Taken, ATTEMPT_US, STEP_US, TAKEN_LEN,
 };
 use bark_parts::clock_chip::ClockChip;
 use embassy_sync::blocking_mutex::raw::CriticalSectionRawMutex;
 use embassy_sync::blocking_mutex::Mutex;
 use embassy_sync::signal::Signal;
 
-/// What the boot's poll is for, told once the rail is up.
+/// What the boot's search is for, told once the rail is up.
 #[derive(Clone, Copy)]
 pub struct Start {
     /// The node waits for the reading to give back what it kept
@@ -29,26 +29,26 @@ static START: Signal<CriticalSectionRawMutex, Start> = Signal::new();
 /// The edge found at this boot, for the rate at the next taking.
 static C0: Mutex<CriticalSectionRawMutex, Cell<Option<Counted>>> = Mutex::new(Cell::new(None));
 
-/// The poll for `c1`, one at a time.
-static C1: Mutex<CriticalSectionRawMutex, Cell<C1Poll>> = Mutex::new(Cell::new(C1Poll::NEW));
+/// The search for `c1`, one at a time.
+static C1: Mutex<CriticalSectionRawMutex, Cell<C1Search>> = Mutex::new(Cell::new(C1Search::NEW));
 
-/// A poll for `c1` is to begin.
+/// A search for `c1` is to begin.
 static CLOSING: Signal<CriticalSectionRawMutex, ()> = Signal::new();
 
-/// A poll for `c1` ended.
+/// A search for `c1` ended.
 static ENDED: Signal<CriticalSectionRawMutex, ()> = Signal::new();
 
 /// The boot's reading, for a node that waits for it: `c2`, or none where
 /// the boot has no reading.
 static READING: Signal<CriticalSectionRawMutex, Option<Counted>> = Signal::new();
 
-/// The rail is up and settled: the boot's poll may begin.
+/// The rail is up and settled: the boot's search may begin.
 pub fn start(s: Start) {
     START.signal(s);
 }
 
-/// The node closes for a reboot (`update::mesh::ask_reboot`): the poll
-/// for `c1` begins beside the close, unless one runs ([`C1Poll`]).
+/// The node closes for a reboot (`update::mesh::ask_reboot`): the search
+/// for `c1` begins beside the close, unless one runs ([`C1Search`]).
 pub fn closing() {
     let begins = C1.lock(|c| {
         let mut p = c.get();
@@ -96,15 +96,7 @@ pub async fn run(i2c: bark_board::I2c) {
         if let Err(e) = c1 {
             log::warn!("clock chip: no edge at the close: {:?}", e);
         }
-        // The next boot counts AFTER_C1 bytes from c1's new read: the
-        // search's last, and nothing reads the chip until another search.
-        let c1 = c1.ok().filter(|c| {
-            let after = chip
-                .bytes()
-                .wrapping_sub(c.bytes)
-                .wrapping_add(SECONDS_BYTES);
-            after == AFTER_C1 && on_crystal()
-        });
+        let c1 = c1.ok().filter(|_| on_crystal());
         C1.lock(|c| {
             let mut p = c.get();
             p.ended(c1);
@@ -151,17 +143,17 @@ async fn boot(chip: &mut ClockChip, awaits: bool) -> (Option<Counted>, bool) {
     }
 }
 
-/// What the tables' header keeps of the chip at `taken`: `c1` as the poll
-/// begun at the close found it, and the rate since this boot's edge; all
-/// ones, which hold no rate, where there is none. The reset waits for a
-/// running search at most a try's whole, [`TRY_US`], after the taking, so
-/// that it cuts no transfer: the search began at the close, before the
-/// taking, so its first try, its reads on time, has ended by then; a
-/// second, after an edge refused or a try lost, has what is left of that
-/// wait, and past it the node keeps no reading, which a cut transfer cannot
-/// then spoil.
+/// What the tables' header keeps of the chip at `taken`: `c1` as the
+/// search begun at the close found it, and the rate since this boot's edge;
+/// all ones, which hold no rate, where there is none. The reset waits for a
+/// running search at most a whole attempt, [`ATTEMPT_US`], after the
+/// taking, so that it cuts no transfer: the search began at the close,
+/// before the taking, so its first attempt, its reads on time, has ended by
+/// then; a second, after an edge refused or an attempt lost, has what is
+/// left of that wait, and past it the node keeps no reading, which a cut
+/// transfer cannot then spoil.
 pub async fn taken(taken: embassy_time::Instant) -> [u8; TAKEN_LEN] {
-    let deadline = taken + embassy_time::Duration::from_micros(TRY_US);
+    let deadline = taken + embassy_time::Duration::from_micros(ATTEMPT_US);
     let c1 = loop {
         if let Some(c1) = C1.lock(|c| c.get().taken()) {
             break c1;

@@ -68,18 +68,19 @@ pub const SWAP_US: u64 = bark_image::boot::time::swap_us(IMAGE_LEN);
 
 /// The longest from one edge of the clock chip's seconds to the next,
 /// 1 004.14 ms (`bark_fw_logic::clock_chip::SECOND_MOST_US`): the boot's
-/// search finds the first edge within it and takes the one after
-/// (`docs/node.md`, "The board's clock chip").
+/// search finds the chip's first edge within it and takes the one after
+/// (`docs/node.md`, "The board's clock chip"). The firmware's figure,
+/// which a test here pins; the firmware's crate is not a dependency: it
+/// would bring the firmware's workspace and the crates it vendors under
+/// `cargo fmt --all`.
 pub const SECOND_MOST_US: u64 = 1_004_140;
 
 /// The most from the boot to the clock chip's reading, which comes before
-/// the core's first event: a try's whole, 2 020.82 ms
-/// (`bark_fw_logic::clock_chip::TRY_US`). The model leaves out the
-/// rare second try after an edge refused or a try lost. Both figures are
-/// the firmware's, which a test here pins; the firmware's crate is not a
-/// dependency: it would bring the firmware's workspace and the crates it
-/// vendors under `cargo fmt --all`.
-pub const READING_WAIT_US: u64 = 2_020_820;
+/// the core's first event, in the model: the search's first attempt, its
+/// reads on time, which takes the edge a second after the chip's first.
+/// The model leaves out the rare second attempt after an edge refused or
+/// an attempt lost.
+pub const READING_MOST_US: u64 = SECOND_MOST_US + 1_000_000;
 
 /// Where a kept message was, for the report.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -449,7 +450,7 @@ impl Sim {
         m.phase[i] = Phase::Swapping;
         // Measured, the clock chip's reading comes a second after its
         // first edge, which comes within a second after the swap, and the
-        // core starts after it.
+        // core starts after it ([`READING_MOST_US`]).
         let wait = match m.away.0 {
             AwayForm::Measured => {
                 let u = uniform_at(
@@ -796,8 +797,7 @@ mod tests {
         assert!((498_500 - 9 * 50..=498_500).contains(&wait), "{wait}");
     }
 
-    /// The figures of the clock chip's reading are the firmware's own, and
-    /// the model's longest within the wait.
+    /// The clock chip's longest second is the firmware's own.
     #[test]
     fn the_reading_s_wait_is_the_firmware_s() {
         let source = include_str!("../../bark-fw/logic/src/clock_chip.rs");
@@ -810,9 +810,7 @@ mod tests {
                 .expect(name);
             value.replace('_', "").parse().expect(name)
         };
-        assert_eq!(firmware("TRY_US"), READING_WAIT_US);
         assert_eq!(firmware("SECOND_MOST_US"), SECOND_MOST_US);
-        const { assert!(SECOND_MOST_US + 1_000_000 <= READING_WAIT_US) };
     }
 
     /// The application's own message kept across a reboot, offered to its

@@ -54,7 +54,7 @@ pub enum Error {
     /// No acknowledge of a byte written.
     Refused,
     /// The seconds did not change where the edge was due: the clock is
-    /// stopped, or both tries came too late to see it.
+    /// stopped, or both attempts came too late to see it.
     NoEdge,
     /// The registers read after the edge hold no time, VL is set, differ
     /// between two reads, or their seconds are not those the poll saw
@@ -433,7 +433,7 @@ impl ClockChip {
                     let registers = self.registers().await?;
                     let again = self.registers().await?;
                     read = Some(registers);
-                    search.registers(&registers, &again)
+                    search.registers(&registers, &again, now())
                 }
                 Next::Found(edge) => {
                     let ((old, new), registers) = last.zip(read).expect("found by reads");

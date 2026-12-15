@@ -55,7 +55,12 @@ pub const fn written_us(bytes: u32, sectors: u32) -> u64 {
 /// The longest the node's reboot into a new image takes, its loop's last
 /// stretch (`node.rs`, `reboot_into`): what the core holds written to its
 /// region, the phones' links ended within `supervision_us`, and the
-/// tables written to theirs, each at the flash's maximum times.
+/// tables written to theirs, each at the flash's maximum times. The
+/// tables' wait for a running search of the clock chip ends at most
+/// [`ATTEMPT_US`](crate::clock_chip::ATTEMPT_US) after the taking, which
+/// the links' ending before it may outlast alone, so it adds nothing.
+/// The core's close before it, up to 498.5 ms, runs in the loop's steps,
+/// each followed by a feed.
 pub const fn reboot_us(supervision_us: u64) -> u64 {
     let carried = (bark_node::carry::SLOTS * bark_node::carry::SLOT_LEN) as u32;
     let tables = bark_node::tables::MAX_LEN as u32;

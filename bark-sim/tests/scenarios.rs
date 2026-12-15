@@ -1198,7 +1198,7 @@ fn nodes_reboot_into_a_staged_image_within_the_radio_s_wait() {
             // Back after the swap and the clock chip's reading.
             let back = r.back.expect("back").since(rebooted + swap);
             assert!(
-                back.as_micros() <= bark_sim::install::READING_WAIT_US,
+                back.as_micros() <= bark_sim::install::READING_MOST_US,
                 "{r:?}"
             );
             // What was kept comes back, but what expired in the swap.
