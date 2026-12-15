@@ -2,22 +2,15 @@
 //! crystal's and its RC oscillator's (`bark_image::lfclk` starts it on
 //! one or the other).
 //!
-//! No note on the board names its crystal. A 32.768 kHz crystal of its
-//! size, the NDK NX2012SE, holds ±20 ppm at 25 °C, and slows by up to
-//! 0.04 ppm/°C² away from a turnover of 20 to 30 °C (datasheet MU01260;
-//! `docs/node.md`, "The board's clock chip"): [`CRYSTAL_PPM`], where a
-//! figure of the part is wanted. Where a bound must hold whatever part
-//! is fitted, the node takes [`CRYSTAL_BOUND_PPM`].
-//!
-//! On boards a89b and 3112, at room temperature, the node's crystal ran
-//! within about 10 ppm of the host's clock (`docs/clock-probe-2026-12-13.md`,
-//! the node against the clock chip and the chip against the host). The
-//! chip ran 3 178 to 7 015 ppm fast of the node on the boards measured
-//! to 2026-12-14: that is the clock chip's own crystal, not the node's.
-
-/// The crystal's tolerance at 25 °C, ppm: that of a crystal of the
-/// board's size (above), not of the fitted part.
-pub const CRYSTAL_PPM: u32 = 20;
+//! No note on the board names its crystal, so the node takes the bound
+//! that holds whatever part is fitted, [`CRYSTAL_BOUND_PPM`]. Against an
+//! NTP-kept host at room temperature (`bark-fw/scripts/checks.py`,
+//! `rates`) every board measured ran fast: a89b, b41e, f308 and c367 by
+//! 109 to 135 ppm (±6 to ±25) over 1.5 to 6 h a run, 2026-12-13 to 15;
+//! 9654 by 75 and 84 ppm (±15) over 3 minutes a run, 2026-12-15. That is
+//! far beyond a 32.768 kHz crystal's own ±20 ppm at 25 °C, probably the
+//! board's load on it (roadmap D230), and alike from board to board:
+//! the long runs lie within 26 ppm of each other.
 
 /// The crystal's tolerance as a bound that holds whatever part is fitted,
 /// ppm: the most the nRF52840 Product Specification lets the crystal of

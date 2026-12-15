@@ -5,7 +5,7 @@
 
 use core::fmt;
 
-use crate::lfclk::CRYSTAL_PPM;
+use crate::lfclk::CRYSTAL_BOUND_PPM;
 
 /// The chip's 7-bit bus address: A2h to write, A3h to read (datasheet,
 /// I2C-bus interface, slave address).
@@ -191,12 +191,23 @@ pub const READ_LEAST_US: u64 = 511;
 /// seconds' four, three times [`READ_US`].
 pub const REGISTERS_US: u64 = 3 * READ_US;
 
+/// The chip's crystal's tolerance, ppm: the datasheet states none, as the
+/// chip's frequency is that of the crystal and the load the board puts on
+/// it, beside the chip's own spread, ±5 ppm on average (§14.1). So it is
+/// taken to the node's crystal's bound, [`CRYSTAL_BOUND_PPM`], as another
+/// 32.768 kHz crystal on the same board. Measured: board 9654's chip,
+/// left alone for 3.7 h, counted 13 208 s as an NTP-kept host did, to
+/// whole seconds, some 100 ppm (2026-12-15;
+/// `docs/clock-probe-2026-12-13.md`, the corrections at its end).
+const CHIP_CRYSTAL_PPM: u64 = CRYSTAL_BOUND_PPM as u64;
+
 /// How far the chip's second may differ from the node's, µs per second:
-/// both crystals' tolerance, 2 × [`CRYSTAL_PPM`], and [`D_NS`], 140 ppm.
-/// The bench's boards' clocks ran 109 to 135 ppm from the host's
-/// (2026-12-14/15), within it at room temperature. A chip past it costs a
+/// each crystal's tolerance and [`D_NS`], 600 ppm. On the RC oscillator
+/// the node's clock may stray further, but no edge found on it is kept
+/// ([`at_boot`]; `bark-fw`, `clock_chip.rs`). A chip past it costs a
 /// search an attempt, never an edge misplaced ([`Search`]).
-const TOLERANCE_US: u64 = (2 * CRYSTAL_PPM as u64 * 1_000 + D_NS).div_ceil(1_000);
+const TOLERANCE_US: u64 =
+    ((CRYSTAL_BOUND_PPM as u64 + CHIP_CRYSTAL_PPM) * 1_000 + D_NS).div_ceil(1_000);
 
 /// The least and the most from an edge to the `n`-th after it, µs on the
 /// node's clock, before the reads' advance: `n` seconds at the rate's
@@ -270,7 +281,7 @@ pub const ATTEMPT_US: u64 = attempt_us(STEP_US);
 /// The longest from one edge to the next, µs: [`span_most_us`]`(1)`.
 /// Written out for the simulator, which pins it (`bark-sim`,
 /// `install.rs`); the assertion holds it to its derivation.
-pub const SECOND_MOST_US: u64 = 1_004_140;
+pub const SECOND_MOST_US: u64 = 1_004_600;
 const _: () = assert!(SECOND_MOST_US == span_most_us(1));
 
 /// An edge of the chip's seconds: its count `c`, seconds since 2000, at
@@ -604,9 +615,9 @@ impl Search {
 /// The most the node's second may differ from the chip's, ns, for a rate
 /// to be taken: 2 %. A check that the edges were read right, not a bound
 /// of the parts: a chip left alone kept the node's second within 0.1 %
-/// (`docs/node.md`, "The board's clock chip"), and the node's crystal is
-/// within some 20 ppm (`crate::lfclk`); an edge a minute off over a run under
-/// fifty minutes fails it.
+/// (`docs/node.md`, "The board's clock chip"), and the two crystals are
+/// within [`TOLERANCE_US`], 0.06 %, of each other; an edge a minute off
+/// over a run under fifty minutes fails it.
 pub const RATE_SANE_NS: u64 = 20_000_000;
 
 /// The RC oscillator's tolerance, ppm: ±2 % before calibration (nRF52840
@@ -1514,12 +1525,13 @@ mod tests {
         #[test]
         fn the_search_s_figures() {
             assert_eq!(STEP_US, 23_000);
-            assert_eq!((span_least_us(1), span_most_us(1)), (995_860, 1_004_140));
+            assert_eq!(TOLERANCE_US, 600);
+            assert_eq!((span_least_us(1), span_most_us(1)), (995_400, 1_004_600));
             assert_eq!(seldom_most(STEP_US), 45);
-            assert_eq!(close_us(STEP_US), 33_880);
-            assert_eq!(close_most(STEP_US), 68);
-            assert_eq!(most(STEP_US), 748);
-            assert_eq!(ATTEMPT_US, 2_020_820);
+            assert_eq!(close_us(STEP_US), 34_800);
+            assert_eq!(close_most(STEP_US), 70);
+            assert_eq!(most(STEP_US), 764);
+            assert_eq!(ATTEMPT_US, 2_021_280);
             assert_eq!(SECOND_MOST_US, span_most_us(1));
         }
 

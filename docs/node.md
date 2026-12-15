@@ -189,22 +189,33 @@ read or written, and the freeing of the bus as one.
 All three are provisional until boards are measured cold and warm.
 
 *The search.* On the node's clock one edge follows another after
-995.86 ms to 1 004.14 ms, the shortest and the longest second: a second,
-give or take 140 ppm, both crystals' tolerance of 20 ppm and `D`, and
-`W`. A search has two parts. In the first the node reads the seconds
-once every step, 23 ms, until they change: at most 45 reads, the first
-and one a step until one starts more than the longest second after it.
-The edge then lies within a step and a read. In the second part the node
-reads nothing until 2 ms before the earliest the next edge can come, the
-shortest second after the start of the last read that showed the old
-second, less `B` for each byte clocked since; the 2 ms are room for a
-wake that comes late. From there it reads back to back until the seconds
-change, or a read starts after the latest the edge can come, the longest
-second after the end of the first read that showed the new: with its
-reads on time, 33.9 ms and 68 reads at most. The step is the one with
-the fewest reads: at most about 1 s / step in the first part and
-step / 0.52 ms in the second, least at √(1 s × 0.52 ms) = 22.8 ms,
-rounded up. The boards' searches made 47 to 49 reads on the mean.
+995.4 ms to 1 004.6 ms, the shortest and the longest second: a second,
+give or take 600 ppm, and `W`. The 600 ppm are each crystal's 250 ppm
+and `D`. The node's is the most the nRF52840 Product Specification lets
+the crystal of a BLE stack be (fTOL,LFXO,BLE), as no note on the board
+names the part; measured, the boards' crystals ran 75 to 135 ppm fast of
+true time at room temperature (2026-12-13 to 15). The chip's datasheet
+states no tolerance for its frequency, which is the crystal's and the
+load's on it, with ±5 ppm on average between chips (PCF8563 datasheet
+§14.1), so the chip's crystal is taken to the node's bound; measured,
+board 9654's chip, left alone for 3.7 h, counted 13 208 s as an NTP-kept
+host did, to whole seconds, some 100 ppm. On the RC oscillator the
+node's clock may stray further, but no edge found on it is kept (*No
+reading*, below). A search has two parts. In the first the node reads
+the seconds once every step, 23 ms, until they change: at most 45 reads,
+the first and one a step until one starts more than the longest second
+after it. The edge then lies within a step and a read. In the second
+part the node reads nothing until 2 ms before the earliest the next edge
+can come, the shortest second after the start of the last read that
+showed the old second, less `B` for each byte clocked since; the 2 ms
+are room for a wake that comes late. From there it reads back to back
+until the seconds change, or a read starts after the latest the edge can
+come, the longest second after the end of the first read that showed the
+new: with its reads on time, 34.8 ms and 70 reads at most. The step is
+the one with the fewest reads: at most about 1 s / step in the first
+part and step / 0.52 ms in the second, least at √(1 s × 0.52 ms) =
+22.8 ms, rounded up. The boards' searches made 47 to 49 reads on the
+mean.
 
 The node then reads Control_status_1 to Years in one transfer, twice,
 and takes the edge only if the new second is the old one's next, the two
@@ -297,8 +308,8 @@ and what other tasks hold between the bus's bytes:
 | | |
 |---|---|
 | the bus freed, the registers read, CLKOUT written | 0.1 ms, 1.6 ms, 0.4 ms |
-| the first attempt, the longest attempt | 2 020.8 ms: 44 steps and a read; the longest second; two reads; the registers read twice, 3.1 ms |
-| the second attempt | 1 008.3 ms: the longest second; two reads; the registers read twice |
+| the first attempt, the longest attempt | 2 021.3 ms: 44 steps and a read; the longest second; two reads; the registers read twice, 3.1 ms |
+| the second attempt | 1 008.8 ms: the longest second; two reads; the registers read twice |
 
 A relay that kept its slots sends no heartbeat in a slot that falls
 within the wait; its next is a whole interval on ([updates over the
