@@ -129,15 +129,16 @@ pub mod att {
     pub const INVALID_LENGTH: u8 = 0x0D;
     /// The value has the right length and a field it does not take.
     pub const VALUE_NOT_ALLOWED: u8 = 0x13;
-    /// The node could not do what the write asks now for a reason of its
-    /// own: its loop did not answer in time (Vol 3 Part F §3.4.1.1,
-    /// Unlikely Error).
+    /// The node did not take the write in time, whatever the write: no
+    /// state of the node, and the app may write it again (spec "The
+    /// service"; Vol 3 Part F §3.4.1.1, Unlikely Error).
     pub const UNLIKELY: u8 = 0x0E;
-    /// Not now: the node takes no message, or the turn is another phone's
-    /// ([`crate::turn`]), and the app waits for [`crate::Status::ready`];
-    /// or, to the empty [`crate::Ask`], it begins no burst, for a reason
-    /// other than [`NO_AIRTIME`] (spec "The neighbour map"). The first
-    /// application error code, 0x80 to 0x9F.
+    /// Not now, a state of the node: it takes no message, or the turn is
+    /// another phone's ([`crate::turn`]), and the app waits for
+    /// [`crate::Status::ready`]; to the empty [`crate::Ask`], it begins no
+    /// burst, for a reason other than [`NO_AIRTIME`] (spec "The neighbour
+    /// map"); to a home set, it has no mailbox this boot (spec
+    /// "Settings"). The first application error code, 0x80 to 0x9F.
     pub const NOT_READY: u8 = 0x80;
     /// The node refused a begin, a commit or a reboot of an update; Update
     /// says why ([`crate::update::Refusal`]).

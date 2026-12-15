@@ -96,7 +96,7 @@ abstract class NodeLink {
   Future<void> confirm(int id);
 
   /// Returns once the node has the message; throws [AttException] 0x80
-  /// when it takes none now.
+  /// when it takes none now, and 0x0E when it did not take it in time.
   Future<void> send(Uint8List value);
   Future<void> setMapPoint(Position? p);
 
