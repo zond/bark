@@ -128,6 +128,11 @@ impl Flash for Ram {
             false => Ok(()),
         }
     }
+
+    /// Never asked: RAM writes what it is given but in a cut.
+    fn not_written(&self) -> Cut {
+        Cut
+    }
 }
 
 /// A fixed sequence of pseudo-random numbers (xorshift64).
@@ -845,7 +850,7 @@ fn every_block_of_the_image_is_taken() {
 /// A full block decoded from none of its data pieces, the worst case,
 /// takes the steps `bark-fw/README.md` gives ("Bench build"), by which a
 /// bench run tells the update's task at work from one woken without end;
-/// one from its data pieces alone takes a fourteenth of them.
+/// one from its data pieces alone takes under a twelfth of them.
 #[test]
 fn a_block_decoded_from_coded_pieces_takes_its_steps() {
     let built = build(4 * DATA * PIECE, 5);
@@ -882,7 +887,7 @@ fn a_block_decoded_from_coded_pieces_takes_its_steps() {
     };
     let coded = steps(DATA);
     assert!((130_000..140_000).contains(&coded), "{coded} steps");
-    assert!(steps(0) * 14 < coded);
+    assert!(steps(0) * 12 < coded);
 }
 
 #[test]
@@ -912,6 +917,137 @@ fn an_image_is_gathered_through_the_driver() {
     check(&built, &store, &mut chip);
     assert_eq!(chip.fake().ignored, 0);
     assert!(chip.fake().asleep());
+}
+
+/// The driver on the fake chip, its supply dipped as it programs, or
+/// erases, in [`DFU`] for the `nth` time: back before the store looks,
+/// the chip answers its identity, the operation half done.
+struct Dipped {
+    chip: Chip<fake::Fake>,
+    erase: bool,
+    nth: usize,
+    seen: usize,
+}
+
+impl Dipped {
+    fn dip_at(&mut self, address: u32, erase: bool) {
+        if erase != self.erase || !(DFU.start..DFU.end()).contains(&address) {
+            return;
+        }
+        self.seen += 1;
+        if self.seen == self.nth {
+            self.chip.fake().cut();
+            self.chip.fake().restore();
+            // Long past the chip's power-up (ZD25WQ16B datasheet, tVSL).
+            self.chip.pause_us(1_000);
+        }
+    }
+}
+
+impl Flash for Dipped {
+    type Error = ext_flash::Error;
+
+    fn read(&mut self, address: u32, bytes: &mut [u8]) -> Result<(), Self::Error> {
+        Flash::read(&mut self.chip, address, bytes)
+    }
+
+    fn start_program(&mut self, address: u32, data: &[u8]) -> Result<(), Self::Error> {
+        Flash::start_program(&mut self.chip, address, data)?;
+        self.dip_at(address, false);
+        Ok(())
+    }
+
+    fn start_erase(&mut self, address: u32) -> Result<(), Self::Error> {
+        Flash::start_erase(&mut self.chip, address)?;
+        self.dip_at(address, true);
+        Ok(())
+    }
+
+    fn done(&mut self) -> Result<bool, Self::Error> {
+        Flash::done(&mut self.chip)
+    }
+
+    fn finish(&mut self) -> Result<(), Self::Error> {
+        Flash::finish(&mut self.chip)
+    }
+
+    fn not_written(&self) -> Self::Error {
+        Flash::not_written(&self.chip)
+    }
+}
+
+/// A program the chip lost, and an erase it cut short over an image
+/// staged before, in the staged slot, the chip answering its identity
+/// after each: the step fails as the flash's, the store programs or
+/// erases again, and the image is gathered whole, so that its staging
+/// finds it whole and no verdict falls on it.
+#[test]
+fn a_write_the_chip_lost_in_the_staged_slot_is_done_again() {
+    let built = build(2 * DATA * PIECE, 17);
+    for (erase, nth) in [(false, 1), (false, 40), (true, 1), (true, 3)] {
+        let what = std::format!("erase {erase}, number {nth}");
+        let mut chip = fake::chip();
+        let dfu = DFU.start as usize;
+        chip.fake().mem[dfu..dfu + 4 * SECTOR as usize].fill(0);
+        let mut flash = Dipped {
+            chip,
+            erase,
+            nth,
+            seen: 0,
+        };
+        let mut store = Store::open(&mut flash).unwrap();
+        store.begin(&sought(&built, 17));
+        let mut feeder = Feeder::new(&built, 18);
+        let mut failed = 0;
+        while let Err(e) = feeder.gather(&built, &mut store, &mut flash) {
+            assert_eq!(e, ext_flash::Error::NotWritten, "{what}");
+            failed += 1;
+            assert!(failed < 4, "{what}");
+        }
+        assert!(flash.seen >= nth, "{what}: no dip");
+        check(&built, &store, &mut flash);
+        assert_eq!(failed, 1, "{what}");
+    }
+}
+
+/// A program into the staged slot that cleared a bit it sets, which no
+/// program can mend: the store reads it again at each step, failing as
+/// the flash's, programs nothing more, and marks no block done.
+#[test]
+fn a_program_that_cleared_a_bit_it_sets_is_read_again() {
+    let built = build(2 * DATA * PIECE, 17);
+    let mut flash = Ram::new();
+    let mut store = Store::open(&mut flash).unwrap();
+    store.begin(&sought(&built, 17));
+    let mut feeder = Feeder::new(&built, 18);
+    feeder.settle(&mut store, &mut flash).unwrap();
+    // Block 1's pieces, polled a step at a time once offered, until a
+    // program into the staged slot has ended and waits to be read back.
+    let mut k = 0;
+    let spoiled = loop {
+        let pending = store
+            .check
+            .filter(|c| (DFU.start..DFU.end()).contains(&c.address) && store.op.is_none());
+        if let Some(c) = pending {
+            if let Some(i) = c.bytes[..usize::from(c.len)].iter().position(|&b| b != 0) {
+                let at = c.address as usize + i;
+                flash.mem[at] &= !(1 << c.bytes[i].trailing_zeros());
+                break c;
+            }
+        }
+        if store.poll(&mut flash).unwrap() == Poll::Idle {
+            store.offer(1, k, &encode_piece(&built.blocks[1], k).unwrap());
+            k += 1;
+        }
+    };
+    let (ops, done) = (flash.ops, store.decoded());
+    for _ in 0..10 {
+        assert_eq!(store.poll(&mut flash), Err(Cut));
+        assert!(store
+            .check
+            .is_some_and(|c| !c.again && c.address == spoiled.address));
+    }
+    assert_eq!((flash.ops, store.decoded()), (ops, done));
 }
 
 #[test]
@@ -1037,6 +1173,10 @@ impl Flash for Metered {
 
     fn finish(&mut self) -> Result<(), Cut> {
         self.ram.finish()
+    }
+
+    fn not_written(&self) -> Cut {
+        self.ram.not_written()
     }
 }
 

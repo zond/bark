@@ -32,7 +32,23 @@
 //! (and block 1's header against the table's); a block that fails is erased
 //! and gathered again ([`Poll::Failed`]). The second pass writes it. So
 //! every byte written is the one that belongs there, and a write done
-//! again after a power cut writes the same bytes. A block none of whose
+//! again after a power cut writes the same bytes.
+//!
+//! **Read back.** The chip's identity after a program or an erase shows
+//! only that it answers now: one that reset during the operation answers
+//! too (`crate::ext_flash`). A lane's slot is checked by its CRC and its
+//! block's hash as it is read; what the store writes into the head and
+//! into [`DFU`] is checked by nothing after, and a block lost there would
+//! fail only the whole image's hash at its staging, a verdict on the
+//! image. So each sector of the head and of [`DFU`] the store erases is
+//! read back as erased, and each program into them byte for byte, before
+//! the step after it, [`CHUNK`] bytes a step. A sector not erased is
+//! erased again. A program that reads back with bits still set that it
+//! clears, as one cut short leaves them, is programmed again; one with a
+//! bit clear that it sets cannot be mended by a program, and is read
+//! again. Each is a [`Flash::not_written`] error from that step, so that
+//! the firmware reports it as any flash error, and the store goes on only
+//! once the bytes read back right. A block none of whose
 //! data pieces came reads 4 096 pieces at 3 ms each over the bus
 //! ([`ext_flash::read_us`] of 16 parts), about 12 s, and does 0.4 s of
 //! sums: under 4 % of the 5.5 minutes its 80 pieces take to arrive a gap
@@ -60,8 +76,8 @@
 //! ([`crate::boot::swap_requested`]): both write the same slot. Checking
 //! the signature and recording the image for the loader is the firmware's.
 //!
-//! **RAM.** The store is 4 192 B in the node image with its cell's
-//! borrow flag (`llvm-nm`, 2026-12-14), 1.5 KiB of it the lanes' sets of
+//! **RAM.** The store is 4 224 B in the node image with its cell's
+//! borrow flag (`llvm-nm`, 2026-12-16), 1.5 KiB of it the lanes' sets of
 //! pieces held and some 740 B the table it began with. A table sought,
 //! with what is sought, is 776 B more. Decoding two data pieces at a
 //! time, not eight, keeps 1.5 KB for the stack for 6 s more of reads a
@@ -90,7 +106,8 @@ pub trait Flash {
     /// runs.
     fn read(&mut self, address: u32, bytes: &mut [u8]) -> Result<(), Self::Error>;
     /// Start programming `data` at `address`, within one page of
-    /// [`PROGRAM_PAGE`] bytes, erased since it was last programmed.
+    /// [`PROGRAM_PAGE`] bytes, erased since it was last programmed, or
+    /// holding part of the same `data`, as a program cut short leaves it.
     fn start_program(&mut self, address: u32, data: &[u8]) -> Result<(), Self::Error>;
     /// Start erasing the sector at `address`.
     fn start_erase(&mut self, address: u32) -> Result<(), Self::Error>;
@@ -99,6 +116,9 @@ pub trait Flash {
     /// Whether the last program or erase, once [`Flash::done`], ended on a
     /// flash that is there: asked once by whoever started it.
     fn finish(&mut self) -> Result<(), Self::Error>;
+    /// The error for bytes that read back other than the store wrote
+    /// them, or a sector that reads back not erased.
+    fn not_written(&self) -> Self::Error;
 }
 
 impl<B: Bus> Flash for Chip<B> {
@@ -125,6 +145,10 @@ impl<B: Bus> Flash for Chip<B> {
 
     fn finish(&mut self) -> Result<(), Self::Error> {
         Chip::finish(self)
+    }
+
+    fn not_written(&self) -> Self::Error {
+        ext_flash::Error::NotWritten
     }
 }
 
@@ -955,6 +979,57 @@ enum Op {
     Forget,
     /// Started for an image since given up.
     Orphan,
+    /// A program read back before its own op is done ([`Check`]).
+    Checked,
+}
+
+/// A program into the head or [`DFU`], read back byte for byte before
+/// what follows it is done.
+#[derive(Clone, Copy, Debug)]
+struct Check {
+    address: u32,
+    len: u8,
+    bytes: [u8; CHUNK],
+    /// The program's op, done once its bytes read back right.
+    op: Op,
+    /// The bytes read back with bits still set that the program clears:
+    /// program them again.
+    again: bool,
+}
+
+/// A sector of the head or [`DFU`] erased, read back [`CHUNK`] bytes a
+/// step as erased.
+#[derive(Clone, Copy, Debug)]
+struct Erased {
+    address: u32,
+    /// Bytes read back.
+    at: u16,
+    /// A byte read back not erased: erase the sector again.
+    again: bool,
+}
+
+/// Start programming `data` at `address`, read back before `then` is
+/// done: the op under way and the check.
+fn program_checked<F: Flash>(
+    flash: &mut F,
+    op: &mut Option<Op>,
+    check: &mut Option<Check>,
+    address: u32,
+    data: &[u8],
+    then: Op,
+) -> Result<(), F::Error> {
+    flash.start_program(address, data)?;
+    let mut bytes = [0u8; CHUNK];
+    bytes[..data.len()].copy_from_slice(data);
+    *check = Some(Check {
+        address,
+        len: data.len() as u8,
+        bytes,
+        op: then,
+        again: false,
+    });
+    *op = Some(Op::Checked);
+    Ok(())
 }
 
 /// A block being decoded, a group of data pieces at a time.
@@ -1045,6 +1120,10 @@ pub struct Store {
     lanes: [Lane; LANES],
     queue: [Option<Queued>; QUEUE],
     op: Option<Op>,
+    /// A program to read back.
+    check: Option<Check>,
+    /// A sector to read back as erased.
+    erased: Option<Erased>,
     decode: Option<Decode>,
     /// The slot being read, after a reset or for a decode.
     slot_read: SlotRead,
@@ -1068,6 +1147,8 @@ impl Store {
         lanes: [Lane::FREE; LANES],
         queue: [None; QUEUE],
         op: None,
+        check: None,
+        erased: None,
         decode: None,
         slot_read: SlotRead::START,
     };
@@ -1204,6 +1285,8 @@ impl Store {
         self.table.again();
         self.lanes.fill(Lane::FREE);
         self.queue.fill(None);
+        self.check = None;
+        self.erased = None;
         self.decode = None;
         self.slot_read = SlotRead::START;
     }
@@ -1293,6 +1376,9 @@ impl Store {
     pub fn doing(&self) -> &'static str {
         if self.op.is_some() {
             return "wait";
+        }
+        if self.check.is_some() || self.erased.is_some() {
+            return "check";
         }
         match self.mode {
             Mode::Empty => "idle",
@@ -1429,11 +1515,20 @@ impl Store {
             // the operation ran to its end: a slot is checked as it is
             // read, by its CRC and its block's hash, but a block decoded
             // into the staged slot only by the image's hash at its
-            // staging. The rest waits for the next step, so that a step
-            // moves at most a chunk over the bus.
+            // staging, unless read back. The rest waits for the next step,
+            // so that a step moves at most a chunk over the bus.
             flash.finish()?;
             self.op = None;
-            return Ok(self.finished(op).unwrap_or(Poll::Again));
+            return Ok(match op {
+                Op::Checked => Poll::Again,
+                op => self.finished(op).unwrap_or(Poll::Again),
+            });
+        }
+        if let Some(c) = self.check {
+            return self.check_step(flash, c);
+        }
+        if let Some(e) = self.erased {
+            return self.erased_step(flash, e);
         }
         let image = match (self.image, self.mode) {
             (_, Mode::Forget) => {
@@ -1462,26 +1557,38 @@ impl Store {
                 };
                 flash.start_erase(address)?;
                 self.mode = Mode::Clear(done + 1);
+                // The lanes' sectors need no reading back: their slots are
+                // checked as they are read.
+                if done == 0 || done > lanes {
+                    self.erased = Some(Erased {
+                        address,
+                        at: 0,
+                        again: false,
+                    });
+                }
                 self.started(Op::Clear)
             }
             Mode::Record => {
-                flash.start_program(HEAD, &record(&image))?;
-                self.started(Op::Record)
+                let (op, check) = (&mut self.op, &mut self.check);
+                program_checked(flash, op, check, HEAD, &record(&image), Op::Record)?;
+                Ok(Poll::Again)
             }
             Mode::Table(at) => {
                 let len = usize::from(image.pieces(0)) * PIECE;
                 let at = usize::from(at);
+                let (op, check) = (&mut self.op, &mut self.check);
                 if at >= len {
-                    flash.start_program(HEAD + DONE_AT, &[0])?;
-                    return self.started(Op::Tabled);
+                    program_checked(flash, op, check, HEAD + DONE_AT, &[0], Op::Tabled)?;
+                    return Ok(Poll::Again);
                 }
                 let address = HEAD + TABLE_AT + at as u32;
                 let n = (len - at)
                     .min(CHUNK)
                     .min((PROGRAM_PAGE - address % PROGRAM_PAGE) as usize);
-                flash.start_program(address, &self.table.bytes[at..at + n])?;
+                let part = &self.table.bytes[at..at + n];
+                program_checked(flash, op, check, address, part, Op::Part)?;
                 self.mode = Mode::Table((at + n) as u16);
-                self.started(Op::Part)
+                Ok(Poll::Again)
             }
             Mode::Scan { lane, slot } => {
                 self.scan(flash, usize::from(lane), usize::from(slot))?;
@@ -1493,6 +1600,55 @@ impl Store {
 
     fn started<E>(&mut self, op: Op) -> Result<Poll, E> {
         self.op = Some(op);
+        Ok(Poll::Again)
+    }
+
+    /// Read back the program `c` ([`Check`]), or program it again: its op
+    /// done once it reads back right.
+    fn check_step<F: Flash>(&mut self, flash: &mut F, mut c: Check) -> Result<Poll, F::Error> {
+        let len = usize::from(c.len);
+        if c.again {
+            flash.start_program(c.address, &c.bytes[..len])?;
+            c.again = false;
+            self.check = Some(c);
+            self.op = Some(Op::Checked);
+            return Ok(Poll::Again);
+        }
+        let mut back = [0u8; CHUNK];
+        flash.read(c.address, &mut back[..len])?;
+        let sent = &c.bytes[..len];
+        if back[..len] != *sent {
+            // Only bits the program clears and that read set can a program
+            // mend; else the bytes are read again.
+            c.again = back[..len].iter().zip(sent).all(|(&b, &s)| !b & s == 0);
+            self.check = Some(c);
+            return Err(flash.not_written());
+        }
+        self.check = None;
+        Ok(self.finished(c.op).unwrap_or(Poll::Again))
+    }
+
+    /// Read back the next bytes of the erased sector `e` ([`Erased`]), or
+    /// erase it again.
+    fn erased_step<F: Flash>(&mut self, flash: &mut F, mut e: Erased) -> Result<Poll, F::Error> {
+        if e.again {
+            flash.start_erase(e.address)?;
+            self.erased = Some(Erased {
+                at: 0,
+                again: false,
+                ..e
+            });
+            return self.started(Op::Clear);
+        }
+        let mut back = [0u8; CHUNK];
+        flash.read(e.address + u32::from(e.at), &mut back)?;
+        if back.iter().any(|&b| b != 0xff) {
+            e.again = true;
+            self.erased = Some(e);
+            return Err(flash.not_written());
+        }
+        e.at += CHUNK as u16;
+        self.erased = (u32::from(e.at) < SECTOR).then_some(e);
         Ok(Poll::Again)
     }
 
@@ -1522,7 +1678,7 @@ impl Store {
                 return Some(Poll::Decoded(block));
             }
             Op::Forget => self.mode = Mode::Empty,
-            Op::Part | Op::Clear | Op::Orphan => {}
+            Op::Part | Op::Clear | Op::Orphan | Op::Checked => {}
         }
         None
     }
@@ -1699,6 +1855,7 @@ impl Store {
             table,
             lanes,
             op,
+            check,
             ..
         } = self;
         let Some(d) = decode.as_mut() else {
@@ -1786,9 +1943,9 @@ impl Store {
                 .min(CHUNK)
                 .min(room)
                 .min((PROGRAM_PAGE - address % PROGRAM_PAGE) as usize);
-            flash.start_program(address, &d.out.as_flattened()[wrote..wrote + len])?;
+            let part = &d.out.as_flattened()[wrote..wrote + len];
+            program_checked(flash, op, check, address, part, Op::Part)?;
             d.wrote += len as u16;
-            *op = Some(Op::Part);
             return Ok(Poll::Again);
         }
         if more {
@@ -1796,8 +1953,8 @@ impl Store {
             return Ok(Poll::Again);
         }
         let block = d.block;
-        flash.start_program(HEAD + DONE_AT + u32::from(block), &[0])?;
-        *op = Some(Op::Mark { block });
+        let mark = HEAD + DONE_AT + u32::from(block);
+        program_checked(flash, op, check, mark, &[0], Op::Mark { block })?;
         Ok(Poll::Again)
     }
 }
