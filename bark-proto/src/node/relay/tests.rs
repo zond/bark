@@ -3765,13 +3765,13 @@ fn the_application_s_refused_message_alone_waits_for_the_refuser() {
     }
 }
 
-/// The inbox follows the delivery queue's rule (spec "Delivery queue",
-/// "Receiving DATA"): a message for this node's application waits until
-/// the application confirms it, the oldest first; a full inbox of fresh
-/// messages refuses the next with a wait, and once the oldest is stale a
-/// newer message takes its place.
+/// The inbox keeps each message for this node's application until the
+/// application confirms it, the oldest first, and gives none away
+/// (spec "Delivery queue", "Receiving DATA"): a full inbox refuses the
+/// next, a delivery TTL on as at once, with every message still held, and
+/// the application's own message to the node waits for a confirmation.
 #[test]
-fn the_inbox_keeps_messages_by_the_delivery_queue_s_rule() {
+fn a_full_inbox_refuses_and_keeps_every_message() {
     use crate::event::AppEvent;
     use crate::tables::delivery::INBOX;
     use crate::wire::Data;
@@ -3830,14 +3830,39 @@ fn the_inbox_keeps_messages_by_the_delivery_queue_s_rule() {
     assert!(!r.confirm(ids[1]));
     assert_eq!(r.inbox().map(|(id, p)| (id, p[0])), Some((ids[0], 0)));
     assert!(r.confirm(ids[0]));
-    let (_, taken, _) = offer(&mut r, &mut now, 101);
+    let (id, taken, _) = offer(&mut r, &mut now, 101);
     assert!(taken, "a confirmed message makes room");
-    // Once the oldest is stale, a newer message takes its place.
+    ids.remove(0);
+    ids.push(id);
+    // Stale by the delivery queue's measure, none makes way.
     now += r.config.numbers.delivery_ttl;
     let (_, taken, refused) = offer(&mut r, &mut now, 102);
-    assert!(taken && refused.is_none());
+    assert!(!taken);
+    assert_eq!(refused, Some(Refused::DeliveryFull));
+    let held: Vec<MsgId> = r.inbox.iter().map(|q| q.msg_id).collect();
+    assert_eq!(held, ids, "every message still held, in order");
+    // The application's own message to this node is set aside, and no
+    // time frees it a place: only a confirmation does, after which the
+    // node asks to be woken and takes it.
+    assert!(r.accepts_send(now));
+    let send = AppCommand::Send {
+        dst_pos: at,
+        dst_id: me,
+        payload: b"to myself",
+        tag: 0,
+    };
+    r.handle(Event::App(send), now, &mut |_| {});
+    let own = MsgId::of(at, me, b"to myself");
+    assert!(r.queue.iter().any(|o| o.held() && o.msg_id() == own));
+    assert_eq!(r.feed_wakeup(), None);
+    assert!(r.confirm(ids[0]));
+    assert!(r.next_wakeup().is_some_and(|w| w <= now));
+    let mut arrived = false;
+    r.handle(Event::Wakeup, now, &mut |a| {
+        arrived |= a == Action::App(AppEvent::Message { msg_id: own });
+    });
+    assert!(arrived, "taken once a place is free");
     assert_eq!(r.inbox_len(), INBOX);
-    assert_eq!(r.inbox().map(|(id, _)| id), Some(ids[2]));
 }
 
 /// The counts a person sees: every live neighbour heard, those with

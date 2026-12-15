@@ -1449,14 +1449,8 @@ impl Node {
         q.wrong = record.map_or(d.wrong, Record::highest_wrong);
         if node == self.id {
             self.delivered.insert(id, now);
-            // The inbox keeps it until the application confirms it, by the
-            // delivery queue's rule (spec "Delivery queue").
-            if let Some(gone) = self.inbox.make_room(now) {
-                emit(Action::Trace(Trace::Dropped {
-                    msg_id: gone.msg_id,
-                    reason: DropReason::QueueExpired,
-                }));
-            }
+            // The inbox keeps it until the application confirms it, and
+            // gives no place away (spec "Delivery queue").
             match self.inbox.push(q) {
                 Pushed::Queued => emit(Action::App(AppEvent::Message { msg_id: id })),
                 Pushed::Duplicate => {}
@@ -1815,7 +1809,8 @@ impl Node {
         Some(self.own.alone_from?.at() + self.config.numbers.delivery_ttl)
     }
 
-    /// Deliver the message set aside once the delivery queue has a place.
+    /// Deliver the message set aside once the delivery queue, or for this
+    /// node's application the inbox, has a place.
     pub(super) fn release_held(&mut self, now: Instant, emit: &mut dyn FnMut(Action)) {
         let Some(i) = self.queue.iter().position(Outgoing::held) else {
             return;
@@ -1836,10 +1831,20 @@ impl Node {
     /// Whether a message for `node` that ends here at `now` finds a place
     /// (spec "Delivery queue").
     pub(super) fn has_room_for(&self, node: NodeId, now: Instant) -> bool {
+        self.room_for(node).is_some_and(|t| t <= now)
+    }
+
+    /// When a message for `node` that ends here finds a place: in the
+    /// delivery queue by [`DeliveryQueue::room_at`]; in the inbox at once
+    /// while it has one free, else only once the application confirms a
+    /// message, never by time (spec "Delivery queue").
+    ///
+    /// [`DeliveryQueue::room_at`]: crate::tables::delivery::DeliveryQueue::room_at
+    pub(super) fn room_for(&self, node: NodeId) -> Option<Instant> {
         if node == self.id {
-            self.inbox.has_room(now)
+            (!self.inbox.is_full()).then_some(Instant::ZERO)
         } else {
-            self.delivery.has_room(now)
+            Some(self.delivery.room_at())
         }
     }
 
@@ -1888,9 +1893,9 @@ impl Node {
             record.set_arrived();
             self.records.put(at, record);
             if !self.has_room_for(dst_id, now) {
-                // Set aside until the delivery queue has a place
-                // (spec "Delivery queue"); admission left it a send-queue
-                // place.
+                // Set aside until the delivery queue or the inbox has a
+                // place (spec "Delivery queue"); admission left it a
+                // send-queue place.
                 let out = Outgoing {
                     state: State::Held,
                     since: now,

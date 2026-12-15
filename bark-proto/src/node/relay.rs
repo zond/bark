@@ -61,7 +61,7 @@ use crate::sniff::LONG_PREAMBLE_SYMBOLS;
 use crate::store::{Role, Stored, STILL_KEPT_H};
 use crate::tables::busy::BusyEstimator;
 use crate::tables::delivered::Delivered;
-use crate::tables::delivery::{DeliveryQueue, DELIVERY_QUEUE, INBOX};
+use crate::tables::delivery::{DeliveryQueue, Inbox, DELIVERY_QUEUE};
 use crate::tables::heard::{Heard, HEARD};
 use crate::tables::neighbours::{Hearer, Neighbour, NeighbourParams, Neighbours};
 use crate::tables::records::Records;
@@ -379,7 +379,7 @@ pub struct Node {
     delivery: DeliveryQueue<DELIVERY_QUEUE>,
     /// The messages for its own application, until the application
     /// confirms each (spec "Receiving DATA", "Phone link").
-    inbox: DeliveryQueue<INBOX>,
+    inbox: Inbox,
     neighbours: Neighbours,
     queue: SendQueue,
     records: Records,
@@ -423,7 +423,7 @@ impl Node {
             motion: Motion::at_boot(&config),
             gps: gps::Gps::NONE,
             delivery: DeliveryQueue::from_config(&config),
-            inbox: DeliveryQueue::from_config(&config),
+            inbox: Inbox::new(),
             delivered: Delivered::new(),
             own: OwnMessage::NONE,
             spread: Spread::new(),
@@ -524,7 +524,7 @@ impl Node {
         *motion = Motion::at_boot(&config);
         *gps = gps::Gps::NONE;
         delivery.reset(&config);
-        inbox.reset(&config);
+        inbox.clear();
         *delivered = Delivered::new();
         *own = OwnMessage::NONE;
         *spread = Spread::new();
@@ -1420,12 +1420,7 @@ impl Core for Node {
     }
 
     fn confirm(&mut self, msg_id: MsgId) -> bool {
-        if self.inbox.iter().next().is_some_and(|q| q.msg_id == msg_id) {
-            self.inbox.remove(msg_id);
-            true
-        } else {
-            false
-        }
+        self.inbox.confirm(msg_id)
     }
 
     fn gps_tracks(&self) -> bool {

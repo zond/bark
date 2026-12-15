@@ -600,10 +600,10 @@ simulator keeps the last one across a `restart` and drops it at a `wipe`.
 | Delivery queue (spec "Delivery queue") | 41 × 280 B | 11 496 B |
 | Message records (spec "Message records") | 649 × 48 B | 31 160 B |
 | Send queue (spec "Send queue") | (39 + 64) × 304 B | 31 336 B |
-| Inbox (spec "Delivery queue", "Phone link") | 23 × 280 B | 6 456 B |
+| Inbox (spec "Delivery queue", "Phone link") | 23 × 280 B | 6 448 B |
 | Delivered window (spec "Delivery queue") | 41 × 16 B | 664 B |
 | Duty budget (spec "Duty cycle cap") and busy estimate (spec "Busy estimate"), a histogram of readings for each channel | 16 B + 1 976 B | 1 992 B |
-| **All** | | **97 584 B (95.3 KiB)** |
+| **All** | | **97 576 B (95.3 KiB)** |
 
 The send queue's 39 regular places follow from the duty bucket, and its 254 hop places,
 numbered in a byte and taken at min(count, 254), keep overload from dropping messages

@@ -344,14 +344,15 @@ impl Node {
 
     /// When the send queue's feed, which `schedule` runs on every event,
     /// may next have a message to take by time alone: the bucket fits
-    /// one, or a message of its own finds a place (`release_held`).
+    /// one, or the application's message set aside finds its place
+    /// (`release_held`). A place in the inbox comes free only by a
+    /// confirmation, after which the driver asks again.
     pub(super) fn feed_wakeup(&self) -> Option<Instant> {
         let held = self
             .queue
             .iter()
-            .any(Outgoing::held)
-            .then(|| earlier(self.delivery.stale_from(), self.inbox.stale_from()))
-            .flatten();
+            .find(|o| o.held())
+            .and_then(|h| self.room_for(h.message.dst_id()));
         earlier(self.forwarding.feed_at, held)
     }
 }

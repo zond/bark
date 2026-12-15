@@ -50,5 +50,13 @@ in the end the origin's app says that it was not delivered.
 ## Work
 
 1. This note and the specification, 2026-12-15.
-2. The build and its review.
+2. The build, 2026-12-15: the inbox is a queue of its own kind,
+   `tables/delivery.rs` `Inbox`, which has no TTL and no way to make
+   room; `has_room_for` asks whether it is full. The feed's wake-up for
+   the application's message set aside, `room_for`, is at once while a
+   place is free and none while the inbox is full: a place there comes
+   free only by a confirmation, after which the driver asks for its
+   wake-up again. Tests: `a_full_inbox_refuses_and_keeps_every_message`,
+   `a_full_inbox_refuses_whatever_the_age_of_its_messages`. Its review:
+   open.
 3. The simulator's tests.

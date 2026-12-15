@@ -1,8 +1,10 @@
 //! The delivery queue and the inbox (spec "Delivery queue"): messages
-//! that have reached their owner and are for a sleepy node it hears, or
-//! wait for a neighbour leaving the air, kept oldest first. A stale
-//! message stays until a full queue needs its place
-//! ([`DeliveryQueue::make_room`]).
+//! that have reached their owner, kept oldest first. The delivery queue
+//! holds those for a sleepy node it hears, or that wait for a neighbour
+//! leaving the air; a stale one stays until a full queue needs its place
+//! ([`DeliveryQueue::make_room`]). The inbox holds those for the node's
+//! own application, each until the application confirms it: none makes
+//! way.
 //!
 //! A message already queued is not queued twice (same `msg_id`): a
 //! duplicate that slipped past the message records costs nothing here.
@@ -97,6 +99,20 @@ pub struct Queued {
 }
 
 impl Queued {
+    /// What fills a table's free places.
+    const UNUSED: Queued = Queued {
+        msg_id: MsgId::UNUSED,
+        dst_pos: Position { lat: 0, lon: 0 },
+        node: NodeId::NONE,
+        dst_id: NodeId::NONE,
+        holds: Holds::HERE,
+        enqueued: Instant::ZERO,
+        hops: 0,
+        wrong: 0,
+        len: 0,
+        payload: [0; MAX_PAYLOAD],
+    };
+
     /// A message for `node`, its destination, or `None` if `payload`
     /// exceeds [`MAX_PAYLOAD`].
     pub fn new(
@@ -189,6 +205,17 @@ pub enum Pushed {
     Full,
 }
 
+/// Queue `q` in `entries`, unless it is queued already or they are full.
+fn push<const N: usize>(entries: &mut FixedVec<Queued, N>, q: Queued) -> Pushed {
+    if entries.as_slice().iter().any(|e| e.msg_id == q.msg_id) {
+        return Pushed::Duplicate;
+    }
+    match entries.push(q) {
+        Ok(()) => Pushed::Queued,
+        Err(_) => Pushed::Full,
+    }
+}
+
 /// The delivery queue, in arrival order, of up to `N` messages: a
 /// sleepy node keeps only what it held when it turned sleepy, until the
 /// send queue takes it (spec "Sleepy nodes").
@@ -205,20 +232,8 @@ pub struct DeliveryQueue<const N: usize = DELIVERY_QUEUE> {
 impl<const N: usize> DeliveryQueue<N> {
     /// An empty queue whose messages turn stale after `ttl`.
     pub const fn new(ttl: Duration) -> DeliveryQueue<N> {
-        let fill = Queued {
-            msg_id: MsgId::UNUSED,
-            dst_pos: Position { lat: 0, lon: 0 },
-            node: NodeId::NONE,
-            dst_id: NodeId::NONE,
-            holds: Holds::HERE,
-            enqueued: Instant::ZERO,
-            hops: 0,
-            wrong: 0,
-            len: 0,
-            payload: [0; MAX_PAYLOAD],
-        };
         DeliveryQueue {
-            entries: FixedVec::new(fill),
+            entries: FixedVec::new(Queued::UNUSED),
             ttl,
         }
     }
@@ -250,13 +265,7 @@ impl<const N: usize> DeliveryQueue<N> {
 
     /// Queue a message, unless it is queued already or the queue is full.
     pub fn push(&mut self, q: Queued) -> Pushed {
-        if self.iter().any(|e| e.msg_id == q.msg_id) {
-            return Pushed::Duplicate;
-        }
-        match self.entries.push(q) {
-            Ok(()) => Pushed::Queued,
-            Err(_) => Pushed::Full,
-        }
+        push(&mut self.entries, q)
     }
 
     /// Queued messages, oldest first, to change their marks.
@@ -286,7 +295,17 @@ impl<const N: usize> DeliveryQueue<N> {
     /// one a stale message, queued a TTL ago or longer, or a return held
     /// for a sleepy parent would make.
     pub fn has_room(&self, now: Instant) -> bool {
-        !self.is_full() || self.yields(now).is_some()
+        self.room_at() <= now
+    }
+
+    /// When a message arriving finds a place ([`Self::has_room`]): at
+    /// once if one is free or a return would make one, else once the
+    /// oldest turns stale.
+    pub fn room_at(&self) -> Instant {
+        match self.stale_from() {
+            Some(stale) if self.is_full() && !self.iter().any(Queued::returns) => stale,
+            _ => Instant::ZERO,
+        }
     }
 
     /// Make a place for a message arriving at `now` in a full queue: take
@@ -312,6 +331,70 @@ impl<const N: usize> DeliveryQueue<N> {
 
     fn stale(&self, q: &Queued, now: Instant) -> bool {
         now.since(q.enqueued) >= self.ttl
+    }
+}
+
+/// The inbox, in arrival order: the messages for the node's own
+/// application, each until the application confirms it (spec "Delivery
+/// queue", "Phone link"). None makes way for another, whatever its age: a
+/// full inbox refuses.
+#[derive(Clone)]
+pub struct Inbox {
+    entries: FixedVec<Queued, INBOX>,
+}
+
+impl Inbox {
+    /// An empty inbox.
+    pub const fn new() -> Inbox {
+        Inbox {
+            entries: FixedVec::new(Queued::UNUSED),
+        }
+    }
+
+    /// Number of messages held.
+    pub fn len(&self) -> usize {
+        self.entries.len()
+    }
+
+    /// Whether the inbox is empty.
+    pub fn is_empty(&self) -> bool {
+        self.len() == 0
+    }
+
+    /// Whether a new message would be refused.
+    pub fn is_full(&self) -> bool {
+        self.entries.is_full()
+    }
+
+    /// Messages held, oldest first.
+    pub fn iter(&self) -> impl Iterator<Item = &Queued> {
+        self.entries.as_slice().iter()
+    }
+
+    /// Keep a message, unless it is kept already or the inbox is full.
+    pub fn push(&mut self, q: Queued) -> Pushed {
+        push(&mut self.entries, q)
+    }
+
+    /// The application has the oldest message, `msg_id`: forget it.
+    /// Whether it was the oldest.
+    pub fn confirm(&mut self, msg_id: MsgId) -> bool {
+        let oldest = self.iter().next().is_some_and(|q| q.msg_id == msg_id);
+        if oldest {
+            self.entries.remove(0);
+        }
+        oldest
+    }
+
+    /// Empty the inbox.
+    pub fn clear(&mut self) {
+        self.entries.clear();
+    }
+}
+
+impl Default for Inbox {
+    fn default() -> Inbox {
+        Inbox::new()
     }
 }
 
@@ -392,6 +475,25 @@ mod tests {
         assert_eq!(q.push(msg(0, 0, 100)), Pushed::Duplicate);
         assert_eq!(q.len(), DELIVERY_QUEUE);
         assert_eq!(q.iter().next().unwrap().msg_id, MsgId::test(0));
+    }
+
+    #[test]
+    fn a_full_inbox_refuses_whatever_the_age_of_its_messages() {
+        let mut inbox = Inbox::new();
+        for i in 0..INBOX as u32 {
+            assert_eq!(inbox.push(msg(i, 0, 0)), Pushed::Queued);
+        }
+        assert_eq!(inbox.push(msg(0, 0, 0)), Pushed::Duplicate);
+        // A day on, none has made way.
+        assert_eq!(inbox.push(msg(100, 0, 86_400)), Pushed::Full);
+        assert!(inbox
+            .iter()
+            .map(|q| q.msg_id)
+            .eq((0..INBOX as u32).map(MsgId::test)));
+        // Only the oldest is confirmed, which frees a place.
+        assert!(!inbox.confirm(MsgId::test(1)));
+        assert!(inbox.confirm(MsgId::test(0)));
+        assert_eq!(inbox.push(msg(100, 0, 86_400)), Pushed::Queued);
     }
 
     #[test]
