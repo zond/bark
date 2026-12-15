@@ -275,3 +275,14 @@ Forty of them, some 2.7 s apart, put the chip 1 665 ms ahead of the
 node's clock over 111 s: 43 ms a search on the mean, 9 to 72 ms, as
 7.5 % of a search of 0 to 1 s would. The node's own search polls without
 pause in the same way (`bark-fw/parts/src/clock_chip.rs`, `poll`).
+
+## Correction, 2026-12-15: the node's crystal is not within 20 ppm
+
+Test (d) above took the node's crystal to be within its 20 ppm. The
+bench's clock check (`bark-fw/scripts/checks.py`, `rates`) found every
+board's 32.768 kHz clock fast of an NTP-kept host at room temperature,
+2026-12-13 to 15: a89b, b41e, f308 and c367 by 109 to 135 ppm over 1.5 to
+6 h a run, 9654 by 75 and 84 ppm over 3 minutes a run. Over the 3.7 h in
+the correction above, 9654's node clock counted 1.47 s more than its
+chip and the host, which agreed to whole seconds. What the node assumes of both crystals is in
+`docs/node.md`, "The board's clock chip".
