@@ -139,7 +139,7 @@ and its characteristics in the order of this table, `000f` unused:
 | | UUID | properties | value | bytes |
 |---|---|---|---|---|
 | service | `28bc0001-a1b8-4893-9537-2ee3559d7644` | | | |
-| Node | `28bc0002-…` | read | version(1) oldest(1) id(6) image(4) room(1) | 13 |
+| Node | `28bc0002-…` | read | version(1) oldest(1) id(6) image(4) room(1) faults(1) | 14 |
 | Status | `28bc0003-…` | read, notify | flags(1) address(7) battery(2) relays(1) heard(1) boot_left(2) installing(2) inbox(1) phones(1) gps(1) gps_age(1) | 20 |
 | Send | `28bc0004-…` | write | dst_pos(7) dst_id(6) payload(0–224) | 13–237 |
 | Inbox | `28bc0005-…` | read | msg_id(4) payload(0–224), empty when none | 0, 4–228 |
@@ -185,7 +185,17 @@ apps the node serves ([versions](#versions)); the node's ID; the version
 of its firmware image; `room`, how many more phones may pair: the records
 a pairing takes, free or holding only a removed key, or 1 on a node
 nobody is paired with that has none of these; 0 when it would refuse a
-pairing ([pairing](#pairing), Taking a record).
+pairing ([pairing](#pairing), Taking a record); `faults`, what is wrong
+with the node since it booted, here and not in Status, as it holds for
+the boot and Status's notification has no byte to spare within the
+default MTU's 20. Bit 0: its external flash did
+not answer at this boot, so it has no mailbox ([settings](#settings),
+Home), takes no update from the phone
+([updates from the phone](#updates-from-the-phone)) or over the mesh, and
+at its next reset loses the messages it holds and what else it would
+keep ([updates over the mesh](protocol.md#updates-over-the-mesh), the
+install). The other bits are 0, for later faults; a reader ignores those
+it does not know (roadmap D309).
 
 **Recipient.** The app writes it as it connects, after reading Node: the
 person's recipient tag at this node ([the payload](#the-payload)); the
@@ -357,9 +367,10 @@ A read says whether the node is anyone's home, whether it is this phone's
 person's, and the numbers of the oldest and the newest item its ring
 holds, 0 when none.
 
-A node whose external flash did not answer at boot has no ring, and so
-no mailbox, until it boots with one: it is nobody's home, as a read says,
-and a write of 1 is answered 0x80, not ready.
+A node whose external flash did not answer at boot, as Node's `faults`
+says ([the service](#the-service)), has no ring, and so no mailbox, until
+it boots with one: it is nobody's home, as a read says, and a write of 1
+is answered 0x80, not ready.
 
 ### The neighbour map
 
@@ -512,7 +523,7 @@ An app and a node serve each other when each side's version is at least
 the other's oldest. When they do not, the node answers Recipient's write
 with the ATT error 0x82, incompatible, and ends the link, and the app
 tells the person which side to update (roadmap D177). This specification
-is link version 3, and each side's oldest is its own version (roadmap
+is link version 4, and each side's oldest is its own version (roadmap
 D188).
 
 A later version may add characteristics and append fields to the values

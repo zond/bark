@@ -327,6 +327,10 @@
   "@statusNoPlace": {
     "description": "The connected node, a relay or a sleepy node with no relay in reach, has no place and takes no text until it has one; a map point is a place set by hand in Settings. Shown under This node and above the box where a text is written."
   },
+  "nodeNoFlash": "Memory chip not working. No mailbox or updates on this node.",
+  "@nodeNoFlash": {
+    "description": "Under how the connected node fares: its memory chip did not answer when it started, so it still passes messages on but keeps no mail and takes no new firmware."
+  },
   "statusHears": "{count, plural, =1{Hears 1 node} other{Hears {count} nodes}}",
   "@statusHears": {
     "description": "How many other nodes the connected node hears.",
@@ -2037,6 +2041,10 @@
   "homeNeedsPower": "A home must stay on power in one place.",
   "@homeNeedsPower": {
     "description": "Why the node the phone is on cannot be a home: it is on battery, or carried."
+  },
+  "homeNeedsFlash": "A home needs a working memory chip.",
+  "@homeNeedsFlash": {
+    "description": "Why the node the phone is on cannot be a home: its memory chip, where a home keeps its mail, did not answer when it started."
   },
   "homeKeyGone": "Your home no longer keeps your mail. Make it your home again, or choose another.",
   "@homeKeyGone": {

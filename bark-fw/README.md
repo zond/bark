@@ -425,6 +425,7 @@ needs the chip.
 | the mailbox | none: no phone makes the node its home, a write of one answered 0x80, not ready; what arrives for the node stays in the core's inbox, and once that is full the core refuses what else comes for it, and gives a phone's message to the node itself back, busy (spec "Receiving DATA"); what the inbox holds is lost if the node reboots |
 | carried and tables | at a reboot what the core holds and its tables are lost, each message logged by its ID |
 | the discharge log | no samples kept |
+| the phone | told by Node's `faults`, bit 0 (spec "Phone link", The service) |
 
 RAM, 256 KiB: `0x20000000..0x20000008` is left to the MBR;
 `0x20000008..0x200003D8` holds a panic message for the next boot

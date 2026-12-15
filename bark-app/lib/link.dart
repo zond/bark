@@ -9,7 +9,7 @@ import 'dart:typed_data';
 import 'l10n.dart';
 
 /// The link version this app speaks.
-const int linkVersion = 3;
+const int linkVersion = 4;
 
 /// The oldest node link version this app still serves (spec "Phone link",
 /// Versions): its own, as no node of another is kept (roadmap D188).
@@ -278,7 +278,7 @@ String nodeLabel(List<int> id) => shownName(nodeName(id));
 /// Node, read. Decoders of values the node writes ignore what a later
 /// version appends.
 class NodeInfo {
-  static const len = 1 + 1 + nodeIdLen + 4 + 1;
+  static const len = 1 + 1 + nodeIdLen + 4 + 1 + 1;
   final int version;
 
   /// The oldest link version whose apps the node serves
@@ -290,16 +290,28 @@ class NodeInfo {
   /// How many more phones may pair with the node, 0 when it would refuse
   /// a pairing (spec "Phone link", Node).
   final int room;
+
+  /// Faults bit 0: the node's external flash did not answer at this boot,
+  /// so it has no mailbox, takes no update and keeps nothing across its
+  /// next reset (spec "Phone link", Node).
+  final bool noFlash;
   NodeInfo(
     List<int> id,
     this.image, {
     this.version = linkVersion,
     this.oldest = linkVersion,
     this.room = 0,
+    this.noFlash = false,
   }) : id = Uint8List.fromList(id);
 
-  Uint8List encode() =>
-      Uint8List.fromList([version, oldest, ...id, ..._be32(image), room]);
+  Uint8List encode() => Uint8List.fromList([
+    version,
+    oldest,
+    ...id,
+    ..._be32(image),
+    room,
+    noFlash ? 1 : 0,
+  ]);
 
   static NodeInfo decode(List<int> b) {
     if (b.length < len) throw const Malformed('Node');
@@ -309,6 +321,8 @@ class NodeInfo {
       version: b[0],
       oldest: b[1],
       room: b[2 + nodeIdLen + 4],
+      // The other bits are for later faults.
+      noFlash: b[2 + nodeIdLen + 5] & 1 != 0,
     );
   }
 }

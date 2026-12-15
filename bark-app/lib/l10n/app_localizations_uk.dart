@@ -528,6 +528,10 @@ class AppLocalizationsUk extends AppLocalizations {
       'Ще немає місця: вузлу потрібна позиція з GPS або точка на карті, перш ніж він зможе надсилати.';
 
   @override
+  String get nodeNoFlash =>
+      'Мікросхема пам\'яті не працює. На цьому вузлі немає поштової скриньки й оновлень.';
+
+  @override
   String statusHears(int count) {
     String _temp0 = intl.Intl.pluralLogic(
       count,
@@ -2479,6 +2483,9 @@ class AppLocalizationsUk extends AppLocalizations {
   @override
   String get homeNeedsPower =>
       'Дім повинен мати постійне живлення й стояти на одному місці.';
+
+  @override
+  String get homeNeedsFlash => 'Для дому потрібна справна мікросхема пам\'яті.';
 
   @override
   String get homeKeyGone =>

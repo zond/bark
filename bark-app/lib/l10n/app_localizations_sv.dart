@@ -529,6 +529,10 @@ class AppLocalizationsSv extends AppLocalizations {
       'Ingen plats än: noden behöver en GPS-position eller en punkt på kartan innan den kan skicka.';
 
   @override
+  String get nodeNoFlash =>
+      'Minneskretsen fungerar inte. Ingen brevlåda eller uppdateringar på den här noden.';
+
+  @override
   String statusHears(int count) {
     String _temp0 = intl.Intl.pluralLogic(
       count,
@@ -2463,6 +2467,9 @@ class AppLocalizationsSv extends AppLocalizations {
   @override
   String get homeNeedsPower =>
       'Ett hem måste ha ström hela tiden och stå på ett ställe.';
+
+  @override
+  String get homeNeedsFlash => 'Ett hem behöver en minneskrets som fungerar.';
 
   @override
   String get homeKeyGone =>
