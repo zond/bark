@@ -117,6 +117,27 @@ slots' allowance). `core-interface.md`: the wait for the reading.
    the code, 2026-12-15; their findings mended: a second part cut by a
    fixed count of reads after one late read, guards without a test, the
    reason for counting an edge's read at both ends.
-4. The simulator's install scenarios again.
-5. Boards: the probe's long runs for `W`; an install on boards with the
-   time away compared with the host's; the kept slots.
+4. The simulator's install scenarios before and after, 2026-12-15:
+   `district-install` and `ring-install` at ten seeds each,
+   `district-x64-install` at six. A kept first slot's latest lateness
+   went from 70 ms to 34 ms, the error at its worst; deliveries (92.89
+   to 92.84 % in the district), anchor changes, the sleepy radio's
+   current and the heartbeats late moved by less than the seeds differ.
+   Nothing kept was lost at a reboot in either. One seed of the largest
+   stopped on a node woken without rest by its send queue's feed, in the
+   core, which this change does not touch: looked into apart.
+5. Boards, 2026-12-15. The probe's long runs for `W`: 600 searches a
+   board at the 23 ms step, none failed; the edges' second half within
+   1.86 ms of a line on 9654 and 1.18 ms on 3112, 47 to 49 reads a
+   search on the mean, 87 at most. Two installs from a computer over
+   the phone link on 9654, the host stamping each line of its log:
+
+   | install | the node's time away | the host's, between the same two log lines |
+   |---|---|---|
+   | version 1 to 2 | 51 429 to 51 461 ms | 51 441 ms |
+   | version 2 to 3 | 51 867 to 51 898 ms | 51 881 ms |
+
+   The host's figure is good to a few ms: the log's lines carry whole
+   ms and cross USB. The boot's search clocked 140 and 108 bytes and
+   read its edge 2.2 s after the boot. Owed: an install with slots
+   kept, and boards cold and warm.
