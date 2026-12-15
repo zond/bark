@@ -115,7 +115,7 @@ pub fn begun() -> bool {
 }
 
 /// [`BEGUN`] or the paired phones' links changed: the wait for an image
-/// left is looked at again (`ble.rs`, `abandoned`).
+/// left is looked at again (`ble/`, `abandoned`).
 pub static CHANGED: Signal<CriticalSectionRawMutex, ()> = Signal::new();
 
 /// The update the phone link runs, kept across its connections, so that

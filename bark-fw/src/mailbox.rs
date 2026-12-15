@@ -7,7 +7,7 @@
 //!
 //! The mailbox lives in a static, used by the node's loop (`node.rs`:
 //! what the core delivers, the replies it sends) and by the phone link
-//! (`ble.rs`: Home, and each phone's Inbox, read and confirmed). It reads
+//! (`ble/`: Home, and each phone's Inbox, read and confirmed). It reads
 //! the ring when asked, 2.1 ms a slot on the external flash's bus, and
 //! never waits on a write: what it writes is queued, and [`run`] does it
 //! on the external flash with the executor free while the chip writes
@@ -74,7 +74,7 @@ static WRITE: Signal<CriticalSectionRawMutex, ()> = Signal::new();
 /// the ring is read, and the time it takes is logged, the external
 /// flash's bus speed on the board. Without the external flash there is
 /// no mailbox this boot: nothing is placed in it (`node.rs`), and no
-/// phone makes the node its home (`ble.rs`).
+/// phone makes the node its home (`ble/`).
 pub fn open() {
     if !ext_flash::present() {
         log::warn!("mailbox: none this boot, the external flash is absent");

@@ -4,7 +4,7 @@
 //! staged it, and once the node has heard another node if it came over
 //! the mesh ([`trial`]; spec "Updates over the mesh", the install). An
 //! image is staged on the external flash through the phone link
-//! ([`Phone`]; `ble.rs`) or gathered over the mesh (`mesh`).
+//! ([`Phone`]; `ble/`) or gathered over the mesh (`mesh`).
 
 use bark_parts::update as base;
 use embassy_sync::blocking_mutex::raw::CriticalSectionRawMutex;

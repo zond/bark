@@ -3,7 +3,7 @@
 //! `bark_driver::Driver` against the SX1262. Its node ID is the chip's
 //! (`crate::node_id`).
 //!
-//! Its application is the phone link (`ble.rs`) and the update over the
+//! Its application is the phone link (`ble/`) and the update over the
 //! mesh (`update/mesh.rs`). The node's place comes
 //! from `BARK_LAT` and `BARK_LON` (degrees) at build time, or from a map
 //! point the phone sets (spec "Node identity", "Position"). Built without
@@ -70,7 +70,7 @@ impl Wake {
         self.power.signal(());
     }
 
-    /// A phone's request waits (`ble.rs`).
+    /// A phone's request waits (`ble/`).
     pub fn link_asks(&self) {
         self.link.signal(());
     }
@@ -98,7 +98,7 @@ impl Wake {
 
 pub static WAKE: Wake = Wake::new();
 
-/// The node's application: the phone link (`ble.rs`), which offers the
+/// The node's application: the phone link (`ble/`), which offers the
 /// phone's messages and requests and reads what the core tells it; the
 /// power from USB (`power.rs`); and what the core keeps, written to flash
 /// after the step that asked (`store.rs`).
@@ -142,7 +142,7 @@ impl Parts for OnBoard {
         crate::carry::read(slot, out)
     }
 
-    /// The phone's message, if it wrote one (`ble.rs`, Send).
+    /// The phone's message, if it wrote one (`ble/`, Send).
     fn person(&mut self, payload: &mut [u8; MAX_PAYLOAD]) -> Option<Outgoing> {
         crate::ble::take_send(|dst_pos, dst_id, p, tag| {
             payload[..p.len()].copy_from_slice(p);
@@ -531,7 +531,7 @@ fn status(core: &Node, now: Instant, battery_mv: u16, installing: Option<u32>) -
         booting: core.booting(),
         anchorless: core.in_anchorless_mode(),
         relays: core.relays_known(now),
-        // The phone link's, as its phone reads it (`ble.rs`).
+        // The phone link's, as its phone reads it (`ble/`).
         boot_left_s: 0,
         address: core.address(),
         battery_mv: if external_power { 0 } else { battery_mv },
@@ -539,7 +539,7 @@ fn status(core: &Node, now: Instant, battery_mv: u16, installing: Option<u32>) -
         heard: core.neighbour_counts(now).heard,
         // Its low 16 bits, which wrap after 65 535 releases.
         installing: installing.map_or(0, |v| v as u16),
-        // Each link's own, as its phone reads it (`ble.rs`).
+        // Each link's own, as its phone reads it (`ble/`).
         phones: 0,
         gps_cn0: told.gps_cn0,
         gps_age: told.gps_age,

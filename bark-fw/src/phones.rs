@@ -1,7 +1,7 @@
 //! The node's phones (spec "Phone link", Pairing, Phones; roadmap D168):
 //! a record for each person paired with it, at most eight, as
 //! `bark_link::phones` decides on them, kept here for the phone link
-//! (`ble.rs`), the mailbox (`mailbox.rs`) and the screen, and written to
+//! (`ble/`), the mailbox (`mailbox.rs`) and the screen, and written to
 //! flash by the store (`store.rs`) after each change.
 //!
 //! Every change goes through [`with`], which then hands the store what
