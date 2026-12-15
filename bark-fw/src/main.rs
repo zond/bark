@@ -5,7 +5,7 @@
 //! up the SX1262 at bark's modulation and runs the protocol core on it
 //! (`node.rs`), a relay on USB and on battery what its motion and its
 //! battery make it (`power.rs`). Reads the battery
-//! (`bark_parts::battery`), runs the phone link (`ble.rs`) and the GPS
+//! (`bark_parts::battery`), runs the phone link (`ble/`) and the GPS
 //! (`gps.rs`); with the `bench` feature it takes the bench's commands
 //! (`bench.rs`). The bring-up measurement console is a program of its own
 //! (`console/`).
@@ -79,7 +79,7 @@ pub enum Task {
     ClockChip,
 }
 
-// The MPSL's interrupts beside ours (`ble.rs`); TEMP is the MPSL's. The
+// The MPSL's interrupts beside ours (`ble/`); TEMP is the MPSL's. The
 // bench build times each (`bench/timing.rs`).
 bind_interrupts!(struct Irqs {
     USBD => build::Enter, usb::InterruptHandler<peripherals::USBD>, build::Leave;
@@ -96,7 +96,7 @@ bind_interrupts!(struct Irqs {
 
 /// The priority of every interrupt of ours in the node build: below the
 /// MPSL's radio timing at 0, whose deadlines nothing may delay
-/// (`ble.rs`), and above its low-priority work at 4.
+/// (`ble/`), and above its low-priority work at 4.
 const APP_PRIORITY: embassy_nrf::interrupt::Priority = embassy_nrf::interrupt::Priority::P2;
 
 /// Which image this is, for the display and the log.
@@ -466,7 +466,7 @@ async fn touch_task() {
 }
 
 /// The LED and the crystal while on USB (`bark_parts::power::on_usb_only`):
-/// the crystal is asked of the MPSL, which owns the clock (`ble.rs`).
+/// the crystal is asked of the MPSL, which owns the clock (`ble/`).
 #[embassy_executor::task]
 async fn blink(
     pin: embassy_nrf::Peri<'static, peripherals::P1_01>,
@@ -476,14 +476,14 @@ async fn blink(
     build::timed(Task::Led, bark_parts::power::on_usb_only(pin, hold)).await
 }
 
-/// The MPSL's own work (`ble.rs`).
+/// The MPSL's own work (`ble/`).
 #[embassy_executor::task]
 async fn mpsl_task(mpsl: &'static nrf_mpsl::MultiprotocolServiceLayer<'static>) {
     build::timed(Task::Mpsl, mpsl.run()).await
 }
 
 /// The phone link: the controller once the image has confirmed itself
-/// (`ble::MAY_START`), and the host and the service over it (`ble.rs`).
+/// (`ble::MAY_START`), and the host and the service over it (`ble/`).
 #[embassy_executor::task]
 async fn phone(
     spawner: Spawner,

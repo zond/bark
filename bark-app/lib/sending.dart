@@ -430,6 +430,10 @@ class Sending {
             if (session.link == link) session.statusRead(s);
           }, onError: (_) {}),
         );
+      } else if (e.code == AttError.unlikelyError) {
+        // Not taken in time, and not taken later: no state of the node,
+        // so it is written again (spec "Phone link", The service).
+        o.state = OutState.queued;
       } else {
         o.state = OutState.refused;
         o.error = '$e';

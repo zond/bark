@@ -58,7 +58,7 @@ without the `central` feature, 6 KB the image has no room for
 - `src/security_manager/crypto.rs` and `Cargo.toml`: AES-128, the security
   function `e` (Bluetooth Core Vol 3 Part H §2.2.1), is a function the
   application defines, `trouble_host_aes128`; the firmware's runs on the
-  chip's AES block (`src/ble.rs`). AES-CMAC, on which f4, f5, f6 and g2
+  chip's AES block (`src/ble/`). AES-CMAC, on which f4, f5, f6 and g2
   (§2.2.5 to §2.2.9) and the GATT database hash are built, is written out
   over it as RFC 4493 gives it. The `aes` and `cmac` crates leave the
   dependencies; `aes` stays for the tests, which define the function in
