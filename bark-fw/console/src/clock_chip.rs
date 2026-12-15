@@ -156,6 +156,10 @@ pub struct Edge {
     pub registers: Registers,
     /// The count, seconds since 2000.
     pub c: u32,
+    /// The reads of the seconds the polls for it made, a second poll's
+    /// included when the first's edge was refused; not the registers'
+    /// reads after each.
+    pub reads: u32,
 }
 
 /// The clock chip on the board's I2C pins, as the probe drives it.
@@ -217,8 +221,10 @@ impl ClockChip {
     /// edge is taken as the node takes one, by [`chip::Edge::found`], and
     /// with a second refused none (`bark_parts::clock_chip::ClockChip::edge`).
     fn edge(&mut self, clock: &Clock) -> Result<Edge, Error> {
+        let mut reads = 0;
         for _ in 0..2 {
             let p = embassy_futures::block_on(self.chip.poll(|| clock.now_us(), EDGE_LIMIT_US))?;
+            reads += p.reads;
             // The node's clock at the poll's start, back from now by the
             // stopwatch's time since.
             let at = node_us() - (clock.now_us() - p.new_us);
@@ -236,6 +242,7 @@ impl ClockChip {
                     read: (p.end_us - p.new_us) as u32,
                     registers: p.registers,
                     c: found.c,
+                    reads,
                 });
             }
         }
@@ -252,10 +259,68 @@ impl ClockChip {
     }
 
     async fn sleep_after(&mut self, clock: &Clock, edge: u64) {
-        let gone = clock.now_us() - edge;
-        Timer::after_micros(SLEEP_US.saturating_sub(gone)).await;
+        sleep_until(clock, edge + SLEEP_US).await;
+    }
+
+    /// An edge found with few reads, as `clock search` does: with `step`
+    /// not zero, the seconds read once a `step` until they change, a sleep
+    /// to [`SEARCH_MARGIN_US`] before the next edge can come, and that
+    /// one polled for as [`ClockChip::edge`] does; with `step` zero, that
+    /// poll alone. Returns the edge and the coarse part's reads.
+    async fn search(&mut self, clock: &Clock, step: u64) -> Result<(Edge, u32), Error> {
+        if step == 0 {
+            return Ok((self.edge(clock)?, 0));
+        }
+        let begun = clock.now_us();
+        let read = |chip: &mut Self| -> Result<(u64, Option<u8>), Error> {
+            let at = clock.now_us();
+            let s = embassy_futures::block_on(chip.chip.vl_seconds())?;
+            Ok((at, chip::seconds(s)))
+        };
+        let mut last = read(self)?;
+        let mut reads = 1;
+        loop {
+            Timer::after_micros(step).await;
+            let now = read(self)?;
+            reads += 1;
+            if now.1 != last.1 {
+                break;
+            }
+            if now.0 - begun > EDGE_LIMIT_US {
+                return Err(Error::NoEdge);
+            }
+            last = now;
+        }
+        // The edge came after the start of the last read of the old
+        // second, so the next comes a second after it at the earliest.
+        sleep_until(clock, last.0 + 1_000_000 - SEARCH_MARGIN_US).await;
+        Ok((self.edge(clock)?, reads))
     }
 }
+
+/// Sleep until `at` on the stopwatch, at once if it has passed.
+async fn sleep_until(clock: &Clock, at: u64) {
+    Timer::after_micros(at.saturating_sub(clock.now_us())).await;
+}
+
+/// How long before the earliest the next edge can come `clock search`
+/// starts to poll for it, µs. Within it: the two crystals' tolerance over
+/// the second, 2 × 20 ppm, 40 µs; a read or two of the seconds after the
+/// edge, each of which puts the chip's count ahead by up to 39 µs
+/// (`docs/node.md`, "The board's clock chip"); and the sleep's end, which
+/// comes at the embassy clock's next tick, 30.5 µs, after the stopwatch's
+/// reading is converted to it, and late by what else runs. That is some
+/// 0.2 ms; the rest is room for a second that strays further from the
+/// mean than these, as polled seconds did by up to 1.9 ms
+/// (`docs/clock-probe-2026-12-13.md`), which then shows as a search whose
+/// fine part polls a whole second.
+const SEARCH_MARGIN_US: u64 = 2_000;
+
+/// Where in the second `clock search` starts each search after the first,
+/// ms: search k starts `(k × SEARCH_PHASE_MS) mod 1000` ms after the edge
+/// of search k − 1, 137 being prime to 1000 so that the phases run through
+/// every millisecond of the second before one repeats.
+const SEARCH_PHASE_MS: u64 = 137;
 
 /// The kept mark's words: the last of the panic message's region, below
 /// every other use of RAM, which a reset through the board's bootloader
@@ -519,7 +584,7 @@ pub async fn edges(chip: &mut ClockChip, clock: &Clock, n: u32) {
         let off = (e.at - f.at) as i64 - chip_us;
         let fine_off = (e.fine - f.fine) as i64 - chip_us;
         log::info!(
-            "clock edge k={} c={} vl={} node_us={} frac_us={} off_us={} fine_us={} fine_off_us={} window_us={} read_us={}",
+            "clock edge k={} c={} vl={} node_us={} frac_us={} off_us={} fine_us={} fine_off_us={} window_us={} read_us={} reads={}",
             k,
             e.c,
             u8::from(e.registers.vl()),
@@ -529,7 +594,8 @@ pub async fn edges(chip: &mut ClockChip, clock: &Clock, n: u32) {
             e.fine,
             fine_off,
             e.window,
-            e.read
+            e.read,
+            e.reads
         );
         if k + 1 < n {
             chip.sleep_after(clock, e.fine).await;
@@ -540,6 +606,65 @@ pub async fn edges(chip: &mut ClockChip, clock: &Clock, n: u32) {
             log::info!(
                 "clock edges n={} span_us={} off_us={} node_vs_chip_ppm={} fine_off_us={} fine_vs_chip_ppm={} {}",
                 n,
+                chip_us,
+                off,
+                ppm(off),
+                fine_off,
+                ppm(fine_off),
+                Sources
+            );
+        }
+    }
+}
+
+/// `clock search n step_ms`: n edges found with few reads
+/// ([`ClockChip::search`]), each search started at another phase of the
+/// second ([`SEARCH_PHASE_MS`]); each edge on the node's clock and the
+/// stopwatch with the reads that found it, and each clock's rate against
+/// the chip's over them.
+pub async fn searches(chip: &mut ClockChip, clock: &Clock, n: u32, step_ms: u32) {
+    crystal();
+    let step = u64::from(step_ms) * 1000;
+    let mut first: Option<Edge> = None;
+    let mut total = 0;
+    for k in 0..n {
+        let (e, coarse) = match chip.search(clock, step).await {
+            Ok(found) => found,
+            Err(e) => {
+                log::warn!("clock search k={}: {:?}", k, e);
+                return;
+            }
+        };
+        total += coarse + e.reads;
+        let f = *first.get_or_insert(e);
+        // As in `edges`.
+        let chip_us = (i64::from(e.c) - i64::from(f.c)) * 1_000_000;
+        let off = (e.at - f.at) as i64 - chip_us;
+        let fine_off = (e.fine - f.fine) as i64 - chip_us;
+        log::info!(
+            "clock search k={} step_ms={} c={} vl={} node_us={} off_us={} fine_us={} fine_off_us={} window_us={} coarse_reads={} fine_reads={}",
+            k,
+            step_ms,
+            e.c,
+            u8::from(e.registers.vl()),
+            e.at,
+            off,
+            e.fine,
+            fine_off,
+            e.window,
+            coarse,
+            e.reads
+        );
+        if k + 1 < n {
+            let phase = u64::from(k + 1) * SEARCH_PHASE_MS % 1000;
+            sleep_until(clock, e.fine + phase * 1000).await;
+        } else if e.c > f.c {
+            let ppm = |off: i64| Fixed(off * 100_000_000 / chip_us, 100);
+            log::info!(
+                "clock searches n={} step_ms={} reads={} span_us={} off_us={} node_vs_chip_ppm={} fine_off_us={} fine_vs_chip_ppm={} {}",
+                n,
+                step_ms,
+                total,
                 chip_us,
                 off,
                 ppm(off),
