@@ -172,7 +172,13 @@ a write without response. A write that is not whole is answered with the
 ATT error 0x0D, invalid length; one with a field the node does not take
 with 0x13, value not allowed; a long write that begins past the value's
 start, or any long write of Image, with 0x07, invalid offset (Vol 3 Part
-F §3.4.1.1).
+F §3.4.1.1). A write the node cannot take in time, 15 s, half the 30 s
+of an ATT transaction so that the phone has the answer before it gives
+up (Vol 3 Part F §3.3.3), is answered 0x0E, unlikely error: the node
+does not take it later, the answer says nothing of the request or of
+the node's state, and the app may write it again. The node answers the
+application's errors, from 0x80, only where this specification names
+them.
 
 **Node.** The link version and `oldest`, the oldest link version whose
 apps the node serves ([versions](#versions)); the node's ID; the version
@@ -307,11 +313,9 @@ confirmed, with the message ID it arrived with, as stored. The app writes
 the ID of one of those messages, and the node, which looks for it among
 them from the oldest on, confirms it and every one of the phone's before
 it. An ID not among them is answered 0x13 and changes nothing. A
-confirmation the node cannot finish in time, 15 s, half the 30 s of an
-ATT transaction so that the phone has the answer before it gives up
-(Vol 3 Part F §3.3.3), is answered 0x0E, unlikely error (Vol 3 Part F
-§3.4.1.1), the phone's place not moved: the phone reads and confirms
-again ([mailbox](#mailbox); roadmap D168).
+confirmation answered 0x0E ([the service](#the-service)) leaves the
+phone's place where it was: the phone reads and confirms again
+([mailbox](#mailbox); roadmap D168).
 
 The node keeps a paired phone's place, the last message it confirmed, in
 its record ([pairing](#pairing)), and a guest's for its link only
@@ -414,11 +418,11 @@ ATT error: 0x83, no airtime, when its bucket cannot pay for a burst now
 ([duty cycle cap](protocol.md#duty-cycle-cap)), which refills within a
 minute; 0x80, not ready, for any other reason, such as having no
 position to send ([position](protocol.md#position)) or flushing to turn
-sleepy; and 0x0E when its loop did not take the write in time. A burst
-taken is still given up if the bucket cannot pay by its first heartbeat,
-a moment later. The app writes an empty one
-when the person refreshes the map, and at each of these errors says
-the node cannot look now, on 0x83 that its airtime is used up; it asks the
+sleepy. A burst taken is still given up if the bucket cannot pay by its
+first heartbeat, a moment later. The app writes an empty one when the
+person refreshes the map, and at each of these errors, and at 0x0E
+([the service](#the-service)), says the node cannot look now, on 0x83
+that its airtime is used up; it asks the
 neighbours it shows when the person opens or refreshes the map, and one
 neighbour when the person opens its details; never at other times
 (retries: `bark-app/README.md`). Each answer the node
