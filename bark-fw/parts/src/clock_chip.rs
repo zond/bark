@@ -1,17 +1,19 @@
 //! The board's PCF8563 clock chip on its I2C pins, SDA P0.26 and SCL
 //! P0.27, driven in software: open drain at about 100 kHz, with a
 //! recovery for a bus a reset left mid-read, yielding after each byte
-//! (roadmap D218), so that the polls for an edge run beside the radio
+//! (roadmap D218), so that the search for an edge runs beside the radio
 //! (`docs/node.md`, "The board's clock chip"). The registers and the
 //! arithmetic are `bark_fw_logic::clock_chip`'s. The node and the console's
 //! probe both use it. The chip is read only with the switched rail up and
 //! settled: its bus's pull-ups hang on it.
 
 use bark_fw_logic::clock_chip::{
-    Edge, Registers, ADDRESS, CONTROL_STATUS_1, REGISTERS, START, VL_SECONDS,
+    Edge, Failed, Next, Read, Registers, Search, ADDRESS, CONTROL_STATUS_1, REGISTERS, START,
+    VL_SECONDS,
 };
 use embassy_futures::yield_now;
 use embassy_nrf::gpio::{Flex, OutputDrive, Pull};
+use embassy_time::Timer;
 
 /// Half a bit, µs, for each of SCL's low and high phases: above the
 /// standard mode's least low and high times, 4.7 µs and 4.0 µs (I2C-bus
@@ -51,7 +53,8 @@ pub enum Error {
     NoAnswer,
     /// No acknowledge of a byte written.
     Refused,
-    /// The seconds did not change within the wait: the clock is stopped.
+    /// The seconds did not change where the edge was due: the clock is
+    /// stopped, or both tries came too late to see it.
     NoEdge,
     /// The registers read after the edge hold no time, VL is set, differ
     /// between two reads, or their seconds are not those the poll saw
@@ -259,6 +262,23 @@ pub struct Polled {
     pub reads: u32,
 }
 
+/// An edge the search found ([`ClockChip::edge`]), with what the
+/// console's probe logs of it: the start of the last read of the old
+/// second, the start and end of the first of the new, on the clock the
+/// search was given, in µs; the registers read right after; and the reads
+/// of the seconds in the search's seldom and close parts, each of which
+/// moves the chip's count (`docs/node.md`, "The board's clock chip").
+#[derive(Clone, Copy, Debug)]
+pub struct Found {
+    pub edge: Edge,
+    pub old_us: u64,
+    pub new_us: u64,
+    pub end_us: u64,
+    pub registers: Registers,
+    pub seldom: u32,
+    pub close: u32,
+}
+
 /// The clock chip on the board's I2C pins.
 pub struct ClockChip {
     bus: Bus,
@@ -335,7 +355,9 @@ impl ClockChip {
     }
 
     /// Poll the seconds until they change, at most `limit_us` on `now`,
-    /// each read after the last; then read every register.
+    /// each read after the last; then read every register. The console's
+    /// probe's, for edges a second apart; a search reads far less
+    /// ([`ClockChip::edge`]).
     pub async fn poll(&mut self, now: impl Fn() -> u64, limit_us: u64) -> Result<Polled, Error> {
         let begun = now();
         let mut last = (begun, self.vl_seconds().await?);
@@ -364,22 +386,51 @@ impl ClockChip {
         }
     }
 
-    /// The next edge on `now`, waiting at most `wait_us` for each of two:
-    /// the first that [`Edge::found`] takes, and with a second refused none
-    /// (`docs/node.md`, "The board's clock chip").
-    pub async fn edge(&mut self, now: impl Fn() -> u64, wait_us: u64) -> Result<Edge, Error> {
-        for _ in 0..2 {
-            let p = self.poll(&now, wait_us).await?;
-            let found = Edge::found(
-                (p.old_us, p.old),
-                (p.end_us, p.polled),
-                &p.registers,
-                &p.again,
-            );
-            if let Some(e) = found {
-                return Ok(e);
-            }
+    /// The next edge on `now` found with few reads, the seldom part a read
+    /// once a `step_us` ([`Search`]), sleeping between as it tells.
+    pub async fn edge(&mut self, now: impl Fn() -> u64, step_us: u64) -> Result<Found, Error> {
+        let (mut search, mut next) = Search::new(step_us);
+        let mut last = None;
+        let mut read = None;
+        loop {
+            next = match next {
+                Next::Read { at_us } => {
+                    // Again until `at_us` on `now`, which the embassy
+                    // clock's timer need not count at the same rate.
+                    while let Some(us) = at_us.checked_sub(now()).filter(|&us| us > 0) {
+                        Timer::after_micros(us).await;
+                    }
+                    let start_us = now();
+                    let vl_seconds = self.vl_seconds().await?;
+                    let r = Read {
+                        start_us,
+                        end_us: now(),
+                        vl_seconds,
+                    };
+                    last = Some((last.map_or(r, |(_, new)| new), r));
+                    search.read(r)
+                }
+                Next::Registers => {
+                    let registers = self.registers().await?;
+                    let again = self.registers().await?;
+                    read = Some(registers);
+                    search.registers(&registers, &again)
+                }
+                Next::Found(edge) => {
+                    let ((old, new), registers) = last.zip(read).expect("found by reads");
+                    return Ok(Found {
+                        edge,
+                        old_us: old.start_us,
+                        new_us: new.start_us,
+                        end_us: new.end_us,
+                        registers,
+                        seldom: search.seldom,
+                        close: search.close,
+                    });
+                }
+                Next::Failed(Failed::NoEdge) => return Err(Error::NoEdge),
+                Next::Failed(Failed::Refused) => return Err(Error::NoTime),
+            };
         }
-        Err(Error::NoTime)
     }
 }

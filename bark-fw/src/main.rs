@@ -584,8 +584,8 @@ async fn node_radio(n: NodeRadio) {
             let awaits = back.as_ref().is_some_and(tables::Back::awaits);
             clock_chip::start(clock_chip::Start { awaits });
             // A reboot the node closed for is measured on the clock chip
-            // before the core's first event: about half a second, at most
-            // 2.02 s (`docs/node.md`, "Where it runs"), in which a
+            // before the core's first event: about a second and a half,
+            // at most about 3.02 s (`docs/node.md`, "Where it runs"), in which a
             // relay would send nothing anyway (spec "Heartbeat", first
             // slot).
             let c2 = match awaits {

@@ -5,6 +5,8 @@
 
 use core::fmt;
 
+use crate::lfclk::CRYSTAL_PPM;
+
 /// The chip's 7-bit bus address: A2h to write, A3h to read (datasheet,
 /// I2C-bus interface, slave address).
 pub const ADDRESS: u8 = 0x51;
@@ -141,10 +143,12 @@ impl fmt::Display for Time {
 }
 
 /// The widest spread of the chip's edges about one straight line through
-/// them, µs, taken twice the 13.1 ms measured on board 3112 over the
-/// second half of a 20-minute run: provisional until more boards are
-/// measured cold and warm (`docs/node.md`, "The board's clock chip").
-pub const W_US: u64 = 26_000;
+/// them, µs. Provisional, and the one place to set it: 2 ms, about twice
+/// the 0.85 ms that board 9654's edges lay within once the reads' advance
+/// was taken out (`docs/clock-reads-2026-12-15.md`), until the probe's
+/// long runs with the search below measure it on two boards. Every limit
+/// of the search follows from it.
+pub const W_US: u64 = 2_000;
 
 /// How far the rate over the time away may differ from the rate over the
 /// image's run, ns per second of the chip: two 32.768 kHz tuning forks
@@ -153,12 +157,116 @@ pub const W_US: u64 = 26_000;
 /// turnover to a time away at −20 °C. Provisional, as [`W_US`].
 pub const D_NS: u64 = 100_000;
 
-/// The longest wait for an edge, µs: a nominal second, slower by both
-/// crystals' tolerance, 2 × 20 ppm (`crate::lfclk::CRYSTAL_PPM` for
-/// both), and by [`D_NS`], 0.14 ms; longer by
-/// the most one second strays from the mean taken twice, 3.8 ms; and a
-/// poll, 0.52 ms: 1 004.5 ms, rounded up.
-pub const WAIT_US: u64 = 1_005_000;
+/// How far one access of the chip may put its count ahead, µs: twice the
+/// most measured, 39 µs a read on board 9654 (`docs/clock-probe-2026-12-13.md`,
+/// the correction at its end). Provisional until more boards are measured.
+pub const ADVANCE_US: u64 = 78;
+
+/// A read of the seconds alone, µs: 511 to 512 µs over the 1 196 edges of
+/// board 3112 with the processor held (`tests/data/clock-3112-edges.txt`),
+/// rounded up. A read that yields between its bytes is longer by what else
+/// runs.
+pub const READ_US: u64 = 520;
+
+/// The least a read of the seconds takes, µs: the least of those 1 196.
+/// The bus's timing is the code's own, and a read that yields is only
+/// longer, so back-to-back reads cover at least this much time each.
+pub const READ_LEAST_US: u64 = 511;
+
+/// A read of every register, µs: twelve bytes on the bus against the
+/// seconds' four, three times [`READ_US`].
+pub const REGISTERS_US: u64 = 3 * READ_US;
+
+/// How far the chip's second may differ from the node's, µs per second:
+/// both crystals' tolerance, 2 × [`CRYSTAL_PPM`], and [`D_NS`], 140 ppm.
+const TOLERANCE_US: u64 = (2 * CRYSTAL_PPM as u64 * 1_000 + D_NS).div_ceil(1_000);
+
+/// The least and the most from an edge to the `n`-th after it, µs on the
+/// node's clock, before the reads' advance: `n` seconds at the rate's
+/// [`TOLERANCE_US`] either way, and [`W_US`] either way, as edges that
+/// spread over at most `W` about a straight line are as far apart as the
+/// line says, give or take `W`.
+pub const fn span_least_us(n: u64) -> u64 {
+    n * (1_000_000 - TOLERANCE_US) - W_US
+}
+
+pub const fn span_most_us(n: u64) -> u64 {
+    n * (1_000_000 + TOLERANCE_US) + W_US
+}
+
+/// The step of the seldom part of a search, µs. A search reads about one
+/// second over the step seldom, and then, back to back, about the step
+/// over a read closely, as the seldom part places the edge within a step:
+/// `1 s / step + step / read`, which is least at `√(1 s × read)`, 22.8 ms
+/// with [`READ_US`], here rounded up to the millisecond.
+pub const STEP_US: u64 = (1_000_000 * READ_US).isqrt().div_ceil(1_000) * 1_000;
+
+/// How long before the earliest the next edge can come the close part of
+/// a search begins, µs: room for its wake to be late, at the embassy
+/// clock's next tick, 30.5 µs, and by what else runs. A wake later still
+/// costs the try, not the edge's truth ([`Search`]).
+pub const MARGIN_US: u64 = 2_000;
+
+/// The most reads of the seconds in the seldom part of a search with
+/// `step_us`: the first, and then one a step until one starts after the
+/// edge, which comes within [`span_most_us`]`(1)` of any instant: a read
+/// starts no earlier than its step, and an edge due during a read is held
+/// until it ends (PCF8563 datasheet §8.5), so the next read sees it.
+pub const fn seldom_most(step_us: u64) -> u32 {
+    (span_most_us(1).div_ceil(step_us) + 1) as u32
+}
+
+/// The longest close part of a search with `step_us`, µs: the window of the
+/// seldom part's edge, a step and a read; the spread of the next edge's
+/// distance from it, [`span_most_us`]`(1)` less [`span_least_us`]`(1)`;
+/// the advance of the read that saw the edge; and [`MARGIN_US`].
+pub const fn close_us(step_us: u64) -> u64 {
+    step_us + READ_US + span_most_us(1) - span_least_us(1) + ADVANCE_US + MARGIN_US
+}
+
+/// The most reads of the seconds in one close part: back to back, each at
+/// least [`READ_LEAST_US`], until one starts past [`close_us`].
+pub const fn close_most(step_us: u64) -> u32 {
+    (close_us(step_us).div_ceil(READ_LEAST_US) + 1) as u32
+}
+
+/// The most accesses of the chip from one edge the node takes to the
+/// next, each of which may put the next ahead by [`ADVANCE_US`]: the two
+/// reads of the registers after the first; at boot, the read of the
+/// registers and CLKOUT's write; and the search for the second, at most
+/// its seldom part, a close part, the two reads of the registers after an
+/// edge refused, and the second try's close part.
+pub const fn most_accesses(step_us: u64) -> u32 {
+    2 + 2 + seldom_most(step_us) + close_most(step_us) + 2 + close_most(step_us)
+}
+
+/// The reads' advance, µs: [`most_accesses`] with [`STEP_US`], each
+/// [`ADVANCE_US`], added to [`W_US`] in the rate's error and the time
+/// away's.
+pub const A_US: u64 = most_accesses(STEP_US) as u64 * ADVANCE_US;
+
+/// The longest first try of a search with `step_us`, µs, its reads on
+/// time: the seldom part's last read begun, and ended; the next edge at
+/// most [`span_most_us`]`(1)` after; the read during which it falls and
+/// the read that sees it; and the registers read twice.
+pub const fn try_us(step_us: u64) -> u64 {
+    (seldom_most(step_us) as u64 - 1) * step_us
+        + READ_US
+        + span_most_us(1)
+        + 2 * READ_US
+        + 2 * REGISTERS_US
+}
+
+/// A try's whole with [`STEP_US`], µs: the most the reset waits for a
+/// search running at the taking. Written out for the simulator, which pins
+/// it (`bark-sim`, `install.rs`); the assertion holds it to [`try_us`].
+pub const TRY_US: u64 = 2_018_820;
+const _: () = assert!(TRY_US == try_us(STEP_US));
+
+/// The longest from one edge to the next, µs: [`span_most_us`]`(1)`.
+/// Written out for the simulator, as [`TRY_US`].
+pub const SECOND_MOST_US: u64 = 1_002_140;
+const _: () = assert!(SECOND_MOST_US == span_most_us(1));
 
 /// An edge of the chip's seconds: its count `c`, seconds since 2000, at
 /// `at_us` on the node's clock, the middle of the window the edge lies
@@ -196,6 +304,241 @@ impl Edge {
             at_us: old_us + window / 2,
             half_us: u32::try_from(window.div_ceil(2)).ok()?,
         })
+    }
+}
+
+/// A read of the seconds: its start and end on the node's clock, µs, and
+/// VL_seconds as read.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Read {
+    pub start_us: u64,
+    pub end_us: u64,
+    pub vl_seconds: u8,
+}
+
+/// What a [`Search`] asks of its driver next.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Next {
+    /// Read the seconds, not before `at_us` on the node's clock, and give
+    /// the read to [`Search::read`].
+    Read {
+        at_us: u64,
+    },
+    /// Read every register twice, and give both to [`Search::registers`].
+    Registers,
+    Found(Edge),
+    /// No edge, and why the last try failed.
+    Failed(Failed),
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Failed {
+    /// The seconds did not change where the edge was due.
+    NoEdge,
+    /// The edge failed [`Edge::found`]'s checks.
+    Refused,
+}
+
+/// Where an edge was seen, and what is known since: the edge lies after
+/// `from_us` and before `to_us`; the target is the `n`-th edge after it,
+/// whose old second is `old`, if known; `after` accesses have come since
+/// the edge, and each may have put the target ahead.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+struct Seen {
+    from_us: u64,
+    to_us: u64,
+    n: u64,
+    old: Option<u8>,
+    after: u64,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Part {
+    Seldom { first_us: u64 },
+    Close { hi_us: u64, reads: u32 },
+    Registers { old: Read, new: Read },
+    Done,
+}
+
+/// The search for an edge with few reads (`docs/node.md`, "The board's
+/// clock chip"), as decisions on what was read and when; the driver reads
+/// and sleeps as told. The seldom part reads the seconds once a step until
+/// they change, which places an edge within about a step; the close part
+/// then reads nothing until [`MARGIN_US`] before the earliest the next
+/// edge can come, and back to back from there until the seconds change.
+/// Where they do not by the latest it can come, or the edge is refused, a
+/// second try waits for the edge after, again in silence; then none.
+///
+/// The plan says only when to read. The edge itself is placed by two
+/// consecutive reads of a close part, from the start of the one that saw
+/// the old second to the end of the one that saw the new, and checked by
+/// [`Edge::found`]; so a read or a wake that comes late, as other tasks
+/// may make it, widens the window it states, or costs the try, but never
+/// makes the edge wrong. Each part's reads are counted, never more than
+/// [`seldom_most`] and [`close_most`], so that [`most_accesses`] holds
+/// whatever runs beside.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Search {
+    step_us: u64,
+    part: Part,
+    /// The last read of this part, to compare the next with.
+    last: Option<Read>,
+    seen: Option<Seen>,
+    /// The close parts begun.
+    tries: u8,
+    /// The reads of the seconds in the seldom part, and in the close parts.
+    pub seldom: u32,
+    pub close: u32,
+    /// Every access of the chip, the registers' reads included.
+    pub accesses: u32,
+}
+
+impl Search {
+    /// A search that reads seldom once a `step_us`, more than 0, and what
+    /// it asks first: a read at once.
+    pub fn new(step_us: u64) -> (Search, Next) {
+        let s = Search {
+            step_us,
+            part: Part::Seldom { first_us: 0 },
+            last: None,
+            seen: None,
+            tries: 0,
+            seldom: 0,
+            close: 0,
+            accesses: 0,
+        };
+        (s, Next::Read { at_us: 0 })
+    }
+
+    /// The read asked for, made.
+    pub fn read(&mut self, r: Read) -> Next {
+        self.accesses += 1;
+        if let Some(seen) = &mut self.seen {
+            seen.after += 1;
+        }
+        let changed = self
+            .last
+            .is_some_and(|l| seconds(l.vl_seconds) != seconds(r.vl_seconds));
+        match self.part {
+            Part::Seldom { first_us } => {
+                self.seldom += 1;
+                let first_us = if self.seldom == 1 {
+                    r.start_us
+                } else {
+                    first_us
+                };
+                if changed {
+                    let old = self.last.expect("changed from a read");
+                    self.seen = Some(Seen {
+                        from_us: old.start_us,
+                        to_us: r.end_us,
+                        n: 1,
+                        old: seconds(r.vl_seconds),
+                        after: 1,
+                    });
+                    return self.close_part();
+                }
+                if self.seldom >= seldom_most(self.step_us) {
+                    return self.done(Failed::NoEdge);
+                }
+                self.part = Part::Seldom { first_us };
+                self.last = Some(r);
+                // On a schedule from the first read, so that each read
+                // starts no earlier than its step, whatever came late.
+                Next::Read {
+                    at_us: first_us + u64::from(self.seldom) * self.step_us,
+                }
+            }
+            Part::Close { hi_us, reads } => {
+                self.close += 1;
+                let reads = reads + 1;
+                // The first read of a part that sees the target's new
+                // second already: its wake came after the edge.
+                let passed = reads == 1
+                    && self
+                        .seen
+                        .and_then(|s| s.old)
+                        .is_some_and(|old| seconds(r.vl_seconds) != Some(old));
+                if changed {
+                    let old = self.last.expect("changed from a read");
+                    self.part = Part::Registers { old, new: r };
+                    return Next::Registers;
+                }
+                if passed || reads >= close_most(self.step_us) || r.start_us > hi_us {
+                    return self.again(Failed::NoEdge);
+                }
+                self.part = Part::Close { hi_us, reads };
+                self.last = Some(r);
+                Next::Read { at_us: r.end_us }
+            }
+            Part::Registers { .. } | Part::Done => Next::Failed(Failed::NoEdge),
+        }
+    }
+
+    /// The registers asked for, read twice.
+    pub fn registers(&mut self, registers: &Registers, again: &Registers) -> Next {
+        self.accesses += 2;
+        let Part::Registers { old, new } = self.part else {
+            return Next::Failed(Failed::NoEdge);
+        };
+        let found = Edge::found(
+            (old.start_us, old.vl_seconds),
+            (new.end_us, new.vl_seconds),
+            registers,
+            again,
+        );
+        if let Some(e) = found {
+            self.part = Part::Done;
+            return Next::Found(e);
+        }
+        // The next try aims at the edge after the refused one, which was
+        // seen, rightly or not, within these two reads.
+        self.seen = Some(Seen {
+            from_us: old.start_us,
+            to_us: new.end_us,
+            n: 1,
+            old: seconds(new.vl_seconds),
+            after: 3,
+        });
+        self.again(Failed::Refused)
+    }
+
+    /// The `n`-th edge after the one seen is due no earlier than the least
+    /// span after it, less what the accesses since may have put it ahead,
+    /// and no later than the most.
+    fn close_part(&mut self) -> Next {
+        let Some(seen) = self.seen else {
+            return self.done(Failed::NoEdge);
+        };
+        self.tries += 1;
+        let earliest =
+            (seen.from_us + span_least_us(seen.n)).saturating_sub(seen.after * ADVANCE_US);
+        self.part = Part::Close {
+            hi_us: seen.to_us + span_most_us(seen.n),
+            reads: 0,
+        };
+        self.last = None;
+        Next::Read {
+            at_us: earliest.saturating_sub(MARGIN_US),
+        }
+    }
+
+    /// A try failed: a second aims at the edge after the target, which a
+    /// late wake may have passed, or after the edge refused.
+    fn again(&mut self, why: Failed) -> Next {
+        if self.tries >= 2 {
+            return self.done(why);
+        }
+        if let (Failed::NoEdge, Some(seen)) = (why, &mut self.seen) {
+            seen.n += 1;
+            seen.old = seen.old.map(|s| (s + 1) % 60);
+        }
+        self.close_part()
+    }
+
+    fn done(&mut self, why: Failed) -> Next {
+        self.part = Part::Done;
+        Next::Failed(why)
     }
 }
 
@@ -293,7 +636,7 @@ pub struct Rate {
 
 impl Rate {
     /// `k = (t1 − t0) / (c1 − c0)`, to the nearest ns, and
-    /// `δk = (W + h0 + h1) / (c1 − c0)` with the half ns of `k`'s rounding,
+    /// `δk = (W + A + h0 + h1) / (c1 − c0)` with the half ns of `k`'s rounding,
     /// rounded up and all ones where larger; none where `c1` is not after
     /// `c0`, the node's clock went back, or `k` is further than
     /// [`RATE_SANE_NS`] from a second.
@@ -301,7 +644,7 @@ impl Rate {
         let n = u64::from(c1.c.checked_sub(c0.c).filter(|&n| n > 0)?);
         let t_ns = c1.at_us.checked_sub(c0.at_us)? * 1_000;
         let k = (t_ns + n / 2) / n;
-        let spread_ns = (W_US + u64::from(c0.half_us) + u64::from(c1.half_us)) * 1_000;
+        let spread_ns = (W_US + A_US + u64::from(c0.half_us) + u64::from(c1.half_us)) * 1_000;
         let dk = spread_ns.div_ceil(n) + 1;
         Some(Rate {
             k_ns: u32::try_from(k)
@@ -367,7 +710,7 @@ impl Taken {
     /// The time from the taking to the start of the new boot's clock, as
     /// its two ends in µs, from the edge `c2` found on that clock, whose
     /// own error at `c2` is `clock_us` ([`rc_held_us`]):
-    /// `m = k × H + e1 − e2`, `e = W + h1 + h2 + (δk + D) × H` and that
+    /// `m = k × H + e1 − e2`, `e = W + A + h1 + h2 + (δk + D) × H` and that
     /// error, with `H = c2 − c1`; the shorter end `m − e` rounded down and
     /// at least 0, the longer `m + e` rounded up. None where `c2` is before
     /// `c1`, or the longer end is below 0, which only a wrong reading gives.
@@ -383,7 +726,7 @@ impl Taken {
         let dk = sane(self.rate.dk_ns, 1_000_000_000)?;
         let e2_ns = i64::try_from(c2.at_us).ok()?.checked_mul(1_000)?;
         let m_ns = k * h + i64::from(self.e1_us) * 1_000 - e2_ns;
-        let fixed_us = W_US + u64::from(self.h1_us) + u64::from(c2.half_us) + clock_us;
+        let fixed_us = W_US + A_US + u64::from(self.h1_us) + u64::from(c2.half_us) + clock_us;
         let e_ns = i64::try_from(fixed_us).ok()?.checked_mul(1_000)? + (dk + D_NS as i64) * h;
         let longer = m_ns.checked_add(e_ns)?;
         if longer < 0 {
@@ -550,8 +893,10 @@ mod tests {
         // fast.
         let r = Rate::measured(edge(10, 1_000_000, 300), edge(110, 100_680_000, 200)).unwrap();
         assert_eq!(r.k_ns, 996_800_000);
-        // (26 000 + 300 + 200) µs over 100 s, and the rounding's 1 ns.
-        assert_eq!(r.dk_ns, 265_001);
+        // W, A and the half-windows, (2 000 + 13 338 + 300 + 200) µs,
+        // over 100 s, and the rounding's 1 ns.
+        assert_eq!((W_US, A_US), (2_000, 13_338));
+        assert_eq!(r.dk_ns, 158_381);
         assert_eq!(
             Rate::measured(edge(10, 0, 0), edge(10, 5, 0)),
             None,
@@ -605,8 +950,8 @@ mod tests {
         };
         let (shorter, longer) = t.away(edge(1_060, 300_000, 200), 0).unwrap();
         let m = 60_100_000;
-        // W, both half-windows, and D over 60 s, 6 ms.
-        let e = 26_000 + 300 + 200 + 6_000;
+        // W, A, both half-windows, and D over 60 s, 6 ms.
+        let e = 2_000 + 13_338 + 300 + 200 + 6_000;
         assert_eq!((shorter, longer), (m - e, m + e));
         // e1 negative: c1 before the taking.
         let t = Taken {
@@ -675,10 +1020,10 @@ mod tests {
                 dk_ns: 0,
             },
         };
-        // m = 0.999 999 999 s and e = 26.1 ms: m − e and m + e fall
-        // between microseconds.
+        // m = 0.999 999 999 s and e = W + A + D × 1 s = 15.438 ms: m − e
+        // and m + e fall between microseconds.
         let (shorter, longer) = t.away(edge(1, 0, 0), 0).unwrap();
-        assert_eq!((shorter, longer), (973_899, 1_026_100));
+        assert_eq!((shorter, longer), (984_561, 1_015_438));
     }
 
     /// The edges board 3112 gave over 20 minutes: each a count, the node's
@@ -812,5 +1157,289 @@ mod tests {
         };
         // Edges 3 s apart: 0.25 s on the old clock, 0.5 s on the new.
         assert_eq!(m.away_us(103, 500_000), 2_250_000);
+    }
+
+    /// The search against a chip modelled from what was measured, its
+    /// driver reading and sleeping as told.
+    mod search {
+        use super::*;
+        use std::vec::Vec;
+
+        /// A chip whose count, from `base`, steps at `edges`, µs on the
+        /// node's clock. A read latches the count at its start, so an edge
+        /// due during a read is held until it ends (PCF8563 datasheet §8.5);
+        /// each access puts every edge still to come `advance_us` ahead.
+        struct Chip {
+            base: u32,
+            edges: Vec<u64>,
+            advance_us: u64,
+        }
+
+        impl Chip {
+            /// Edges from `first_us`, each the next of `seconds` after the
+            /// last, then nominal seconds.
+            fn new(first_us: u64, seconds: &[u64]) -> Chip {
+                let mut edges = std::vec![first_us];
+                for k in 0..6 {
+                    let s = seconds.get(k).copied().unwrap_or(1_000_000);
+                    edges.push(edges[k] + s);
+                }
+                Chip {
+                    base: 1_000,
+                    edges,
+                    advance_us: ADVANCE_US,
+                }
+            }
+
+            fn stopped() -> Chip {
+                Chip {
+                    base: 1_000,
+                    edges: Vec::new(),
+                    advance_us: ADVANCE_US,
+                }
+            }
+
+            fn count(&self, t: u64) -> u32 {
+                self.base + self.edges.iter().filter(|&&e| e <= t).count() as u32
+            }
+
+            /// An access at `t`: its count, and the edges after it ahead.
+            fn access(&mut self, t: u64) -> u32 {
+                let c = self.count(t);
+                for e in self.edges.iter_mut().filter(|e| **e > t) {
+                    *e = (*e - self.advance_us).max(t + 1);
+                }
+                c
+            }
+
+            fn registers(c: u32) -> Registers {
+                let bcd = |v: u32| (((v / 10) << 4) | (v % 10)) as u8;
+                let mut r = START;
+                r[2] = bcd(c % 60);
+                r[3] = bcd(c / 60 % 60);
+                Registers(r)
+            }
+
+            /// When the count became `c`.
+            fn edge_of(&self, c: u32) -> u64 {
+                self.edges[(c - self.base - 1) as usize]
+            }
+        }
+
+        /// How a search ran: what it came to, its counts, and its length.
+        struct Ran {
+            next: Next,
+            search: Search,
+            took_us: u64,
+        }
+
+        /// The search from `start_us`, each read `late(i)` after it was
+        /// asked for, the first `refuse` edges' second reads of the
+        /// registers a bit off.
+        fn run(
+            chip: &mut Chip,
+            start_us: u64,
+            late: &mut dyn FnMut(u32) -> u64,
+            refuse: u32,
+        ) -> Ran {
+            let (mut search, mut next) = Search::new(STEP_US);
+            let mut now = start_us;
+            let (mut i, mut refused) = (0, 0);
+            loop {
+                match next {
+                    Next::Read { at_us } => {
+                        now = now.max(at_us) + late(i);
+                        let start_us = now;
+                        let c = chip.access(now);
+                        // Between the least and the most measured.
+                        now += READ_LEAST_US + u64::from(i % 10);
+                        i += 1;
+                        let bcd = Chip::registers(c).0[2];
+                        next = search.read(Read {
+                            start_us,
+                            end_us: now,
+                            vl_seconds: bcd,
+                        });
+                    }
+                    Next::Registers => {
+                        let r = Chip::registers(chip.access(now));
+                        now += REGISTERS_US;
+                        let mut again = Chip::registers(chip.access(now));
+                        now += REGISTERS_US;
+                        if refused < refuse {
+                            again.0[3] ^= 0x10;
+                            refused += 1;
+                        }
+                        next = search.registers(&r, &again);
+                    }
+                    Next::Found(_) | Next::Failed(_) => {
+                        return Ran {
+                            next,
+                            search,
+                            took_us: now - start_us,
+                        }
+                    }
+                }
+            }
+        }
+
+        fn on_time(_: u32) -> u64 {
+            0
+        }
+
+        /// The edge found is the chip's, within its window, and the
+        /// accesses before it within the bound `A` assumes.
+        fn found(chip: &Chip, ran: &Ran) -> Edge {
+            let Next::Found(e) = ran.next else {
+                panic!("{:?}", ran.next);
+            };
+            let truly = chip.edge_of(e.c);
+            let half = u64::from(e.half_us);
+            assert!(
+                e.at_us - half <= truly && truly <= e.at_us + half,
+                "{e:?} {truly}"
+            );
+            bounded(ran);
+            e
+        }
+
+        /// The search's accesses before its edge, the registers' after it
+        /// left out, and those before the search and after the last edge.
+        fn bounded(ran: &Ran) {
+            let after = match ran.next {
+                Next::Found(_) => 2,
+                _ => 0,
+            };
+            let before = ran.search.accesses - after;
+            assert!(before + 4 <= most_accesses(STEP_US), "{before}");
+            assert!(ran.search.seldom <= seldom_most(STEP_US));
+        }
+
+        /// The figures the specification states.
+        #[test]
+        fn the_search_s_figures() {
+            assert_eq!(STEP_US, 23_000);
+            assert_eq!((span_least_us(1), span_most_us(1)), (997_860, 1_002_140));
+            assert_eq!(seldom_most(STEP_US), 45);
+            assert_eq!(close_us(STEP_US), 29_878);
+            assert_eq!(close_most(STEP_US), 60);
+            assert_eq!(most_accesses(STEP_US), 171);
+            assert_eq!(A_US, 13_338);
+            assert_eq!(TRY_US, 2_018_820);
+        }
+
+        /// An edge at every phase of the step, and the next a nominal
+        /// second on: found on the first try, within a read or two, and
+        /// within a try's whole.
+        #[test]
+        fn an_edge_at_any_phase_is_found_at_once() {
+            for phase in (0..1_000_000).step_by(997) {
+                let mut chip = Chip::new(5_000 + phase, &[]);
+                let c = chip.count(5_000);
+                let ran = run(&mut chip, 5_000, &mut on_time, 0);
+                let e = found(&chip, &ran);
+                assert!(u64::from(e.half_us) <= READ_US + 10, "{e:?}");
+                assert_eq!(e.c, c + 2, "the edge after the seldom part's");
+                assert!(ran.search.close < close_most(STEP_US), "{phase}");
+                assert!(ran.took_us <= TRY_US, "{phase}: {}", ran.took_us);
+            }
+        }
+
+        /// The second after the seldom part's edge as short and as long as
+        /// the rate and `W` allow: found on the first try.
+        #[test]
+        fn a_second_that_strays_by_the_most_is_found() {
+            for second in [span_least_us(1), span_most_us(1)] {
+                for phase in (0..1_000_000).step_by(1_009) {
+                    let mut chip = Chip::new(5_000 + phase, &[second]);
+                    let c = chip.count(5_000);
+                    let ran = run(&mut chip, 5_000, &mut on_time, 0);
+                    let e = found(&chip, &ran);
+                    assert_eq!(e.c, c + 2, "{second} {phase}");
+                    assert!(ran.took_us <= TRY_US);
+                }
+            }
+        }
+
+        /// An edge refused once: the next is found after silence, with a
+        /// close part's reads; refused twice, none.
+        #[test]
+        fn an_edge_refused_once_then_twice() {
+            for phase in (0..1_000_000).step_by(7_919) {
+                let mut chip = Chip::new(5_000 + phase, &[]);
+                let c = chip.count(5_000);
+                let ran = run(&mut chip, 5_000, &mut on_time, 1);
+                let e = found(&chip, &ran);
+                assert_eq!(e.c, c + 3);
+                // The second try aims at an edge placed within two reads.
+                assert!(ran.search.close < 2 * close_most(STEP_US));
+                let longest = TRY_US + span_most_us(1) + 2 * READ_US;
+                assert!(ran.took_us <= longest, "{}", ran.took_us);
+                let mut chip = Chip::new(5_000 + phase, &[]);
+                let ran = run(&mut chip, 5_000, &mut on_time, 2);
+                assert_eq!(ran.next, Next::Failed(Failed::Refused));
+                bounded(&ran);
+            }
+        }
+
+        /// A chip that never ticks, as with STOP set: none, after the
+        /// seldom part's reads alone.
+        #[test]
+        fn a_chip_that_never_ticks_gives_none() {
+            let ran = run(&mut Chip::stopped(), 5_000, &mut on_time, 0);
+            assert_eq!(ran.next, Next::Failed(Failed::NoEdge));
+            assert_eq!(ran.search.accesses, seldom_most(STEP_US));
+            assert!(ran.took_us < span_most_us(1) + STEP_US);
+        }
+
+        /// The close part's wake late past its edge: the try is lost at its
+        /// first read, and the second finds the edge after.
+        #[test]
+        fn a_wake_after_the_edge_costs_the_try() {
+            for phase in (0..1_000_000).step_by(10_007) {
+                let mut chip = Chip::new(5_000 + phase, &[]);
+                let first_close = run(&mut chip, 5_000, &mut on_time, 0).search.seldom;
+                let mut chip = Chip::new(5_000 + phase, &[]);
+                let c = chip.count(5_000);
+                let mut late = |i| if i == first_close { 40_000 } else { 0 };
+                let ran = run(&mut chip, 5_000, &mut late, 0);
+                let e = found(&chip, &ran);
+                assert_eq!(e.c, c + 3, "{phase}");
+            }
+        }
+
+        /// Reads late by what other tasks hold, now and then long: every
+        /// edge found is the chip's, and the accesses within the bound;
+        /// most searches still find one.
+        #[test]
+        fn late_reads_cost_tries_never_truth() {
+            let mut state = 0x2545_f491_4f6c_dd1d_u64;
+            let mut random = move || {
+                state ^= state << 13;
+                state ^= state >> 7;
+                state ^= state << 17;
+                state
+            };
+            let (mut searches, mut edges) = (0, 0);
+            for _ in 0..2_000 {
+                let phase = random() % 1_000_000;
+                let mut chip = Chip::new(5_000 + phase, &[]);
+                let mut late = |_| match random() % 100 {
+                    0..=89 => random() % 200,
+                    90..=97 => random() % 3_000,
+                    _ => random() % 60_000,
+                };
+                let ran = run(&mut chip, 5_000, &mut late, 0);
+                searches += 1;
+                match ran.next {
+                    Next::Found(_) => {
+                        found(&chip, &ran);
+                        edges += 1;
+                    }
+                    _ => bounded(&ran),
+                }
+            }
+            assert!(edges * 10 > searches * 8, "{edges} of {searches}");
+        }
     }
 }

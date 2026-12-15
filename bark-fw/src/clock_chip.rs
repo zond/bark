@@ -3,12 +3,12 @@
 //! for the rate, which is also the time away's `c2` after a reboot the
 //! node closed for, and which the radio's task then waits for before the
 //! core's first event; and as the node closes for a reboot, the edge `c1`
-//! that the tables' header keeps (`tables.rs`), polled beside the close
-//! so that the radio is not held.
+//! that the tables' header keeps (`tables.rs`), searched for beside the
+//! close so that the radio is not held.
 
 use core::cell::Cell;
 
-use bark_fw_logic::clock_chip::{at_boot, C1Poll, Edge, Rate, Taken, TAKEN_LEN, WAIT_US};
+use bark_fw_logic::clock_chip::{at_boot, C1Poll, Edge, Rate, Taken, STEP_US, TAKEN_LEN, TRY_US};
 use bark_parts::clock_chip::ClockChip;
 use embassy_sync::blocking_mutex::raw::CriticalSectionRawMutex;
 use embassy_sync::blocking_mutex::Mutex;
@@ -90,7 +90,7 @@ pub async fn run(i2c: bark_board::I2c) {
     }
     loop {
         CLOSING.wait().await;
-        let c1 = chip.edge(now_us, WAIT_US).await;
+        let c1 = chip.edge(now_us, STEP_US).await.map(|f| f.edge);
         if let Err(e) = c1 {
             log::warn!("clock chip: no edge at the close: {:?}", e);
         }
@@ -119,7 +119,8 @@ async fn boot(chip: &mut ClockChip, awaits: bool) -> (Option<Edge>, bool) {
             chip.set().await?;
         }
         chip.clkout_off().await?;
-        Ok::<_, bark_parts::clock_chip::Error>((chip.edge(now_us, WAIT_US).await?, written))
+        let e = chip.edge(now_us, STEP_US).await?;
+        Ok::<_, bark_parts::clock_chip::Error>((e.edge, written))
     }
     .await;
     match found {
@@ -142,14 +143,14 @@ async fn boot(chip: &mut ClockChip, awaits: bool) -> (Option<Edge>, bool) {
 /// What the tables' header keeps of the chip at `taken`: `c1` as the poll
 /// begun at the close found it, and the rate since this boot's edge; all
 /// ones, which hold no rate, where there is none. The reset waits for a
-/// running poll at most [`WAIT_US`] after the taking, so that it cuts no
-/// transfer: the poll began at the close, before the taking, so its first
-/// try has ended by then unless the taking came within its reads, about
-/// 4 ms, of the close; a second, after reads that failed the edge's
-/// checks, has what is left of that wait, and past it the node keeps no
-/// reading, which a cut transfer cannot then spoil.
+/// running search at most a try's whole, [`TRY_US`], after the taking, so
+/// that it cuts no transfer: the search began at the close, before the
+/// taking, so its first try, its reads on time, has ended by then; a
+/// second, after an edge refused or a try lost, has what is left of that
+/// wait, and past it the node keeps no reading, which a cut transfer cannot
+/// then spoil.
 pub async fn taken(taken: embassy_time::Instant) -> [u8; TAKEN_LEN] {
-    let deadline = taken + embassy_time::Duration::from_micros(WAIT_US);
+    let deadline = taken + embassy_time::Duration::from_micros(TRY_US);
     let c1 = loop {
         if let Some(c1) = C1.lock(|c| c.get().taken()) {
             break c1;
