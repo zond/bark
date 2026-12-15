@@ -378,6 +378,7 @@ fn start_node(
             reset: reset.cause,
             mark: reset.kept.mark,
             bucket: reset.kept.bucket,
+            loader: reset.kept.loader,
         })
         .expect("spawned once"),
     );
@@ -539,6 +540,9 @@ struct NodeRadio {
     /// The duty bucket's level kept, µs, negative for a debt, if the
     /// reset kept it.
     bucket: Option<i32>,
+    /// The loader's resets and new images swapped in again since this
+    /// image last ran, if any.
+    loader: Option<u32>,
 }
 
 /// The radio and the core on it: the radio up, the external flash found
@@ -586,7 +590,13 @@ async fn node_radio(n: NodeRadio) {
             // image never started to take the mark. The time away is then
             // known only from the clock chip.
             let mark = n.mark.filter(|_| !boot.back);
-            let back = tables::Back::read(n.reset, boot.swapped, mark).await;
+            if let Some(passes) = n.loader {
+                log::warn!(
+                    "boot: the loader reset, or swapped the new image in again, {} times; the time away is known only from the clock chip",
+                    passes
+                );
+            }
+            let back = tables::Back::read(n.reset, boot.swapped, mark, n.loader).await;
             let awaits = back.as_ref().is_some_and(tables::Back::awaits);
             clock_chip::start(clock_chip::Start { awaits });
             // A reboot the node closed for is measured on the clock chip

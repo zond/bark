@@ -1,12 +1,10 @@
 //! The words kept in RAM across a reset that keeps the RAM
-//! (`bark_fw_logic::kept`), in their region below every image's RAM
-//! (`bark_image::layout::KEPT`).
+//! (`bark_image::kept`, `bark_fw_logic::kept`), in their region below
+//! every image's RAM (`bark_image::layout::KEPT`).
 
 use bark_fw_logic::kept::{Kept, Word, WORDS};
 use bark_fw_logic::reset::Cause;
 use bark_image::layout::KEPT;
-
-const _: () = assert!(WORDS * 4 == KEPT.len as usize);
 
 /// The region's word `i`.
 fn word_at(i: usize) -> *mut u32 {

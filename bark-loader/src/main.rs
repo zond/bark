@@ -49,7 +49,8 @@ use bark_image::boot::cut::{
 };
 use bark_image::boot::{prepare, swap_pending, Boot, FlashError, Shared};
 use bark_image::ext_flash::{Bus, Chip, RAIL_SETTLE_US};
-use bark_image::layout::{Region, ACTIVE, PAGE, PROTECT_HIGH, PROTECT_LOW};
+use bark_image::kept::{one_more, Word};
+use bark_image::layout::{Region, ACTIVE, KEPT, PAGE, PROTECT_HIGH, PROTECT_LOW};
 use bark_image::lfclk;
 use cortex_m::peripheral::SCB;
 use cortex_m_rt::entry;
@@ -188,7 +189,10 @@ fn main() -> ! {
     // where it stopped at the next boot. A bench loader's cut returns here
     // too. An image a swap back did not copy whole is not started.
     if matches!(done, Err(_) | Ok(Boot::BackNotWhole)) {
-        SCB::sys_reset();
+        reset();
+    }
+    if matches!(done, Ok(Boot::KeptNew)) {
+        count_pass();
     }
     protect(0, PROTECT_LOW);
     protect(1, PROTECT_HIGH);
@@ -320,5 +324,29 @@ fn protect(n: usize, region: Region) {
 /// board's bootloader still takes a double tap.
 #[panic_handler]
 fn panic(_: &core::panic::PanicInfo) -> ! {
+    reset()
+}
+
+/// Reset, counted ([`count_pass`]).
+fn reset() -> ! {
+    count_pass();
     SCB::sys_reset()
+}
+
+/// Count one more of the loader's passes beyond the one swap or swap back
+/// the firmware bounds: a reset, or a new image swapped in again after a
+/// swap back (`bark_image::kept::Word::Loader`). The firmware's next boot
+/// then takes the time away as not known. The count lives in RAM, which
+/// a soft reset keeps; a power cut loses it, and is itself a cause of
+/// reset that bounds nothing.
+fn count_pass() {
+    // SAFETY: KEPT is RAM below every section of the loader and of the
+    // firmware (`bark_image::layout`), word-aligned, and the word and its
+    // check lie within it; nothing else runs.
+    unsafe {
+        let at = (KEPT.start as *mut u32).add(Word::Loader.at());
+        let words = one_more([at.read_volatile(), at.add(1).read_volatile()]);
+        at.write_volatile(words[0]);
+        at.add(1).write_volatile(words[1]);
+    }
 }
