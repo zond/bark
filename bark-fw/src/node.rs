@@ -793,7 +793,8 @@ type NodeApp<'a> = crate::build::App<LinkApp<'a>>;
 
 // The loop's feeds of the watchdog come at most a step's longest wait and
 // the reboot after it apart, which holds it with as long again to spare
-// (README, "Hangs and faults").
+// (README, "Hangs and faults"). The reboot's wait for the clock chip lies
+// within the links' ending (`watchdog::reboot_us`).
 const _: () = assert!(bark_fw_logic::watchdog::fed_in_time(
     bark_fw_logic::watchdog::crv(bark_image::TRIAL_SECONDS),
     bark_fw_logic::watchdog::loop_gap_us(
@@ -801,6 +802,8 @@ const _: () = assert!(bark_fw_logic::watchdog::fed_in_time(
         crate::ble::SUPERVISION_MAX.as_micros()
     )
 ));
+const _: () =
+    assert!(bark_fw_logic::clock_chip::ATTEMPT_US <= crate::ble::SUPERVISION_MAX.as_micros());
 
 /// Run the core forever: after each step of the driver, the node's loop
 /// feeds the watchdog, places the core's inbox's head in the ring,
