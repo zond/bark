@@ -280,7 +280,7 @@ impl ClockChip {
             window: (f.new_us - f.old_us) as u32,
             read: (f.end_us - f.new_us) as u32,
             registers: f.registers,
-            c: f.edge.c,
+            c: f.counted.edge.c,
             reads: f.close,
         };
         Ok((edge, f.seldom))

@@ -158,7 +158,8 @@ pub const D_NS: u64 = 100_000;
 
 /// How far one access of the chip may put its count ahead, µs: twice the
 /// most measured, 39 µs a read on board 9654 (`docs/clock-probe-2026-12-13.md`,
-/// the correction at its end). Provisional until more boards are measured.
+/// the correction at its end). Provisional until more boards are measured,
+/// each kind of access apart (the console's `clock poke`).
 pub const ADVANCE_US: u64 = 78;
 
 /// A read of the seconds alone, µs: 511 to 512 µs over the 1 196 edges of
@@ -229,21 +230,6 @@ pub const fn close_most(step_us: u64) -> u32 {
     (close_us(step_us).div_ceil(READ_LEAST_US) + 1) as u32
 }
 
-/// The most accesses of the chip from one edge the node takes to the
-/// next, each of which may put the next ahead by [`ADVANCE_US`]: the two
-/// reads of the registers after the first; at boot, the read of the
-/// registers and CLKOUT's write; and the search for the second, at most
-/// its seldom part, a close part, the two reads of the registers after an
-/// edge refused, and the second try's close part.
-pub const fn most_accesses(step_us: u64) -> u32 {
-    2 + 2 + seldom_most(step_us) + close_most(step_us) + 2 + close_most(step_us)
-}
-
-/// The reads' advance, µs: [`most_accesses`] with [`STEP_US`], each
-/// [`ADVANCE_US`], added to [`W_US`] in the rate's error and the time
-/// away's.
-pub const A_US: u64 = most_accesses(STEP_US) as u64 * ADVANCE_US;
-
 /// The longest first try of a search with `step_us`, µs, its reads on
 /// time: the seldom part's last read begun, and ended; the next edge at
 /// most [`span_most_us`]`(1)` after; the read during which it falls and
@@ -305,6 +291,37 @@ impl Edge {
         })
     }
 }
+
+/// An edge, and the chip's count of accesses at the read that saw its new
+/// second, on the bus's own count from 0 at this boot
+/// (`bark_parts::clock_chip`). Each access may have put the chip's count
+/// ahead by [`ADVANCE_US`], so those between two edges are added to the
+/// error of the time between them. An edge may fall within the read that
+/// saw it, so that read counts on both sides.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Counted {
+    pub edge: Edge,
+    pub accesses: u32,
+}
+
+impl Counted {
+    /// The accesses from this edge's new read to `later`'s, both counted.
+    pub fn to(&self, later: &Counted) -> u32 {
+        later.accesses.wrapping_sub(self.accesses).wrapping_add(1)
+    }
+
+    /// The accesses from `c1`'s new read to this edge's, for `c2`:
+    /// [`AFTER_C1`], and this boot's up to its new read.
+    pub fn after_c1(&self) -> u32 {
+        AFTER_C1.saturating_add(self.accesses)
+    }
+}
+
+/// The accesses after `c1`'s new read until the reset, that read counted:
+/// the search's two reads of the registers. Nothing reads the chip after
+/// the search but another search, whose edge replaces `c1`
+/// (`bark-fw/src/clock_chip.rs`, which checks it).
+pub const AFTER_C1: u32 = 3;
 
 /// A read of the seconds: its start and end on the node's clock, µs, and
 /// VL_seconds as read.
@@ -374,8 +391,8 @@ enum Part {
 /// [`Edge::found`]; so a read or a wake that comes late, as other tasks
 /// may make it, widens the window it states, or costs the try, but never
 /// makes the edge wrong. Each part's reads are counted, never more than
-/// [`seldom_most`] and [`close_most`], so that [`most_accesses`] holds
-/// whatever runs beside.
+/// [`seldom_most`] and [`close_most`], so that a search's reads and time
+/// stay bounded whatever runs beside.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Search {
     step_us: u64,
@@ -568,11 +585,11 @@ pub fn rc_held_us(ms: u32) -> u64 {
 /// only to 2 %, nRF52840 Product Specification, LFRC); and `c2`, for the
 /// time away, if besides the chip's count was not written afresh at this
 /// boot.
-pub fn at_boot(
-    edge: Option<Edge>,
+pub fn at_boot<T: Copy>(
+    edge: Option<T>,
     written: bool,
     on_crystal: bool,
-) -> (Option<Edge>, Option<Edge>) {
+) -> (Option<T>, Option<T>) {
     let c0 = edge.filter(|_| on_crystal);
     (c0, c0.filter(|_| !written))
 }
@@ -596,7 +613,7 @@ pub fn polls_for_c1(step: bark_proto::Reboot, last: Option<bark_proto::Reboot>) 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct C1Poll {
     polling: bool,
-    c1: Option<Edge>,
+    c1: Option<Counted>,
 }
 
 impl C1Poll {
@@ -613,14 +630,14 @@ impl C1Poll {
     }
 
     /// The poll ended, with `c1` or none.
-    pub fn ended(&mut self, c1: Option<Edge>) {
+    pub fn ended(&mut self, c1: Option<Counted>) {
         self.polling = false;
         self.c1 = c1;
     }
 
     /// At the taking: `c1`, or `None` while a poll runs, which the taking
     /// waits for.
-    pub fn taken(&self) -> Option<Option<Edge>> {
+    pub fn taken(&self) -> Option<Option<Counted>> {
         (!self.polling).then_some(self.c1)
     }
 }
@@ -635,15 +652,17 @@ pub struct Rate {
 
 impl Rate {
     /// `k = (t1 − t0) / (c1 − c0)`, to the nearest ns, and
-    /// `δk = (W + A + h0 + h1) / (c1 − c0)` with the half ns of `k`'s rounding,
+    /// `δk = (W + A + h0 + h1) / (c1 − c0)`, `A` the `accesses` between
+    /// the two edges each [`ADVANCE_US`], with the half ns of `k`'s rounding,
     /// rounded up and all ones where larger; none where `c1` is not after
     /// `c0`, the node's clock went back, or `k` is further than
     /// [`RATE_SANE_NS`] from a second.
-    pub fn measured(c0: Edge, c1: Edge) -> Option<Rate> {
+    pub fn measured(c0: Edge, c1: Edge, accesses: u32) -> Option<Rate> {
         let n = u64::from(c1.c.checked_sub(c0.c).filter(|&n| n > 0)?);
         let t_ns = c1.at_us.checked_sub(c0.at_us)? * 1_000;
         let k = (t_ns + n / 2) / n;
-        let spread_ns = (W_US + A_US + u64::from(c0.half_us) + u64::from(c1.half_us)) * 1_000;
+        let a_us = u64::from(accesses) * ADVANCE_US;
+        let spread_ns = (W_US + a_us + u64::from(c0.half_us) + u64::from(c1.half_us)) * 1_000;
         let dk = spread_ns.div_ceil(n) + 1;
         Some(Rate {
             k_ns: u32::try_from(k)
@@ -710,10 +729,11 @@ impl Taken {
     /// its two ends in µs, from the edge `c2` found on that clock, whose
     /// own error at `c2` is `clock_us` ([`rc_held_us`]):
     /// `m = k × H + e1 − e2`, `e = W + A + h1 + h2 + (δk + D) × H` and that
-    /// error, with `H = c2 − c1`; the shorter end `m − e` rounded down and
+    /// error, with `H = c2 − c1` and `A` the `accesses` between `c1` and
+    /// `c2` each [`ADVANCE_US`]; the shorter end `m − e` rounded down and
     /// at least 0, the longer `m + e` rounded up. None where `c2` is before
     /// `c1`, or the longer end is below 0, which only a wrong reading gives.
-    pub fn away(&self, c2: Edge, clock_us: u64) -> Option<(u64, u64)> {
+    pub fn away(&self, c2: Edge, clock_us: u64, accesses: u32) -> Option<(u64, u64)> {
         // In i64 ns: `H` below 3.2e9 s (a count to 2099), `k` within
         // `RATE_SANE_NS` of a second, at most 1.02e9, and `δk + D` at most
         // 1.0001e9, so that `k × H` and `(δk + D) × H` are each below
@@ -725,7 +745,8 @@ impl Taken {
         let dk = sane(self.rate.dk_ns, 1_000_000_000)?;
         let e2_ns = i64::try_from(c2.at_us).ok()?.checked_mul(1_000)?;
         let m_ns = k * h + i64::from(self.e1_us) * 1_000 - e2_ns;
-        let fixed_us = W_US + A_US + u64::from(self.h1_us) + u64::from(c2.half_us) + clock_us;
+        let a_us = u64::from(accesses) * ADVANCE_US;
+        let fixed_us = W_US + a_us + u64::from(self.h1_us) + u64::from(c2.half_us) + clock_us;
         let e_ns = i64::try_from(fixed_us).ok()?.checked_mul(1_000)? + (dk + D_NS as i64) * h;
         let longer = m_ns.checked_add(e_ns)?;
         if longer < 0 {
@@ -845,7 +866,7 @@ mod tests {
         assert_eq!(at_boot(e, false, true), (e, e));
         assert_eq!(at_boot(e, true, true), (e, None), "the count begun afresh");
         assert_eq!(at_boot(e, false, false), (None, None), "on the RC");
-        assert_eq!(at_boot(None, false, true), (None, None));
+        assert_eq!(at_boot::<Edge>(None, false, true), (None, None));
     }
 
     /// Every path to the close polls once: a phone's reboot asks for it
@@ -872,13 +893,19 @@ mod tests {
         assert!(p.closing());
         assert_eq!(p.taken(), None, "the taking waits");
         assert!(!p.closing(), "closed again within the poll");
-        let a = edge(100, 1_000, 260);
+        let a = Counted {
+            edge: edge(100, 1_000, 260),
+            accesses: 125,
+        };
         p.ended(Some(a));
         assert_eq!(p.taken(), Some(Some(a)));
         // Opened, and closed again later: a newer edge.
         assert!(p.closing());
         assert_eq!(p.taken(), None);
-        let b = edge(400, 301_000, 260);
+        let b = Counted {
+            edge: edge(400, 301_000, 260),
+            accesses: 190,
+        };
         p.ended(Some(b));
         assert_eq!(p.taken(), Some(Some(b)));
         p.closing();
@@ -890,26 +917,61 @@ mod tests {
     fn the_rate_and_its_error_from_two_edges() {
         // 100 chip seconds over 99.68 s of the node's: the chip 3 210 ppm
         // fast.
-        let r = Rate::measured(edge(10, 1_000_000, 300), edge(110, 100_680_000, 200)).unwrap();
+        let r = Rate::measured(edge(10, 1_000_000, 300), edge(110, 100_680_000, 200), 64).unwrap();
         assert_eq!(r.k_ns, 996_800_000);
-        // W, A and the half-windows, (4 000 + 14 586 + 300 + 200) µs,
-        // over 100 s, and the rounding's 1 ns.
-        assert_eq!((W_US, A_US), (4_000, 14_586));
-        assert_eq!(r.dk_ns, 190_861);
+        // W, 64 accesses' advance and the half-windows,
+        // (4 000 + 4 992 + 300 + 200) µs, over 100 s, and the rounding's
+        // 1 ns.
+        assert_eq!(W_US, 4_000);
+        assert_eq!(r.dk_ns, 94_921);
         assert_eq!(
-            Rate::measured(edge(10, 0, 0), edge(10, 5, 0)),
+            Rate::measured(edge(10, 0, 0), edge(10, 5, 0), 0),
             None,
             "c1 = c0"
         );
-        assert_eq!(Rate::measured(edge(11, 0, 0), edge(10, 5, 0)), None);
+        assert_eq!(Rate::measured(edge(11, 0, 0), edge(10, 5, 0), 0), None);
         // Over 100 chip seconds, 98 s and 102 s pass; 97.9 s does not.
-        assert!(Rate::measured(edge(10, 0, 0), edge(110, 98_000_000, 0)).is_some());
-        assert!(Rate::measured(edge(10, 0, 0), edge(110, 102_000_000, 0)).is_some());
+        assert!(Rate::measured(edge(10, 0, 0), edge(110, 98_000_000, 0), 0).is_some());
+        assert!(Rate::measured(edge(10, 0, 0), edge(110, 102_000_000, 0), 0).is_some());
         assert_eq!(
-            Rate::measured(edge(10, 0, 0), edge(110, 97_900_000, 0)),
+            Rate::measured(edge(10, 0, 0), edge(110, 97_900_000, 0), 0),
             None,
             "an edge a few seconds off"
         );
+    }
+
+    /// The accesses between two edges count each edge's new read on both
+    /// sides. A close, an open and a second close: the second search's `c1`
+    /// replaces the first, and the accesses from `c0` to it, the first
+    /// search's among them, widen the rate's error.
+    #[test]
+    fn the_accesses_between_two_edges_widen_the_rate_s_error() {
+        let counted = |c, at_us, accesses| Counted {
+            edge: edge(c, at_us, 500),
+            accesses,
+        };
+        // c0 found with its new read the 60th access of the boot.
+        let c0 = counted(100, 1_000_000, 60);
+        let first = counted(700, 601_000_000, 125);
+        let second = counted(900, 801_000_000, 190);
+        // c0's new read and its registers' two, the first search's 62
+        // reads, and the second's 65.
+        assert_eq!((c0.to(&first), c0.to(&second)), (66, 131));
+        let mut p = C1Poll::NEW;
+        p.closing();
+        p.ended(Some(first));
+        p.closing();
+        p.ended(Some(second));
+        let c1 = p.taken().flatten().unwrap();
+        let rate = |c1: Counted| Rate::measured(c0.edge, c1.edge, c0.to(&c1)).unwrap();
+        let (once, twice) = (rate(first), rate(second));
+        assert_eq!(c1, second);
+        // Over 600 s and 800 s: (4 000 + 66 × 78 + 1 000) µs and
+        // (4 000 + 131 × 78 + 1 000) µs, and the rounding's 1 ns.
+        assert_eq!((once.dk_ns, twice.dk_ns), (16_915, 19_024));
+        // c2's new read the 61st access of the new boot: with c1's new
+        // read and its registers' two, 64.
+        assert_eq!(counted(960, 500_000, 61).after_c1(), 64);
     }
 
     #[test]
@@ -947,17 +1009,18 @@ mod tests {
                 dk_ns: 0,
             },
         };
-        let (shorter, longer) = t.away(edge(1_060, 300_000, 200), 0).unwrap();
+        let (shorter, longer) = t.away(edge(1_060, 300_000, 200), 0, 64).unwrap();
         let m = 60_100_000;
-        // W, A, both half-windows, and D over 60 s, 6 ms.
-        let e = 4_000 + 14_586 + 300 + 200 + 6_000;
+        // W, 64 accesses' advance, both half-windows, and D over 60 s,
+        // 6 ms.
+        let e = 4_000 + 64 * 78 + 300 + 200 + 6_000;
         assert_eq!((shorter, longer), (m - e, m + e));
         // e1 negative: c1 before the taking.
         let t = Taken {
             e1_us: -400_000,
             ..t
         };
-        let (shorter, _) = t.away(edge(1_060, 300_000, 200), 0).unwrap();
+        let (shorter, _) = t.away(edge(1_060, 300_000, 200), 0, 64).unwrap();
         assert_eq!(shorter, 59_300_000 - e);
         // δk over H.
         let t = Taken {
@@ -967,14 +1030,14 @@ mod tests {
             },
             ..t
         };
-        let (s2, _) = t.away(edge(1_060, 300_000, 200), 0).unwrap();
+        let (s2, _) = t.away(edge(1_060, 300_000, 200), 0, 64).unwrap();
         assert_eq!(shorter - s2, 60);
-        assert_eq!(t.away(edge(999, 0, 0), 0), None, "c2 before c1");
+        assert_eq!(t.away(edge(999, 0, 0), 0, 64), None, "c2 before c1");
         // H = 0 and the clocks' parts larger: below 0 at both ends.
-        assert_eq!(t.away(edge(1_000, 5_000_000, 0), 0), None);
+        assert_eq!(t.away(edge(1_000, 5_000_000, 0), 0, 64), None);
         // The new clock's own error widens both ends by itself.
-        let (s3, l3) = t.away(edge(1_060, 300_000, 200), 0).unwrap();
-        let (s4, l4) = t.away(edge(1_060, 300_000, 200), 20_000).unwrap();
+        let (s3, l3) = t.away(edge(1_060, 300_000, 200), 0, 64).unwrap();
+        let (s4, l4) = t.away(edge(1_060, 300_000, 200), 20_000, 64).unwrap();
         assert_eq!((s3 - s4, l4 - l3), (20_000, 20_000));
         // The largest values the bounds allow neither overflow nor wrap.
         let worst = Taken {
@@ -987,7 +1050,11 @@ mod tests {
             },
         };
         let end = edge(3_200_000_000, u64::from(u32::MAX), u32::MAX);
-        assert_eq!(worst.away(end, 20_000), None, "a rate beyond the bounds");
+        assert_eq!(
+            worst.away(end, 20_000, u32::MAX),
+            None,
+            "a rate beyond the bounds"
+        );
         let bounded = Taken {
             rate: Rate {
                 k_ns: 1_000_000_000 + RATE_SANE_NS as u32,
@@ -995,7 +1062,7 @@ mod tests {
             },
             ..worst
         };
-        let (s5, l5) = bounded.away(end, 20_000).unwrap();
+        let (s5, l5) = bounded.away(end, 20_000, u32::MAX).unwrap();
         assert!(s5 < l5);
     }
 
@@ -1019,10 +1086,10 @@ mod tests {
                 dk_ns: 0,
             },
         };
-        // m = 0.999 999 999 s and e = W + A + D × 1 s = 18.686 ms: m − e
-        // and m + e fall between microseconds.
-        let (shorter, longer) = t.away(edge(1, 0, 0), 0).unwrap();
-        assert_eq!((shorter, longer), (981_313, 1_018_686));
+        // m = 0.999 999 999 s and e = W + D × 1 s = 4.1 ms: m − e and
+        // m + e fall between microseconds.
+        let (shorter, longer) = t.away(edge(1, 0, 0), 0, 0).unwrap();
+        assert_eq!((shorter, longer), (995_899, 1_004_100));
     }
 
     /// The edges board 3112 gave over 20 minutes: each a count, the node's
@@ -1047,6 +1114,9 @@ mod tests {
     /// `W` or `D`.
     #[test]
     fn the_ends_hold_the_bench_s_time_away() {
+        // The probe's reads before each edge, about 180 (`clock edge`),
+        // each counted as the node counts its accesses.
+        const READS: u32 = 180;
         let e = bench_edges();
         assert_eq!(e.len(), 1_196);
         let at_c = |c: u32| e.iter().find(|x| x.c == c).copied();
@@ -1057,7 +1127,7 @@ mod tests {
                     let (Some(c1), Some(c2)) = (at_c(c0.c + span), at_c(c0.c + span + away)) else {
                         continue;
                     };
-                    let rate = Rate::measured(*c0, c1).unwrap();
+                    let rate = Rate::measured(*c0, c1, READS).unwrap();
                     // The taking 0.2 s before c1; the new clock started
                     // 0.5 s before c2, on the same clock here.
                     let taken_us = c1.at_us - 200_000;
@@ -1067,7 +1137,7 @@ mod tests {
                         at_us: c2.at_us - start_us,
                         ..c2
                     };
-                    let (shorter, longer) = t.away(c2, 0).unwrap();
+                    let (shorter, longer) = t.away(c2, 0, READS).unwrap();
                     let truly = start_us - taken_us;
                     assert!(
                         shorter <= truly && truly <= longer,
@@ -1302,15 +1372,22 @@ mod tests {
             e
         }
 
+        /// The most accesses a search makes before its edge: its seldom
+        /// part, a close part, the registers' two reads after an edge
+        /// refused, and the second try's close part.
+        fn most(step_us: u64) -> u32 {
+            seldom_most(step_us) + close_most(step_us) + 2 + close_most(step_us)
+        }
+
         /// The search's accesses before its edge, the registers' after it
-        /// left out, and those before the search and after the last edge.
+        /// left out, within [`most`].
         fn bounded(ran: &Ran) {
             let after = match ran.next {
                 Next::Found(_) => 2,
                 _ => 0,
             };
             let before = ran.search.accesses - after;
-            assert!(before + 4 <= most_accesses(STEP_US), "{before}");
+            assert!(before <= most(STEP_US), "{before}");
             assert!(ran.search.seldom <= seldom_most(STEP_US));
         }
 
@@ -1322,8 +1399,7 @@ mod tests {
             assert_eq!(seldom_most(STEP_US), 45);
             assert_eq!(close_us(STEP_US), 33_878);
             assert_eq!(close_most(STEP_US), 68);
-            assert_eq!(most_accesses(STEP_US), 187);
-            assert_eq!(A_US, 14_586);
+            assert_eq!(most(STEP_US), 183);
             assert_eq!(TRY_US, 2_020_820);
         }
 

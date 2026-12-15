@@ -10,7 +10,7 @@
 //! (`clock_chip.rs`; `docs/node.md`, "The board's clock chip"), and else
 //! taken at its longest (`bark_fw_logic::kept::away_us`), or not known.
 
-use bark_fw_logic::clock_chip::{rc_held_us, Edge, Taken};
+use bark_fw_logic::clock_chip::{rc_held_us, Counted, Taken};
 use bark_fw_logic::kept::{awaits_reading, away_ends};
 use bark_fw_logic::reset::Cause;
 use bark_image::ext_flash::PROGRAM_PAGE;
@@ -140,7 +140,7 @@ impl Back {
     /// The time from the taking to `at`, from the clock chip's edge `c2`
     /// on this boot's clock where it measures it, else the bound
     /// (`bark_fw_logic::kept::away_us`), else not known.
-    fn away(&self, c2: Option<Edge>, at: embassy_time::Instant) -> Away {
+    fn away(&self, c2: Option<Counted>, at: embassy_time::Instant) -> Away {
         let since_start = at.as_micros();
         let reading = Taken::decode(&self.header.clock).zip(c2);
         let rc = rc_held_us(match crate::boot::facts().lfclk {
@@ -179,7 +179,7 @@ impl Back {
     pub async fn give(
         back: Option<Back>,
         core: &mut Node,
-        c2: Option<Edge>,
+        c2: Option<Counted>,
         kept: &mut crate::node::Kept,
     ) {
         let known = match back {
@@ -194,7 +194,7 @@ impl Back {
 
     /// [`Back::give`]'s time away and tables: whether the time away is
     /// known.
-    async fn give_tables(self, core: &mut Node, c2: Option<Edge>) -> bool {
+    async fn give_tables(self, core: &mut Node, c2: Option<Counted>) -> bool {
         // The ends measured to one instant, the slot placed from it.
         let at = embassy_time::Instant::now();
         let now = crate::clock::core(at);

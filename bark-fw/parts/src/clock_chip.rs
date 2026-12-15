@@ -8,7 +8,7 @@
 //! settled: its bus's pull-ups hang on it.
 
 use bark_fw_logic::clock_chip::{
-    Edge, Failed, Next, Read, Registers, Search, ADDRESS, CONTROL_STATUS_1, REGISTERS, START,
+    Counted, Failed, Next, Read, Registers, Search, ADDRESS, CONTROL_STATUS_1, REGISTERS, START,
     VL_SECONDS,
 };
 use embassy_futures::yield_now;
@@ -67,6 +67,10 @@ pub enum Error {
 struct Bus {
     sda: Flex<'static>,
     scl: Flex<'static>,
+    /// Every transfer begun since the bus was taken, wrapping: each access
+    /// may put the chip's count ahead (`docs/node.md`, "The board's clock
+    /// chip").
+    accesses: u32,
 }
 
 impl Bus {
@@ -78,7 +82,11 @@ impl Bus {
             pin.set_as_input_output(Pull::Up, OutputDrive::Standard0Disconnect1);
         }
         // INT, P0.16, is not read: it stays in its reset state.
-        Bus { sda, scl }
+        Bus {
+            sda,
+            scl,
+            accesses: 0,
+        }
     }
 
     /// Free a bus a reset left in the middle of a read, the chip holding
@@ -197,6 +205,8 @@ impl Bus {
     async fn transfer(&mut self, register: u8, bytes: &[u8], out: &mut [u8]) -> Result<(), Error> {
         let done = async {
             self.start()?;
+            // Counted here, where every read and write passes.
+            self.accesses = self.accesses.wrapping_add(1);
             if !self.write_byte(ADDRESS << 1).await? {
                 return Err(Error::NoAnswer);
             }
@@ -268,9 +278,11 @@ pub struct Polled {
 /// search was given, in µs; the registers read right after; and the reads
 /// of the seconds in the search's seldom and close parts, each of which
 /// moves the chip's count (`docs/node.md`, "The board's clock chip").
+/// `counted` is the edge with the bus's count of accesses at the read that
+/// saw its new second.
 #[derive(Clone, Copy, Debug)]
 pub struct Found {
-    pub edge: Edge,
+    pub counted: Counted,
     pub old_us: u64,
     pub new_us: u64,
     pub end_us: u64,
@@ -292,6 +304,11 @@ impl ClockChip {
         let mut bus = Bus::new(i2c);
         let found = bus.recover().await;
         ClockChip { bus, found }
+    }
+
+    /// Every access of the chip since it was taken, wrapping.
+    pub fn accesses(&self) -> u32 {
+        self.bus.accesses
     }
 
     /// SDA and SCL as the chip was taken, high or not.
@@ -392,6 +409,7 @@ impl ClockChip {
         let (mut search, mut next) = Search::new(step_us);
         let mut last = None;
         let mut read = None;
+        let mut new_accesses = 0;
         loop {
             next = match next {
                 Next::Read { at_us } => {
@@ -408,6 +426,7 @@ impl ClockChip {
                         vl_seconds,
                     };
                     last = Some((last.map_or(r, |(_, new)| new), r));
+                    new_accesses = self.bus.accesses;
                     search.read(r)
                 }
                 Next::Registers => {
@@ -419,7 +438,10 @@ impl ClockChip {
                 Next::Found(edge) => {
                     let ((old, new), registers) = last.zip(read).expect("found by reads");
                     return Ok(Found {
-                        edge,
+                        counted: Counted {
+                            edge,
+                            accesses: new_accesses,
+                        },
                         old_us: old.start_us,
                         new_us: new.start_us,
                         end_us: new.end_us,
