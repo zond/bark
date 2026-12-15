@@ -34,6 +34,9 @@ pub(crate) struct Fake {
     deaf: bool,
     /// Times the supply was cut.
     pub cuts: u32,
+    /// Programs and erases take a quarter of their typical time, as a
+    /// fast chip's may.
+    pub fast: bool,
     /// Bytes on the bus since the supply came up.
     pub bytes: u64,
     /// The program's or the erase's bytes as they were before it, while it
@@ -65,6 +68,7 @@ impl Fake {
             back: None,
             deaf: false,
             cuts: 0,
+            fast: false,
             bytes: 0,
             before: None,
             asleep: false,
@@ -114,6 +118,10 @@ impl Fake {
     /// The write under way never ends.
     pub fn stall(&mut self) {
         self.busy_until = u64::MAX;
+    }
+
+    fn pace(&self, typ_us: u32) -> u64 {
+        u64::from(typ_us) / if self.fast { 4 } else { 1 }
     }
 
     fn busy(&self) -> bool {
@@ -210,7 +218,7 @@ impl Fake {
                     at = page + (at + 1) % PROGRAM_PAGE;
                 }
                 self.write_enabled = false;
-                self.busy_until = self.now + PROGRAM_TYP_US as u64;
+                self.busy_until = self.now + self.pace(PROGRAM_TYP_US);
                 self.programs += 1;
             }
             SECTOR_ERASE if self.write_enabled && self.command.len() == 4 => {
@@ -218,7 +226,7 @@ impl Fake {
                 self.before = Some((at, self.mem[at..at + SECTOR as usize].to_vec()));
                 self.mem[at..at + SECTOR as usize].fill(0xff);
                 self.write_enabled = false;
-                self.busy_until = self.now + ERASE_TYP_US as u64;
+                self.busy_until = self.now + self.pace(ERASE_TYP_US);
                 self.erases += 1;
             }
             PAGE_PROGRAM | SECTOR_ERASE => self.ignored += 1,

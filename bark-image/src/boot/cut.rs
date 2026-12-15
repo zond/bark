@@ -34,9 +34,7 @@ use embedded_storage::nor_flash::{
 use super::{
     part, prepare_with, progress_done, state, state_word, Boot, FlashError, Shared, ERASED,
 };
-use crate::ext_flash::{
-    self, program_us, read_us, Bus, Chip, ERASE_TYP_US, FINISH_US, PROGRAM_PAGE, PROGRAM_TYP_US,
-};
+use crate::ext_flash::{self, Bus, Chip, ERASE_TYP_US, PROGRAM_PAGE, PROGRAM_TYP_US};
 use crate::layout::{ACTIVE, PAGE, RECORD, STATE};
 use crate::record::{CUTS_AT, CUTS_LEN};
 use embassy_boot::State;
@@ -199,17 +197,25 @@ pub fn moment(draw: u32, total: u32) -> u32 {
     ((u64::from(draw) * u64::from(total)) >> 32) as u32
 }
 
-/// The time the external flash's bus is busy in a phase, the swap or the
-/// swap back alike, as the driver times it on its clock
-/// ([`crate::ext_flash`]): for each page a sector's erase and its check,
-/// the sector's page programs and the bytes they send, and the sector
-/// read back, and read once more for the copy in. A dropped rail's moment
-/// is drawn over it.
+/// The bytes the driver sends to copy a page of a phase, the swap or the
+/// swap back alike, but for its status reads, whose number goes with the
+/// chip's speed: the sector's erase, woken, Write Enable and the command,
+/// then its ID and Deep Power-down; the sector's page programs, woken
+/// once, each Write Enable, the command and the page; the sector read
+/// back, and read again from the chip for the copy in, each Write
+/// Enable, the command, the bytes, Write Disable and Deep Power-down,
+/// woken for the second.
+const RAIL_PAGE_BYTES: u32 = (1 + 1 + 4 + 4 + 1)
+    + (1 + PAGE / PROGRAM_PAGE * (1 + 4 + PROGRAM_PAGE))
+    + (1 + 4 + PAGE + 1 + 1)
+    + (1 + 1 + 4 + PAGE + 1 + 1);
+
+/// A phase's time as a dropped rail counts it ([`Railed`]): every byte
+/// on the bus but a status read's, and each program or erase for its
+/// typical time, whatever the chip takes. It does not hang on the chip's
+/// speed, so that a moment drawn over it falls in every phase.
 pub const RAIL_PHASE_US: u32 = PAGES
-    * (ERASE_TYP_US
-        + FINISH_US
-        + PAGE / PROGRAM_PAGE * (PROGRAM_TYP_US + program_us(PROGRAM_PAGE as usize))
-        + 2 * read_us(PAGE as usize));
+    * (RAIL_PAGE_BYTES * ext_flash::BYTE_US + ERASE_TYP_US + PAGE / PROGRAM_PAGE * PROGRAM_TYP_US);
 
 /// A record word with this bit holds a chosen moment, an operation's
 /// index, in its other bits; without it, a drawn moment in microseconds,
@@ -576,30 +582,44 @@ impl<F: NorFlash, P: Partial<F>> NorFlash for Cutting<'_, F, P> {
 /// rail, and the pins that would feed the chip through its protection
 /// diodes while the rail is down.
 pub trait Supply<B> {
-    /// The rail down, those pins low.
+    /// The rail down, and every pin the processor drives to the chip low:
+    /// those, CS#, CLK and DI.
     fn off(&mut self, bus: &mut B);
-    /// The rail up again, CS# raised with it as the chip's power-up asks
-    /// (datasheet 4.5, "Operation Conditions"), settled, and those pins
-    /// back.
+    /// The rail up again and settled, WP# and HOLD# back; CS# as the
+    /// bus then puts it.
     fn on(&mut self, bus: &mut B);
 }
 
+/// What DO reads with nothing driving it: low, through the board's
+/// pull-down (`bark_board::flash`).
+const DO_PULLED: u8 = 0;
+
 /// The external flash's bus, which drops the chip's rail at the plan's
-/// moment ([`Plan::bus`]), inside whatever command it falls in: until
-/// the reset, or for a while ([`Plan::off_us`]) of the bus's time, then
-/// raises it again, with CS# high until the driver's next command. While
-/// the rail is down, CS# is held low and only zeros are clocked out, so
-/// that the pins feed the chip as little as they can, and the bytes
-/// exchanged are what DO reads from a chip that drives nothing.
+/// moment ([`Plan::bus`]), between two bytes of whatever command it falls
+/// in, and every pin to the chip low with it, so that none feeds the
+/// chip through its protection diodes.
+///
+/// For a while ([`Plan::off_us`]), the driver waits as a supply dip
+/// would hold it, the rail comes up again, CS# goes back high if no
+/// command was under way, and the driver goes on with the bus as it is:
+/// a chip whose supply fell comes up ignoring the command it was in, and
+/// one whose supply held up goes on with it, as across a real dip. Until
+/// the reset, the driver goes on with nothing clocked, as a chip would
+/// that drives nothing: each byte takes its time and reads as DO's
+/// pull-down leaves it.
 pub struct Railed<'p, B, S> {
     bus: B,
     supply: S,
     plan: &'p Plan,
+    /// The rail down until the reset.
     down: bool,
-    /// The bus's time left until a rail down for a while comes up.
-    up_in: Option<u32>,
-    /// Back within a command: CS# stays high until the next.
-    lost: bool,
+    /// Within a command: CS# low.
+    selected: bool,
+    /// The command under way reads the status.
+    status: bool,
+    /// What is left uncounted of the typical time of the program or erase
+    /// last started.
+    writing: u32,
     /// The command under way, its first four bytes, and how many came.
     command: [u8; 4],
     taken: usize,
@@ -615,8 +635,9 @@ impl<'p, B: Bus, S: Supply<B>> Railed<'p, B, S> {
             supply,
             plan,
             down: false,
-            up_in: None,
-            lost: false,
+            selected: false,
+            status: false,
+            writing: 0,
             command: [0; 4],
             taken: 0,
             doing: (Op::Read, 0),
@@ -630,31 +651,24 @@ impl<'p, B: Bus, S: Supply<B>> Railed<'p, B, S> {
 
     fn off(&mut self) {
         self.supply.off(&mut self.bus);
-        self.bus.select();
     }
 
-    /// Count `us` of the bus: drop the rail if the moment falls in them,
-    /// and raise it once a while down has passed.
+    /// Count `us` of the bus, and drop the rail if the moment falls in
+    /// them.
     fn spent(&mut self, us: u32) {
-        if let Some(left) = self.up_in {
-            match left.checked_sub(us).filter(|&l| l > 0) {
-                Some(l) => self.up_in = Some(l),
-                None => {
-                    self.up_in = None;
-                    self.down = false;
-                    self.lost = true;
-                    self.supply.on(&mut self.bus);
-                }
-            }
-            return;
-        }
         if self.down || !self.plan.bus(us, self.doing) {
             return;
         }
         self.off();
-        self.down = true;
-        if self.plan.stop == Stop::RailWhile {
-            self.up_in = Some(self.plan.off_us());
+        match self.plan.stop {
+            Stop::RailWhile => {
+                self.bus.delay_us(self.plan.off_us());
+                self.supply.on(&mut self.bus);
+                if !self.selected {
+                    self.bus.deselect();
+                }
+            }
+            Stop::Rail | Stop::Reset => self.down = true,
         }
     }
 }
@@ -662,19 +676,36 @@ impl<'p, B: Bus, S: Supply<B>> Railed<'p, B, S> {
 impl<B: Bus, S: Supply<B>> Bus for Railed<'_, B, S> {
     fn select(&mut self) {
         self.taken = 0;
-        self.lost = false;
+        self.selected = true;
         if !self.down {
             self.bus.select();
         }
     }
 
     fn deselect(&mut self) {
-        if !self.down && !self.lost {
+        self.selected = false;
+        if !self.down {
             self.bus.deselect();
+        }
+        if self.taken == self.command.len() {
+            self.writing = match self.command[0] {
+                ext_flash::PAGE_PROGRAM => PROGRAM_TYP_US,
+                ext_flash::SECTOR_ERASE => ERASE_TYP_US,
+                _ => self.writing,
+            };
         }
     }
 
     fn transfer(&mut self, out: u8) -> u8 {
+        if self.taken == 0 {
+            self.status = out == ext_flash::READ_STATUS;
+            // Any other command comes once the write has ended: the rest of
+            // its typical time counts now.
+            if !self.status && self.writing > 0 {
+                let rest = core::mem::take(&mut self.writing);
+                self.spent(rest);
+            }
+        }
         if self.taken < self.command.len() {
             self.command[self.taken] = out;
             self.taken += 1;
@@ -689,17 +720,26 @@ impl<B: Bus, S: Supply<B>> Bus for Railed<'_, B, S> {
                 }
             }
         }
-        let back = match self.down || self.lost {
-            true => self.bus.transfer(0),
+        let back = match self.down {
+            true => {
+                self.bus.delay_us(ext_flash::BYTE_US);
+                DO_PULLED
+            }
             false => self.bus.transfer(out),
         };
-        self.spent(ext_flash::BYTE_US);
+        if !self.status {
+            self.spent(ext_flash::BYTE_US);
+        }
         back
     }
 
+    /// Only a wait for a program or an erase counts, up to its typical
+    /// time.
     fn delay_us(&mut self, us: u32) {
         self.bus.delay_us(us);
-        self.spent(us);
+        let part = us.min(self.writing);
+        self.writing -= part;
+        self.spent(part);
     }
 }
 

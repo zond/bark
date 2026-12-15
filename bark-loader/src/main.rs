@@ -230,23 +230,25 @@ fn swap<I: NorFlash, B: Bus, K, X: NorFlash>(
 
 /// A bench loader's hold on the external flash's supply: the rail, and
 /// WP# and HOLD#, which with it high would feed the chip through its
-/// protection diodes while it is down.
+/// protection diodes while it is down, as CS#, CLK and DI would.
 struct Rail {
     rail: RailPins,
     held: Held,
 }
 
-impl<B: Bus> Supply<B> for Rail {
-    fn off(&mut self, _: &mut B) {
+impl Supply<bark_board::flash::Bus> for Rail {
+    fn off(&mut self, bus: &mut bark_board::flash::Bus) {
         self.rail.0.set_low();
         self.rail.1.set_low();
         self.held.drive(Level::Low);
+        bus.cs.set_low();
+        bus.clk.set_low();
+        bus.di.set_low();
     }
 
-    fn on(&mut self, bus: &mut B) {
+    fn on(&mut self, bus: &mut bark_board::flash::Bus) {
         self.rail.0.set_high();
         self.rail.1.set_high();
-        bus.deselect();
         bus.delay_us(RAIL_SETTLE_US);
         self.held.drive(Level::High);
     }

@@ -361,32 +361,48 @@ fn a_swap_back_cut_half_way_through_an_operation_for_boots() {
     both_levels(true, When::Half, Gone::TwoBoots);
 }
 
-/// The fake chip's supply under a bench loader that drops its rail.
-struct FakeSupply;
+/// The fake chip's supply under a bench loader that drops its rail: cut
+/// with it, or, where the rail holds up longer than the drop, as the
+/// chip's few microamperes leave it, powered throughout.
+struct FakeSupply {
+    holds: bool,
+}
 
 impl Supply<Fake> for FakeSupply {
     fn off(&mut self, chip: &mut Fake) {
-        chip.cut();
+        if !self.holds {
+            chip.cut();
+        }
     }
 
     fn on(&mut self, chip: &mut Fake) {
-        chip.restore();
-        chip.deselect();
+        if !self.holds {
+            chip.restore();
+        }
         chip.delay_us(ext_flash::RAIL_SETTLE_US);
     }
 }
 
-/// One boot of a loader that drops the rail, its plan from `draw`: what
-/// it did, and the chip after it, powered down by the reset.
-fn boot_railed(internal: &Internal, mut fake: Fake, draw: u32) -> (Fake, Result<Boot, FlashError>) {
-    fake.restore();
+/// One boot of a loader that drops the rail, its plan from `draw`, the
+/// rail holding up if `holds`: what it did, and the chip after it. The
+/// reset lets CS# go high, and powers the chip down unless the rail holds.
+fn boot_railed(
+    internal: &Internal,
+    mut fake: Fake,
+    draw: u32,
+    holds: bool,
+) -> (Fake, Result<Boot, FlashError>) {
+    if !holds || fake.absent {
+        fake.restore();
+    }
     let plan = Plan::rail(draw);
-    let mut chip = Chip::new(Railed::new(fake, FakeSupply, &plan));
+    let mut chip = Chip::new(Railed::new(fake, FakeSupply { holds }, &plan));
     let found = chip.find().is_ok();
     let chip = Mutex::new(RefCell::new(chip));
     let mut page = [0u8; PAGE as usize];
     let boot = prepare_railed(internal, found.then_some(&chip), &mut page, &plan);
-    let (fake, _) = chip.into_inner().into_inner().into_bus().into_inner();
+    let (mut fake, _) = chip.into_inner().into_inner().into_bus().into_inner();
+    fake.deselect();
     (fake, boot)
 }
 
@@ -422,7 +438,7 @@ fn a_dropped_rail_never_lets_a_wrong_image_boot() {
             let mut last = None;
             for _ in 0..4 {
                 let d = draw();
-                let (c, boot) = boot_railed(&flash, chip, d);
+                let (c, boot) = boot_railed(&flash, chip, d, false);
                 chip = c;
                 let what = std::format!("back {back}, round {round}, draw {d:#x}");
                 if let Ok(boot) = boot {
@@ -450,4 +466,78 @@ fn a_dropped_rail_never_lets_a_wrong_image_boot() {
     // Every kind fell, most draws within the phase, many inside a read.
     assert!(fell.iter().all(|&n| n >= 5), "{fell:?}");
     assert!(in_reads >= 30, "{in_reads}");
+}
+
+/// A bench round as the board runs it: `b` staged over `a`, swapped in,
+/// not confirmed, swapped back, each boot drawing its plan afresh; the
+/// rail falling with the drop, or holding up through it.
+fn a_round_under_the_rail_loader(holds: bool) {
+    let (a, b) = (a(), b());
+    let mut x = 0x9e37_79b9_u32;
+    for round in 0..200 {
+        let start = before_the_swap(&a, &b);
+        let flash = internal(&start.internal);
+        let mut chip = start.chip.clone();
+        let mut seen = std::vec::Vec::new();
+        for _ in 0..30 {
+            x ^= x << 13;
+            x ^= x >> 17;
+            x ^= x << 5;
+            let (c, boot) = boot_railed(&flash, chip, x, holds);
+            chip = c;
+            seen.push((x, boot));
+            if let Ok(boot) = boot {
+                boots_whole(
+                    &flash,
+                    boot,
+                    &a,
+                    &b,
+                    &std::format!("round {round}: {seen:x?}"),
+                );
+            }
+            if boot == Ok(Boot::Reverted) {
+                break;
+            }
+        }
+        assert_eq!(
+            seen.last().map(|s| s.1),
+            Some(Ok(Boot::Reverted)),
+            "round {round}: {seen:x?}"
+        );
+    }
+}
+
+#[test]
+fn a_round_under_a_rail_that_falls_ends() {
+    a_round_under_the_rail_loader(false);
+}
+
+#[test]
+fn a_round_under_a_rail_that_holds_up_ends() {
+    a_round_under_the_rail_loader(true);
+}
+
+/// A moment drawn at the very end of a phase's time as a dropped rail
+/// counts it still falls in the phase, on a chip at its typical times and
+/// on a faster one: the count does not hang on the chip's speed.
+#[test]
+fn a_rail_drop_drawn_last_falls_in_the_phase() {
+    let (a, b) = (a(), b());
+    for fast in [false, true] {
+        for back in [false, true] {
+            let start = match back {
+                false => before_the_swap(&a, &b),
+                true => before_the_swap_back(&a, &b),
+            };
+            let flash = internal(&start.internal);
+            let mut chip = start.chip.clone();
+            chip.fast = fast;
+            let (_, boot) = boot_railed(&flash, chip, u32::MAX, false);
+            let noted = recorded(&flash).unwrap()[usize::from(back)].unwrap();
+            assert!(
+                noted.fell.is_some(),
+                "fast {fast}, back {back}: {noted} {boot:?}"
+            );
+        }
+    }
 }

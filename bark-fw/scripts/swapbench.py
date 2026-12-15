@@ -14,9 +14,9 @@ once in each swap and once in each swap back at a moment it draws, and a
 console image of version 1; puts the board in its bootloader with the
 1200-baud touch and copies the two to it. With --rail the loader is built
 with BARK_LOADER_BENCH=rail: at its moment it drops the external flash's
-rail inside whatever command falls there, until the reset or for 1, 3,
-10, 30 or 100 ms, drawn alike, and goes on, so that the swap meets a chip
-that lost its supply part way. Then it runs the rounds, in turn:
+rail between two bytes of whatever command falls there, until the reset
+or for 1, 3, 10, 30 or 100 ms, drawn alike, and goes on, so that the swap
+meets a chip that lost its supply part way. Then it runs the rounds, in turn:
 
     up     a console image one version above the running one: the swap is
            cut once, the next boot ends it, and the new version confirms;

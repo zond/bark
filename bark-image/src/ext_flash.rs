@@ -51,7 +51,7 @@ pub const JEDEC_ID: [u8; 3] = [0xBA, 0x60, 0x15];
 // Commands (datasheet, "Commands listing").
 const WRITE_ENABLE: u8 = 0x06;
 const WRITE_DISABLE: u8 = 0x04;
-const READ_STATUS: u8 = 0x05;
+pub(crate) const READ_STATUS: u8 = 0x05;
 pub(crate) const READ: u8 = 0x03;
 pub(crate) const PAGE_PROGRAM: u8 = 0x02;
 pub(crate) const SECTOR_ERASE: u8 = 0x20;
