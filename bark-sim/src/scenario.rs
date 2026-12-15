@@ -1001,7 +1001,7 @@ impl Default for Installs {
             over_s: 3600.0,
             share: 1.0,
             away: AwayForm::Measured,
-            error_ms: 35.0,
+            error_ms: 17.0,
         }
     }
 }
