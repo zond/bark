@@ -257,7 +257,7 @@ seconds left of a wait, rounded up, and why, and notifies it:
 
 | why | | wait |
 |---|---|---|
-| 0 | busy | what the refusal asked, counting down to 0; the node takes no message from the phone until it is over |
+| 0 | busy | what the refusal asked, or one ban, 1.58 s, for a message to the node itself while its inbox is full; counting down to 0; the node takes no message from the phone until it is over |
 | 1 | no neighbour | 0; ready is set again once the node has a live neighbour |
 | 2 | no way | 0 |
 

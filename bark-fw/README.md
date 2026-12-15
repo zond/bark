@@ -422,7 +422,7 @@ needs the chip.
 |---|---|
 | an image over the mesh | none taken, `no store this boot` (Updates, below) |
 | an image from a phone | a begin refused, 7, flash (spec "Updates from the phone") |
-| the mailbox | none: no phone makes the node its home, a write of one answered 0x80, not ready; what arrives for the node stays in the core's inbox, and once that is full the core refuses what else comes for it (spec "Receiving DATA"); what the inbox holds is lost if the node reboots |
+| the mailbox | none: no phone makes the node its home, a write of one answered 0x80, not ready; what arrives for the node stays in the core's inbox, and once that is full the core refuses what else comes for it, and gives a phone's message to the node itself back, busy (spec "Receiving DATA"); what the inbox holds is lost if the node reboots |
 | carried and tables | at a reboot what the core holds and its tables are lost, each message logged by its ID |
 | the discharge log | no samples kept |
 

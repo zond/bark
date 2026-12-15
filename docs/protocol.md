@@ -762,7 +762,7 @@ end:
 
 | why | |
 |---|---|
-| busy | refused, with the wait the refusal asks: a sleepy node's, refused by its anchor ([a sleepy node's own message](#a-sleepy-nodes-own-message)), or a relay's, refused by its own gate (roadmap D29, D54) |
+| busy | refused, with the wait the refusal asks: a sleepy node's, refused by its anchor ([a sleepy node's own message](#a-sleepy-nodes-own-message)), or a relay's, refused by its own gate; or for the node's own application while its inbox is full ([receiving DATA](#receiving-data); roadmap D29, D54, D307) |
 | no neighbour | it never left the node: no live neighbour is left, or none took it ([receiving DATA](#receiving-data), [return to parent](#return-to-parent)) |
 | no way | its search came back to the node with nowhere left to go ([return to parent](#return-to-parent)) |
 
@@ -924,9 +924,9 @@ message keeps its place in the send queue and is routed again with three
 fresh attempts, round the refuser ([next hop](#next-hop), Refusers;
 roadmap D110). A sleepy node's own message goes back to its application
 instead ([a sleepy node's own message](#a-sleepy-nodes-own-message)). A
-refused return goes on as a forward. A refused delivery waits the told
-wait and keeps the unanswered transmissions it made before the refused
-one, which was answered.
+refused return goes on as a forward. A refused delivery, as an
+unanswered one, leaves its node's messages waiting for the node's next
+beat ([delivery](#delivery); roadmap D307).
 
 **The told wait.** Unit: a **ban**, 1.58 s = 155.5 ms / 9.83 %, the time
 the bucket takes to refill a full frame and its ACK
@@ -959,8 +959,8 @@ place, rounded up to a code, places at least a ban apart. The wait told:
   time is the neighbour's ([neighbour table](#neighbour-table)), or, if
   longer, how long the longest-waiting message queued for it has waited
   since the neighbour last took one, its refusals' waits aside.
-- *For want of anything else*, a place for the message's record or in the
-  delivery queue: one ban, in the room's line.
+- *For want of anything else*, a place for the message's record, in the
+  delivery queue or in the inbox: one ban, in the room's line.
 - In every case, never less than the rest of the ban on the packet's next
   hop, rounded down and without a place in line.
 
@@ -1062,7 +1062,8 @@ Exceptions:
   owner while it flushes ([sleepy nodes](#sleepy-nodes), Turning sleepy).
 
 A message whose destination is the sending node's own address is delivered
-there without entering the search (roadmap D21).
+there without entering the search, or given back to the application while
+the inbox is full ([receiving DATA](#receiving-data); roadmap D21, D307).
 
 The addressed node delivers the message to its application. Any other
 owner queues it for the addressed node ([delivery queue](#delivery-queue))
@@ -1237,8 +1238,8 @@ depends on what the packet gives it to do:
   only live neighbour is the sleepy node that offers it takes it, and the
   search ends as in [return to parent](#return-to-parent).
   - From its own application a node takes one message at a time, until its
-    first hop takes it or it goes to wait in the delivery queue for a
-    refuser about to turn sleepy
+    first hop takes it, it ends here in the inbox or the delivery queue, or
+    it goes to wait in the delivery queue for a refuser about to turn sleepy
     ([delivery queue](#delivery-queue)); its phones take turns ([sending](phone-link.md#sending)). It
     takes one while it holds none, is not about to reboot into a new
     image ([updates over the mesh](#updates-over-the-mesh), the install), has a live neighbour,
@@ -1257,12 +1258,19 @@ depends on what the packet gives it to do:
   - One it still holds when its last live neighbour is gone goes back to
     the application, no neighbour, unless a frame of its hand-over has
     gone out; then the hand-over's own end decides (roadmap D244).
-  - One from its own application for a sleepy node it holds for, when the
-    delivery queue is full, is kept aside until the queue has a place.
+  - One from its own application that ends at this node goes, for another
+    node, to the delivery queue, and while that is full is **set aside**
+    until it has a place: one comes free, or the queue's oldest turns
+    stale and gives its place up, within a delivery TTL
+    ([delivery queue](#delivery-queue)). The node holds it meanwhile, and
+    it needs no neighbour. One for the node's own ID, while the inbox is
+    full, goes back to the application, busy, with one ban's wait, as a
+    refusal for want of a place tells: only a confirmation frees a place
+    there, and the node cannot tell when one will come (roadmap D307).
 - **Something to deliver.** Taken only if the bucket holds the reply
   reserve and an ACK and there is room: in the delivery queue for another
-  node, in the inbox for its own application
-  ([delivery queue](#delivery-queue), [receiving](phone-link.md#receiving)).
+  node, beyond the place of a message set aside (above), and in the inbox
+  for its own application ([delivery queue](#delivery-queue), [receiving](phone-link.md#receiving)).
 - **No work**, cases 1, 3, 4 and 6 below: answered, taken or seen, even
   when it would refuse work.
 
@@ -1457,7 +1465,7 @@ Outside those conditions:
 | a hand-over | at most 3.15 s: three attempts of 738.6 ms (500 ms of listen-before-talk, a 138.6 ms frame, the 100 ms ACK timeout) and the retry waits, 311 + 622 ms ([hand-over](#hand-over)); a channel that stays busy adds wait but no airtime |
 | a neighbour that does not answer | at most 11 failed hand-overs, 33 frames, at a relay: until it leaves the table 390 s after its last heartbeat or answer, with bans of 1.58, 3.16, 6.3, 12.7, 25.3 and 50.6 s, 100 s in all, then of 61 s |
 | a message held on one neighbour that does not answer | at most 14.2 s: two bans, 1.58 and 3.16 s, and three hand-overs; then the neighbour is demoted. One that answers this relay between failures holds it while its bans last ([bans](#bans)) |
-| life | no bound by time on its way ([overload waits](#overload-waits)); then in its owner's delivery queue until its node takes it or, once stale, its place is needed ([delivery queue](#delivery-queue)) |
+| life | no bound by time on its way ([overload waits](#overload-waits)); then in its owner's delivery queue until its node takes it or, once stale, its place is needed, and in its node's inbox until the application confirms it ([delivery queue](#delivery-queue)) |
 | cost of a search | each link between two relays at most two hand-overs that succeed from each end, a send and a return, or one frame and its seen answer; a split adds a round trip; the wrong-hop cap ends a search after 32 hand-overs away from its destination, by default (roadmap D36, D220, D290) |
 | message records | at most 649 per relay, below |
 | state per relay | the RAM budget of [implementation notes](node.md#implementation-notes) |
@@ -1555,7 +1563,7 @@ search starts here, with no parent: with no neighbour at all it waits for
 one, routed again every 60 s, and with no candidate left, as when the
 anchor returns it, it is dropped
 ([overload waits](#overload-waits); roadmap D31). A message from its own
-application kept aside for a full delivery queue
+application set aside for a full delivery queue
 ([receiving DATA](#receiving-data)) goes back into its send queue in the
 place it kept, and is searched for from here as a sleepy node's own
 ([a sleepy node's own message](#a-sleepy-nodes-own-message)).
@@ -1815,7 +1823,7 @@ beat in its **heard table**:
 | | |
 |---|---|
 | size | 256 entries, by ID: the sleepy nodes whose beats a relay on a roof can decode at the design density ([capacity and sizing](#capacity-and-sizing)). A roof's 2 dB of noise leaves 127 dB of the budget; a beat sent indoors loses a wall, 14.4 dB, and 25.2 dB in its first metre, and the 87.4 dB left reach 10^(87.4 / 36) = 268 m. The spread of 7.2 dB widens the mean area by e^(2 (7.2 ln 10 / 36)²) = 1.53, to 1.53 × π × 0.268² = 0.35 km², where 714 users a km² have 246 nodes. 256 holds them all even when every one beats on the relay's own channel (roadmap D300). The delivery queue is sized from it ([delivery queue](#delivery-queue)) |
-| each entry | the node's home channel; until when it listens ([delivery](#delivery)); whether a delivery to it went unanswered since its last beat |
+| each entry | the node's home channel; until when it listens ([delivery](#delivery)); whether a delivery to it went unanswered or was refused since its last beat, and until when the last refusal's told wait lasts |
 | kept | two beat periods, the delivery TTL, after the last frame heard from the node: a beat, its own DATA, whose `aux` also names its home channel ([packet sender](#packet-sender)), or its ACK of a delivery (roadmap D53) |
 | when full | a newcomer takes the place of an expired entry, else of the one heard longest ago (roadmap D61). That node's messages then wait for its next beat, at most a beat period, 300 s, which takes a place again: a delay, no loss |
 
@@ -1833,7 +1841,8 @@ nodes, 23 texts a day each ([capacity and sizing](#capacity-and-sizing)),
 | counts | its record's highest counts as it enters the queue ([message records](#message-records)), raised by every later copy ([receiving DATA](#receiving-data)); they outlive the record ([hop count](#hop-count)) |
 | stale | queued the delivery TTL ago or longer; it stays, and goes at its node's next beat as any other |
 | a message arriving at a full queue | takes the place of the oldest stale message, else of a return held for a sleepy parent ([return to parent](#return-to-parent)); with neither, a message for another node is refused ([receiving DATA](#receiving-data)) |
-| **inbox** | every node, sleepy or not, keeps the messages for its own application, 23 of them, each until the application confirms it ([receiving](phone-link.md#receiving)). None makes way, whatever its age: a message for a full inbox is refused ([receiving DATA](#receiving-data)) |
+| the application's own message set aside ([receiving DATA](#receiving-data)) | goes in first: the first place that comes free, or that a stale message or a held return would give up, is its own, and a message arriving meanwhile is taken only for a place left beyond it. No DATA is taken, then, for a place the set-aside message fills |
+| **inbox** | every node, sleepy or not, keeps the messages for its own application, 23 of them, each until the application confirms it ([receiving](phone-link.md#receiving)). None makes way, whatever its age: a DATA for a full inbox is refused, and the application's own message to this node given back busy ([receiving DATA](#receiving-data)) |
 
 A queued message goes to the send queue one per node at a time, oldest
 first: when it arrives, when the node beats, when the node takes the one
@@ -1843,8 +1852,8 @@ a place in the regular room ([send queue](#send-queue)) and, in the
 bucket, its own frame and the reply reserve, not the airtime of everything
 queued (roadmap D55). One the bucket cannot fit yet goes the moment the
 bucket will. One whose node has stopped listening by the time its
-hand-over would start waits for the next beat. A failed delivery counts no
-failure against anyone.
+hand-over would start waits for the next beat. A delivery failed or
+refused counts no failure against anyone.
 
 **A neighbour about to turn sleepy.** A message refused by a neighbour
 whose last heartbeat told it leaving, where the message may end
@@ -1889,7 +1898,7 @@ attempts.
 | after each DATA the node takes | it listens one hand-over more, 3.15 s; the holder sends the next message for it then |
 | end | a hand-over's time with no DATA for it: back to duty-cycled receive |
 | the holder's bucket | once it would keep the next message past the hand-over, the node leaves its window and the rest wait for its next beat ([duty cycle cap](#duty-cycle-cap)) |
-| a delivery unanswered | marks the node out of its window; its messages wait for its next beat |
+| a delivery unanswered or refused | ends its hand-over and marks the node out of its window; its messages wait for its next beat, after a refusal the first heard once the told wait is over ([bans](#bans)), and then go with fresh attempts: a node that refuses is offered one message a beat, however many wait for it (roadmap D307) |
 
 **Outside the window, with the long preamble.** A message for a node the
 holder hears, outside the node's window, goes at once as DATA with the
@@ -1898,8 +1907,9 @@ long preamble
 the node's oldest first and one at a time, while the holder spares the
 long frame ([next hop](#next-hop)). Once the node has taken one, it
 listens a hand-over more, and what follows goes with the ordinary
-preamble. One that goes unanswered marks the node out of reach, and its
-messages wait for its next beat (roadmap D112).
+preamble. One that goes unanswered or is refused marks the node out of
+reach, and its messages wait for its next beat as in the window (roadmap
+D112, D307).
 
 **Power.** A sleepy node with an anchor listens 3.39 s after each beat,
 3.15 s after each message it takes, and about a second a rotation for its
@@ -1915,15 +1925,17 @@ not counted (roadmap D47, D48, D50, D58, D92). How long a cell lasts:
   in its delivery queue it has not flushed before once, as DATA with the
   long preamble on the channel its node listens on, from the heard table,
   else the neighbour table, else its own home channel: one attempt,
-  through the bucket as any send. A message whose ACK comes is done; the
-  rest go at their nodes' beats until the relay turns sleepy and hands
-  them on, or stay queued if the leave ends without the turn
+  through the bucket as any send, each whatever the others' answers. A
+  message whose ACK takes it is done; the rest, refused or unanswered, go
+  at their nodes' beats until the relay turns sleepy and hands them on, or stay queued if the leave ends without the turn
   ([sleepy nodes](#sleepy-nodes), Turning sleepy). A full queue is 41 × 372.8 ms =
   15.3 s of airtime.
 - **A node heard as a relay.** A holder that hears a heartbeat that tells
   a relay from a node it holds messages for, carried or not, sends them at once, one after the other, ordinary preamble, on the
-  home channel the heartbeat names (roadmap D66). Each is done on its ACK;
-  unanswered ones wait for the node's next heartbeat or beat heard.
+  home channel the heartbeat names (roadmap D66). Each is done on its ACK
+  that takes it; one unanswered or refused, and those not yet sent, wait
+  for the node's next heartbeat or beat heard, after a refusal the first
+  once the told wait is over.
 
 ### A sleepy node's own message
 
