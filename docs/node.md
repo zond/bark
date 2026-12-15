@@ -209,8 +209,8 @@ rounded up. The boards' searches made 47 to 49 reads on the mean.
 The node then reads Control_status_1 to Years in one transfer, twice,
 and takes the edge only if the new second is the old one's next, the two
 reads are alike, their seconds are the new second, the voltage-low flag
-is clear, and they ended within the shortest second of the read that
-showed the new second. If the edge is refused, or the second part saw no
+is clear, and they ended before the next edge could come, as the second
+part's start is reckoned. If the edge is refused, or the second part saw no
 change, or its first read already showed the new second, the node makes
 one more attempt at the next edge, again reading nothing until it is
 due. If that fails too, there is no reading. A chip whose seconds never
