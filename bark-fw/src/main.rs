@@ -585,9 +585,10 @@ async fn node_radio(n: NodeRadio) {
             clock_chip::start(clock_chip::Start { awaits });
             // A reboot the node closed for is measured on the clock chip
             // before the core's first event: about a second and a half,
-            // at most about 3.02 s (`docs/node.md`, "Where it runs"), in which a
-            // relay would send nothing anyway (spec "Heartbeat", first
-            // slot).
+            // at most 3.03 s (`docs/node.md`, "Where it runs"). The time
+            // away is measured to after the wait, and a relay's kept slot
+            // that fell within it is skipped, never sent early or late
+            // (`bark-proto`, `relay/back.rs`, `Node::first_slot_kept`).
             let c2 = match awaits {
                 true => clock_chip::reading().await,
                 false => None,
