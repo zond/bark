@@ -969,15 +969,18 @@ confirmed itself.
   confirmed late would be placed twice), at most 498.5 ms in all; an exchange a phone begins
   meanwhile is cut by the reset. Power that stops allowing the swap
   opens it again, `update: the power allows no swap: open until it
-  does`. What the core still holds then goes into the carried region
-  of the external flash, `carry: id=... kept across the reboot` for
-  each, and after the reboot, once the tables are back, into the core
-  where it was, with its count, its parent and its age, `carry: N
-  messages put back`; the application's own message, if the node held
-  one, is offered again ahead of the phone's message and the mailbox's
-  replies, `carry: id=... offered again`, and the region is erased once
-  all are back (`src/carry.rs`, roadmap D201). Its neighbour table and
-  its message records go last
+  does`. What the core still holds then goes into the carried region of
+  the external flash, `carry: id=... kept across the reboot` for each,
+  and after the reboot, once the tables are back, into the core where it
+  was, with its count, its parent and its age, `carry: N messages put
+  back`; the application's own message, if the node held one, is offered
+  again ahead of the phone's message and the mailbox's replies, `carry:
+  id=... offered again`. The region then holds that message alone until
+  the core takes it, `carry: id=... kept alone until the core takes it`,
+  and is erased once it has, or at once with no such message, `carry:
+  nothing to keep; N slots erased`, so that a later reset puts back that
+  message at most (`src/carry.rs`, roadmap D201). Its neighbour table
+  and its message records go last
   into the tables region, `tables: N neighbours and M records kept
   across the reboot`, and at the first boot of the new image back to the
   core, aged by the time away, `tables: N of N neighbours and M of M

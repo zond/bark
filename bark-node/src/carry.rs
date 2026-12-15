@@ -200,6 +200,40 @@ pub fn slots<'a>(
         .chain(held.filter_map(|m| encode(&m)).take(HELD_MAX))
 }
 
+/// What a node does to its region of slots, so that it holds what a reset
+/// would put back and nothing else: the slots for what the core holds at a
+/// reboot into a new image, and after the boot the application's own
+/// message alone, until the core takes it. A slot left from an earlier
+/// reboot would put back again what was sent, delivered or placed since.
+pub enum Tidy<I> {
+    /// It holds them already: nothing, or the own message alone, in its
+    /// first slot.
+    Leave,
+    /// It holds slots and none is wanted: erase those.
+    Erase,
+    /// Erase the whole region, then write these, the own message first.
+    Write(I),
+}
+
+/// The step that leaves the region holding the slots for `own`, the
+/// application's own message, and `held`, what the core holds, and no
+/// other, from the `written` slots it holds from its start. An own
+/// message wanted is always one the region holds, so a region of one slot
+/// and nothing else wanted holds it.
+pub fn tidy<'a>(
+    written: usize,
+    own: Option<[u8; SLOT_LEN]>,
+    held: impl Iterator<Item = Held<'a>> + 'a,
+) -> Tidy<impl Iterator<Item = [u8; SLOT_LEN]> + 'a> {
+    let mut held = slots(None, held).peekable();
+    let more = held.peek().is_some();
+    match (own.is_some(), more, written) {
+        (false, false, 0) | (true, false, 1) => Tidy::Leave,
+        (false, false, _) => Tidy::Erase,
+        _ => Tidy::Write(own.into_iter().chain(held)),
+    }
+}
+
 /// The slot the message after one written to `slot` takes: the next,
 /// unless the write failed and left the slot erased, which would end the
 /// slots at the boot ([`erased`]) and lose every one after it, so the
@@ -380,6 +414,44 @@ mod tests {
         assert_eq!(slots(None, more).count(), HELD_MAX);
         assert_eq!(decode(&written[1]).unwrap().payload, b"held");
         assert_eq!(slots(None, core::iter::empty()).count(), 0);
+    }
+
+    fn step(written: usize, own: bool, held: &[Held<'_>]) -> &'static str {
+        let own = own.then(|| encode(&held_own()).unwrap());
+        match tidy(written, own, held.iter().copied()) {
+            Tidy::Leave => "leave",
+            Tidy::Erase => "erase",
+            Tidy::Write(s) => match s.count() {
+                1 => "write one",
+                _ => "write more",
+            },
+        }
+    }
+
+    fn held_own() -> Held<'static> {
+        held(b"own", HeldAt::Own { tag: 3 })
+    }
+
+    /// The region is erased whenever it holds slots and nothing is
+    /// wanted, and written again whenever it would hold another slot than
+    /// the one own message wanted.
+    #[test]
+    fn the_region_holds_what_is_wanted_and_nothing_else() {
+        let forward = held(
+            b"on",
+            HeldAt::Forward {
+                parent: None,
+                place: 0,
+            },
+        );
+        assert_eq!(step(0, false, &[]), "leave");
+        assert_eq!(step(3, false, &[]), "erase");
+        // The own message alone, which a region of one slot holds.
+        assert_eq!(step(1, true, &[]), "leave");
+        assert_eq!(step(4, true, &[]), "write one");
+        assert_eq!(step(0, false, &[forward]), "write one");
+        assert_eq!(step(1, true, &[forward]), "write more");
+        assert_eq!(step(5, false, &[forward, forward]), "write more");
     }
 
     /// A program that fails may write all, part or none of its slot; the
