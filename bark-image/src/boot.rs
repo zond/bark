@@ -8,7 +8,11 @@
 //! state page only once it is whole, so a power cut is taken up again from
 //! the copy it stopped; an image not confirmed by the next boot is swapped
 //! back the same way. This module adds the check of the staged image
-//! against the header in [`RECORD`] before the swap starts.
+//! against the header in [`RECORD`] before the swap starts, and of the
+//! image a swap or a swap back leaves in [`ACTIVE`] before it starts:
+//! a copy can go wrong without a flash reporting it, through a sag in
+//! the external flash's supply too small to reset it
+//! (`docs/chip-silent-2026-12-15.md`).
 
 use core::cell::RefCell;
 
@@ -89,6 +93,15 @@ pub enum Boot {
     Trial,
     /// Swapped the previous image back, the new one not having confirmed.
     Reverted,
+    /// Swapped in the staged image, which then did not hash to its
+    /// header: the swap copied it wrongly, and the previous image was
+    /// swapped back at once, never having started it.
+    BadCopy,
+    /// The image a swap back put in place does not hash to the header the
+    /// record kept for it: nothing whole is left to start. The loader
+    /// starts nothing and resets, at every boot, until a person loads an
+    /// image through the board's bootloader.
+    BackNotWhole,
     /// Refused the staged image and boots the running one.
     Refused(Refusal),
     /// Boots the image a swap put in place, again on trial: the swap back
@@ -109,9 +122,11 @@ pub enum Refusal {
 }
 
 /// The loader's work at a boot: check a staged image against its record,
-/// then swap, go on with a swap a power cut stopped, or swap back.
-/// `external` is `None` if the external flash failed its presence check
-/// ([`without_chip`]). `page` is the copy buffer.
+/// then swap, go on with a swap a power cut stopped, or swap back; and
+/// start no image a swap or a swap back put in place that does not hash
+/// to its header ([`unswapped`]). `external` is `None` if the external
+/// flash failed its presence check ([`without_chip`]). `page` is the copy
+/// buffer.
 pub fn prepare<I: NorFlash, E: NorFlash>(
     internal: &Shared<I>,
     external: Option<&Shared<E>>,
@@ -128,13 +143,12 @@ fn prepare_with<I: NorFlash, E: NorFlash>(
     page: &mut [u8; PAGE as usize],
     before_copy: impl FnOnce(&Shared<I>) -> Result<(), FlashError>,
 ) -> Result<Boot, FlashError> {
-    let before = state(internal)?;
-    if before != State::Swap {
-        return Ok(Boot::Normal);
+    if state(internal)? != State::Swap {
+        return unswapped(internal, page);
     }
     let external = match external {
         Some(external) => external,
-        None => return without_chip(internal),
+        None => return without_chip(internal, page),
     };
     if let Err(why) = check(internal, external, page)? {
         return refuse(internal, why);
@@ -145,21 +159,82 @@ fn prepare_with<I: NorFlash, E: NorFlash>(
         dfu: part(external, DFU),
         state: part(internal, STATE),
     };
-    BootLoader::new(config).prepare_boot(page)?;
-    Ok(match state(internal)? {
-        State::Swap => Boot::Trial,
-        _ => Boot::Reverted,
+    let mut loader = BootLoader::new(config);
+    loader.prepare_boot(page)?;
+    if state(internal)? == State::Revert {
+        return back(internal, page, Boot::Reverted);
+    }
+    // The swap is whole. A header that no longer decodes cannot vouch for
+    // the image either.
+    if whole(internal, HEADER_AT, page)? == Some(true) {
+        return Ok(Boot::Trial);
+    }
+    // The swap back now, as the next boot would do it: the staged image
+    // is gone from the external flash, which holds the previous one.
+    loader.prepare_boot(page)?;
+    back(internal, page, Boot::BadCopy)
+}
+
+/// [`prepare`] at a boot with no swap asked for ([`swap_requested`]),
+/// which needs no external flash: after a swap back, until the image back
+/// has started, [`back`]; else [`Boot::Normal`].
+pub fn unswapped<I: NorFlash>(
+    internal: &Shared<I>,
+    page: &mut [u8; PAGE as usize],
+) -> Result<Boot, FlashError> {
+    match state(internal)? {
+        State::Revert => back(internal, page, Boot::Normal),
+        _ => Ok(Boot::Normal),
+    }
+}
+
+/// After a swap back: `done` if the image back hashes to the header the
+/// record kept for it, or if it kept none, as when the board was flashed
+/// without one, and there is nothing to check against; else
+/// [`Boot::BackNotWhole`]. A second swap back cannot mend it: the swap
+/// back overwrites each page of the previous image on the external flash
+/// with the new image's, one step after copying it in.
+fn back<I: NorFlash>(
+    internal: &Shared<I>,
+    page: &mut [u8; PAGE as usize],
+    done: Boot,
+) -> Result<Boot, FlashError> {
+    Ok(match whole(internal, RUNNING_AT, page)? {
+        Some(false) => Boot::BackNotWhole,
+        _ => done,
     })
+}
+
+/// Whether [`ACTIVE`]'s first `length` bytes hash to the header at `at` in
+/// the record, of that length; `None` if no header decodes there.
+fn whole<I: NorFlash>(
+    internal: &Shared<I>,
+    at: u32,
+    page: &mut [u8; PAGE as usize],
+) -> Result<Option<bool>, FlashError> {
+    let mut bytes = [0u8; HEADER_LEN];
+    part(internal, RECORD)
+        .read(at, &mut bytes)
+        .map_err(flash_error)?;
+    match Header::decode(&bytes) {
+        Ok(h) => Ok(Some(hash(internal, ACTIVE, h.length, page)? == h.hash)),
+        Err(_) => Ok(None),
+    }
 }
 
 /// A swap asked for, with no external flash to swap with: whatever
 /// [`ACTIVE`] holds whole boots. Before the copy has touched it, the
 /// running image does, the swap cancelled; once the swap is whole and
 /// before its swap back has touched it, the new image does, again on
-/// trial, and the swap back waits for a boot that finds the chip. Between,
-/// [`ACTIVE`] holds part of each image and nothing can boot: the copy goes
-/// on at a boot that finds the chip.
-fn without_chip<I: NorFlash>(internal: &Shared<I>) -> Result<Boot, FlashError> {
+/// trial, and the swap back waits for a boot that finds the chip, if it
+/// hashes to its header: the boot that swapped it in may have been cut
+/// before its check. Between, or if it does not, [`ACTIVE`] holds no
+/// image whole and nothing can boot: the copy goes on at a boot that
+/// finds the chip.
+fn without_chip<I: NorFlash>(
+    internal: &Shared<I>,
+    page: &mut [u8; PAGE as usize],
+) -> Result<Boot, FlashError> {
     if !was_checked(internal)? {
         return refuse(internal, Refusal::Chip);
     }
@@ -172,7 +247,7 @@ fn without_chip<I: NorFlash>(internal: &Shared<I>) -> Result<Boot, FlashError> {
     }
     let swapped = progress_done(internal, 2 * COPIES - 1)?;
     let back_begun = state_word(internal, 1)? != ERASED || progress_done(internal, 2 * COPIES)?;
-    match swapped && !back_begun {
+    match swapped && !back_begun && whole(internal, HEADER_AT, page)? == Some(true) {
         true => Ok(Boot::NotBack),
         false => Err(FlashError(NorFlashErrorKind::Other)),
     }
@@ -292,8 +367,9 @@ pub enum Started {
     /// The first boot of a new image gathered over the mesh, not yet
     /// confirmed: it keeps itself only once it hears a node ([`confirm`]).
     OnTrial,
-    /// The previous image is back: the new one did not confirm itself,
-    /// and is given up ([`crate::given_up`]).
+    /// The previous image is back: the new one did not confirm itself, or
+    /// the swap did not copy it whole ([`Boot::BadCopy`]); either way it is
+    /// given up ([`crate::given_up`]).
     Reverted {
         /// The version given up, if the record still names it.
         gave_up: Option<u32>,

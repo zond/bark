@@ -4,7 +4,12 @@
 //! flash, once that image matches the length and hash the firmware
 //! recorded; goes on with a swap a power cut stopped; or swaps the
 //! previous image back when the new one did not confirm itself
-//! (`bark_image::boot`). While a new image is on trial the watchdog runs,
+//! (`bark_image::boot`). It starts an image a swap or a swap back put in
+//! place only once it hashes to its header: a swap that copied the new
+//! image wrongly is swapped back at once, and an image a swap back copied
+//! wrongly, which nothing can mend, is never started; the loader then
+//! resets at every boot until a person loads an image through the board's
+//! bootloader (roadmap D308). While a new image is on trial the watchdog runs,
 //! so that one that hangs is reset and swapped back too; it holds the
 //! 32.768 kHz clock on its source until a reset, so the loader first
 //! starts the clock as the firmware would (`bark_image::lfclk`). Then it
@@ -40,7 +45,7 @@ use bark_image::boot::cut::{
     prepare_cut, prepare_railed, written_by, Cutting, ExternalPartial, Partial, Plan, Railed, Side,
     Supply,
 };
-use bark_image::boot::{prepare, swap_requested, Boot, FlashError, Shared};
+use bark_image::boot::{prepare, swap_requested, unswapped, Boot, FlashError, Shared};
 use bark_image::ext_flash::{Bus, Chip, RAIL_SETTLE_US};
 use bark_image::layout::{Region, ACTIVE, PAGE, PROTECT_HIGH, PROTECT_LOW};
 use bark_image::lfclk;
@@ -172,16 +177,15 @@ fn main() -> ! {
                     )
                 }
             }
-            .map(|_| ())
         }
-        Ok(false) => Ok(()),
+        Ok(false) => unswapped(&flash, &mut page),
         Err(e) => Err(e),
     };
     // A flash that fails half way through a swap, or an external flash
     // gone before it ends, leaves no image to run; the swap goes on from
     // where it stopped at the next boot. A bench loader's cut returns here
-    // too.
-    if done.is_err() {
+    // too. An image a swap back did not copy whole is not started.
+    if matches!(done, Err(_) | Ok(Boot::BackNotWhole)) {
         SCB::sys_reset();
     }
     protect(0, PROTECT_LOW);

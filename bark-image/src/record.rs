@@ -46,7 +46,8 @@ pub const FROM_MESH: u32 = 0;
 
 /// Where the header of the image that ran when the staged one was
 /// recorded sits, erased if the page held none for it, as on a board
-/// flashed without one. The loader never reads it.
+/// flashed without one. The loader checks the image a swap back puts in
+/// place against it before starting it (`crate::boot`).
 pub const RUNNING_AT: u32 = ORIGIN_AT + 4;
 
 const _: () = assert!(RUNNING_AT + HEADER_LEN as u32 <= RECORD.len);

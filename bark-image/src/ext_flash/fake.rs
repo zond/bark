@@ -34,6 +34,10 @@ pub(crate) struct Fake {
     deaf: bool,
     /// Times the supply was cut.
     pub cuts: u32,
+    /// Bytes on the bus until a sag of the supply too small to reset the
+    /// chip flips the lowest bit of the byte it then sends: it answers
+    /// throughout, and keeps its write enable latch.
+    pub sag: Option<u64>,
     /// Programs and erases take a quarter of their typical time, as a
     /// fast chip's may.
     pub fast: bool,
@@ -68,6 +72,7 @@ impl Fake {
             back: None,
             deaf: false,
             cuts: 0,
+            sag: None,
             fast: false,
             bytes: 0,
             before: None,
@@ -246,7 +251,15 @@ impl Bus for Fake {
     }
 
     fn transfer(&mut self, out: u8) -> u8 {
-        let back = self.out();
+        let mut back = self.out();
+        match self.sag {
+            Some(0) => {
+                back ^= 1;
+                self.sag = None;
+            }
+            Some(n) => self.sag = Some(n - 1),
+            None => {}
+        }
         self.take(out);
         back
     }

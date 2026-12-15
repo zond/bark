@@ -95,13 +95,13 @@ impl NorFlash for Watched {
 /// A board as a phase starts: its internal flash, and the chip, powered
 /// down between boots, with what it holds.
 #[derive(Clone)]
-struct Start {
-    internal: Vec<u8>,
-    chip: Fake,
+pub(super) struct Start {
+    pub(super) internal: Vec<u8>,
+    pub(super) chip: Fake,
 }
 
 /// The board's internal flash from `bytes`.
-fn internal(bytes: &[u8]) -> Internal {
+pub(super) fn internal(bytes: &[u8]) -> Internal {
     let mut f = RamFlash::new(0, Side::Internal, &Rc::new(Cell::new(Power::default())));
     f.bytes = bytes.to_vec();
     Mutex::new(RefCell::new(f))
@@ -137,7 +137,7 @@ fn boot_on(
     (fake, boot, w.spans)
 }
 
-fn active_on(internal: &Internal, len: usize) -> Vec<u8> {
+pub(super) fn active_on(internal: &Internal, len: usize) -> Vec<u8> {
     internal.lock(|f| {
         let at = ACTIVE.start as usize;
         f.borrow().bytes[at..at + len].to_vec()
@@ -158,7 +158,8 @@ struct Images<'a> {
 fn boots_whole(internal: &Internal, boot: Boot, a: &[u8], b: &[u8], what: &str) {
     let expected = match boot {
         Boot::Trial | Boot::NotBack => b,
-        Boot::Reverted | Boot::Refused(_) | Boot::Normal => a,
+        Boot::Reverted | Boot::BadCopy | Boot::Refused(_) | Boot::Normal => a,
+        Boot::BackNotWhole => panic!("{what}: nothing whole to boot"),
     };
     assert_eq!(
         active_on(internal, expected.len()),
