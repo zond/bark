@@ -3,11 +3,12 @@
 //! records that the links follow.
 
 use bark_fw_logic::given_back::{Given, GivenBacks, To};
-use bark_fw_logic::link::Answer;
+use bark_fw_logic::link::{self, Answer};
 use bark_link::phones::RECORDS;
 use bark_link::Status;
 use bark_proto::{Instant, NodeId, Position};
 use embassy_futures::select::{select, Either};
+use trouble_host::att::AttErrorCode;
 
 use super::state::{
     notify, notify_one, Followed, From, Notify, Request, ADVERTISE, ANSWERING, ASKING, LINK,
@@ -251,15 +252,10 @@ pub(super) fn asking() -> bool {
 const ANSWER_WAIT: embassy_time::Duration = embassy_time::Duration::from_secs(15);
 
 /// Hand `request` from `from` to the node and wait for its answer, after
-/// any other link's.
-pub(super) async fn ask(from: From, request: Request) -> bool {
-    ask_in_time(from, request).await == Some(Answer::Taken)
-}
-
-/// As [`ask`], none when the node did not take the request within
-/// [`ANSWER_WAIT`]: the request is given up then, and the node does not
-/// take it later.
-pub(super) async fn ask_in_time(from: From, request: Request) -> Option<Answer> {
+/// any other link's. Not taken within [`ANSWER_WAIT`], the request is
+/// given up, and the node does not take it later: the write is answered
+/// 0x0E (`bark_fw_logic::link::in_time`).
+pub(super) async fn ask(from: From, request: Request) -> Result<Answer, AttErrorCode> {
     let _one = ASKING.turn().await;
     let mut asking = core::pin::pin!(REQUEST.ask((from, request)));
     // The request is made as `asking` is first polled, before the node is
@@ -268,7 +264,7 @@ pub(super) async fn ask_in_time(from: From, request: Request) -> Option<Answer> 
         crate::node::WAKE.link_asks();
         embassy_time::Timer::after(ANSWER_WAIT).await
     };
-    match select(asking.as_mut(), late).await {
+    let answer = match select(asking.as_mut(), late).await {
         Either::First(answer) => Some(answer),
         // Taken, its answer comes at the step's end: a message the node
         // took is not answered as refused.
@@ -277,7 +273,8 @@ pub(super) async fn ask_in_time(from: From, request: Request) -> Option<Answer> 
             log::warn!("ble: the node did not answer");
             None
         }
-    }
+    };
+    link::in_time(answer).map_err(AttErrorCode::new)
 }
 
 /// Move the turn on to now (`bark_link::turn`). Whether it moved.
