@@ -340,7 +340,11 @@ them with its rate, behind a header of layout 3
 ([updates over the mesh](protocol.md#updates-over-the-mesh), the install). Any
 other reset, by the watchdog, a fault, the reset button or the power,
 comes unannounced and keeps only the store above, the mailbox and the
-words in the RAM.
+words in the RAM; and, if it comes after such a reboot and before the
+node has seen its core take the application's own message offered
+again, that message, which its page holds alone from the boot on. The
+pages are erased once nothing is left to put back, so no reset puts
+back what was sent or placed since.
 
 The same pages keep the phone link's state, in entries of one record or
 four of their own: each phone's record ([pairing](phone-link.md#pairing)), the last

@@ -845,8 +845,10 @@ pub async fn run<'a>(
         let now = bark_driver::Clock::now(&clock);
         place_inbox_head(&mut driver);
         if let Some(version) = publish(&mut driver, &mut install, now) {
-            let own = driver.app_mut().kept.app.reboot();
-            reboot_into(driver.core().core, own, version).await;
+            let kept = &mut *driver.app_mut().kept;
+            let own = kept.app.reboot();
+            let carry = core::mem::replace(&mut kept.carry, crate::carry::Carry::new());
+            reboot_into(driver.core().core, carry, own, version).await;
         }
         let kept = &mut *driver.app_mut().kept;
         kept.carry.tidy(&kept.app).await;
@@ -981,8 +983,14 @@ fn serve_reads(core: &Node, now: Instant) {
 /// Once the core has closed the node keeps what the core still holds and
 /// its tables, ends the phones' links, and reboots into `version`. Its
 /// own message kept at the reboot before, in the slot `own` if the core
-/// has not taken it since, is kept again.
-async fn reboot_into(core: &Node, own: Option<usize>, version: u32) -> ! {
+/// has not taken it since, is kept again; `carry` is left holding nothing
+/// else.
+async fn reboot_into(
+    core: &Node,
+    mut carry: crate::carry::Carry,
+    own: Option<usize>,
+    version: u32,
+) -> ! {
     log::info!(
         "update: rebooting into version {}: the core has closed",
         version
@@ -995,9 +1003,7 @@ async fn reboot_into(core: &Node, own: Option<usize>, version: u32) -> ! {
     let own = own
         .filter(|&s| crate::carry::read(s, &mut slot))
         .map(|_| slot);
-    if own.is_some() || core.held(now).next().is_some() {
-        crate::carry::keep(own, core.held(now)).await;
-    }
+    carry.hold(own, core.held(now), "across the reboot").await;
     crate::ble::close_all().await;
     // Last, so that the time it took is known after the reset.
     crate::tables::keep(core, taken).await;
