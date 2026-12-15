@@ -35,7 +35,11 @@ indented under it, so the way back is plain.
         removed (D285 the doubling hold, D287 the flush at a far fix, D286 the
         drain: a node with an image staged reboots within half a second of
         closing and carries what it holds, `docs/three-removals-2026-12-13.md`;
-        shown in the simulator, its bench scenario with a phone not yet run);
+        shown in the simulator, and on boards with a phone 2026-12-15: the app
+        said "installing version 2", the node rebooted, confirmed the version
+        4 s after its start, and the app was back on it about a minute after
+        the link ended; the node held no text at that reboot, so carrying one
+        across is not shown on boards);
         the three-drifts watch waits for a check on boards
   - [x] a board's own noise floor with today's build, 2026-12-13
         (`docs/radio-model-gaps-2026-12-13.md`, the last section): −114 dBm on its
