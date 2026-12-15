@@ -436,12 +436,9 @@ fn a_reset_relay_is_a_new_one() {
     assert_eq!(used.home(), fresh.home());
 }
 
-/// A node whose bucket is nearly spent holds one message for a sleepy
-/// node that has just beaten: it wakes when its bucket will fit the DATA
-/// with the reply reserve, within the window, and sends it then. Unanswered,
-/// the message waits for the next beat.
-#[test]
-fn a_delivery_waits_for_the_bucket_within_the_window() {
+/// A relay with a delivery queued for a sleepy node in its window, which
+/// the bucket fits at the instant returned, well within the window.
+fn a_delivery_short_of_the_bucket() -> (Node, Instant, NodeId, Instant) {
     use crate::ids::MsgId;
     use crate::tables::budget::REPLY_RESERVE;
     use crate::tables::delivery::Queued;
@@ -501,6 +498,16 @@ fn a_delivery_waits_for_the_bucket_within_the_window() {
         .budget()
         .allowed_at(mac::airtime(&frame), REPLY_RESERVE, now)
         .unwrap();
+    (r, now, node, fits)
+}
+
+/// A node whose bucket is nearly spent holds one message for a sleepy
+/// node that has just beaten: it wakes when its bucket will fit the DATA
+/// with the reply reserve, within the window, and sends it then. Unanswered,
+/// the message waits for the next beat.
+#[test]
+fn a_delivery_waits_for_the_bucket_within_the_window() {
+    let (mut r, mut now, node, fits) = a_delivery_short_of_the_bucket();
     assert_eq!(r.next_wakeup(), Some(fits));
     let window = r.heard.get(node).unwrap().awake_until;
     assert!(fits < window, "the bucket fits it in the window");
@@ -523,6 +530,28 @@ fn a_delivery_waits_for_the_bucket_within_the_window() {
     );
     assert!(!r.heard.awake(node, now), "asleep until its next beat");
     assert_eq!(r.delivery.len(), 1, "it waits for the next beat");
+}
+
+/// Closing for a reboot the node chooses nothing, so its feed names no
+/// wakeup: one it named before, for the bucket to fit a delivery, would
+/// come and be left due, and the driver would wake it at that instant
+/// without end (`docs/core-interface.md`, "Time"). The close called off,
+/// the delivery goes at once.
+#[test]
+fn a_closing_node_s_feed_names_no_wakeup() {
+    use crate::event::UpdateStore;
+    let (mut r, now, node, fits) = a_delivery_short_of_the_bucket();
+    let step = |s| Event::UpdateStore(UpdateStore::Reboot(s));
+    r.handle(step(Reboot::Closing), now, &mut |_| {});
+    r.handle(Event::Wakeup, fits, &mut |_| {});
+    assert!(r.queue.is_empty(), "nothing chosen while closing");
+    assert!(
+        r.next_wakeup().is_none_or(|w| w > fits),
+        "{:?}",
+        r.left_due(fits)
+    );
+    r.handle(step(Reboot::Off), fits, &mut |_| {});
+    assert!(r.queue.iter().any(|o| o.to == node), "delivered once open");
 }
 
 /// A DATA to a sleepy node goes ahead of everything in the send queue,
