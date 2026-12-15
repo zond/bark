@@ -38,7 +38,7 @@
 //! clock set                  clear VL and start the chip's count from 2000-01-01 00:00:00
 //! clock pins                 SDA and SCL with each pull, the rail as is, down and up; then the radio reset
 //! clock edge [n]             n of the chip's seconds edges (default 10) on the stopwatch
-//! clock search <n> <step_ms> n edges each found by a read every step_ms, then a poll; 0 polls alone
+//! clock search <n> <step_ms> n edges each found by the node's search, a read every step_ms, then reads close; 0 polls alone
 //! clock mark [reset|watchdog] keep an edge for the next boot, then reset or hang if asked
 //! ```
 //!
