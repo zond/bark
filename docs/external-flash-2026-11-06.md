@@ -100,3 +100,15 @@ The firmware checks the chip's ID once the radio has raised the rail
 `ABh`, waits tRES1, and sends `B9h` again when done.
 `bark-fw/scripts/measure.md` step 5.3 says how the bench sees the
 saving.
+
+A chip that stops answering, its supply dipped or a joint open, drives
+nothing on DO, which the pull-down then reads as zeros: zeros as data,
+and a status of zero, "not busy", so that a program or an erase would
+seem to end at once and do nothing. So the driver asks the ID, `9Fh`,
+after every read, before `B9h`, and fails the read if the answer is not
+`BA 60 15`; believes the end of a program or an erase only from a chip
+that then answers its ID; and reads back what it programs, each bit a
+program clears read clear, or, for a write onto erased bytes, each byte
+as sent, which also fails an erase the chip did not finish
+(`docs/chip-silent-2026-12-15.md`, roadmap D308). The ID costs four
+bytes on the bus, the read back the bytes programmed again.

@@ -218,7 +218,7 @@ Verified on the host:
   order inside `0x01000..0xEA000`; the loader's at `0x01000`, the rest
   of the old SoftDevice's pages erased, the firmware's at `0x06000`, the
   erased state page and record.
-- The loader builds to 8 996 B at `0x01000` (roadmap D148), and
+- The loader builds to 9 856 B at `0x01000` (2026-12-15), and
   `cargo clippy --release -- -D warnings` passes in `../bark-loader`.
 - The swap, on a flash in RAM with the board's layout
   (`cargo test -p bark-image` in the host workspace): a staged image is
@@ -227,6 +227,14 @@ Verified on the host:
   with the power cut at every flash operation of a staging, a swap, a
   swap back and a confirmation, one image is always whole afterwards,
   the new one after a swap and the old one after a swap back (2026-10-25).
+  Through the external flash's driver on a fake chip whose supply is cut
+  at the start of every operation on the staged slot of a swap and of a
+  swap back, or half way through its bytes, DO then read low or high,
+  and back at the next boot or two boots later: no boot runs an image
+  that is not whole or not the one it names, and the phase then ends
+  with each image whole where it belongs; the same under the bench
+  loader's dropped rail in 40 swaps and 40 swaps back (roadmap D308,
+  2026-12-15).
 - `scripts/image.py stage` sends an image whole, in order, through a
   fake console on a pseudo-terminal (2026-10-25).
 - The stored state on two pages of flash in RAM
@@ -388,7 +396,7 @@ Inside:
 | Region | Start | Size | Why |
 |---|---|---|---|
 | MBR | `0x00000` | 4 KiB | the chip's first code; the bootloader's linker script |
-| loader | `0x01000` | 16 KiB, 4 pages | where the bootloader jumps with no SoftDevice; 8.8 KiB as built, the fourth page room to grow, since the layout cannot move once boards are in the field; a UF2 with the loader erases what is left of the SoftDevice up to `0x26000` |
+| loader | `0x01000` | 16 KiB, 4 pages | where the bootloader jumps with no SoftDevice; 9.6 KiB as built, the fourth page room to grow, since the layout cannot move once boards are in the field; a UF2 with the loader erases what is left of the SoftDevice up to `0x26000` |
 | loader state | `0x05000` | 4 KiB | the swap's request, progress and confirmation (embassy-boot's state page: 2 + 4 words a slot page, 910 of its 1024); a UF2 writes it erased |
 | firmware, running | `0x06000` | 908 KiB, 227 pages | the CPU runs from internal flash; everything up to the record |
 | staged image's record | `0xE9000` | 4 KiB | its header, the loader's word that it matched it, and the header of the image that ran when it was staged, which a swap back finds again (`bark_image::record`); inside, since it holds the hash the firmware checked before it staged, and the last page the bootloader's drive writes, so every UF2 writes it: erased, or with `uf2.py --header` holding the header of the image the UF2 carries, checked |
@@ -657,16 +665,23 @@ A bench build, version 0, takes any signed version.
    the state page once each copy is whole, so a power cut anywhere is
    taken up from the copy it stopped (embassy-boot's documentation of
    `prepare_boot`, "SWAPPING" and "REVERTING", read at version 0.7.0).
+   A copy is whole only as the external flash's driver says: it asks the
+   chip its ID after each read and each erase and reads back each write,
+   so that a chip that stops answering part way, whose silence reads as
+   zeros, fails the copy before its progress word, and the loader resets
+   and goes on from that copy (roadmap D308).
    The previous image ends on the external flash, ready for the swap
    back. Each of the 227 pages costs an internal erase of 85 ms and 1024
    word writes of 41 µs (nRF52840 Product Specification, NVMC), an
    external erase of 10 ms and 16 page programs of 1.3 ms (ZD25WQ16B
-   datasheet, Table 4-3), and 8 KiB over the external flash's bus,
-   65 ms at the 1 Mbit/s measured (roadmap, Phase 2, "The external
-   flash's bus"): 223 ms a page, 50.6 s, and the hash reads the image
+   datasheet, Table 4-3), and 12 KiB over the external flash's bus, a
+   page each way and the page written to it read back, 98 ms at the
+   1 Mbit/s measured (roadmap, Phase 2, "The external flash's bus"):
+   255.7 ms a page, 58.0 s, and the hash reads the image
    over the bus, 7.4 s for one that fills the slot; a swap back as long
    without the hash (`bark_image::boot::time`). The bench measured 55 s
-   from the reboot to the port back. Then the rail falls again.
+   from the reboot to the port back, before the loader read back its
+   writes. Then the rail falls again.
 5. On those boots it first starts the 32.768 kHz clock as the firmware
    does, on the crystal if it starts within 1 s (`bark_image::lfclk`),
    since the watchdog holds the clock running until a reset (roadmap
@@ -1136,6 +1151,26 @@ of version 1 to the board through its bootloader, and runs 200 rounds:
 in turn a console image one version up, to confirm, and a `panic` image
 one version up, to be swapped back (roadmap Phase 2, "Resets in a
 swap").
+
+**A bench loader that drops the rail**, built with
+`BARK_LOADER_BENCH=rail`, takes the external flash's supply away
+instead, once in each swap and once in each swap back, at a moment
+drawn from the RNG evenly over the time the chip's bus is busy in the
+phase (`bark_image::boot::cut::RAIL_PHASE_US`), and goes on with the
+swap (roadmap D308). The draw also says for how long: until the reset,
+the rail dropped wherever the moment falls; or for a while, 100 ms, the
+rail dropped at the end of the command the moment falls in and raised
+again before the next. While it is down, WP#, HOLD# and CS# are
+held low and only zeros are clocked out, so that the pins feed the chip
+as little as they can. The driver must fail what the
+silent chip did not do; the loader then resets, as on any flash error,
+and the next boot goes on. The firmware logs where it fell, as `update:
+bench rail off until the reset in the swap at 12345678 us: external
+read of page 40`, or `rail off for a while`. The build and the packing
+are guarded as for the reset. `scripts/swapbench.py --rail ID 200` runs
+swapbench's rounds with it: each image one version up must confirm,
+each `panic` image must leave the previous version back (roadmap Phase
+2, "The rail dropped in a swap").
 
 The same loader stops a phase at a chosen moment instead, when the
 record names one: the console's `cut swap N` or `cut back N`, after
@@ -1798,10 +1833,11 @@ The measurements behind the rules below are in
   the reading late.
 - **The external flash.** Its software bus moves a byte in 8 µs, so
   every asynchronous user moves at most 16 bytes between two awaits,
-  `bark_image::ext_flash::CHUNK`: a read of them takes 187 µs and a
-  program's start 184 µs, which the build checks against `STRETCH`. A
-  page is programmed in parts of 16 bytes, each waited out with a timer
-  and looked at every 50 µs. Before each part the user waits with a
+  `bark_image::ext_flash::CHUNK`: a read of them, with the chip's ID
+  after it, takes 219 µs, a program's start 184 µs and its read back
+  219 µs, which the build checks against `STRETCH`. A page is
+  programmed in parts of 16 bytes, each waited out with a timer, looked
+  at every 50 µs and read back. Before each part the user waits with a
   timer for any program or erase on the chip, whoever started it. The
   update's store, the serving of a piece, the hash of a staged image,
   the mailbox's writes and the phone's staging all go so.
@@ -1841,7 +1877,7 @@ worked out from the bus and the datasheets):
 | the mailbox's opening at boot (`mailbox.rs`, `open`), in the main task | every slot read, about 2.1 s, measured, and each item's number, up to 85 ms more, worked out | before the node's loop and the phone link start; it builds the index the rest reads instead |
 | a page read again after its erase failed (`Mailbox::relearn`), in the task that writes | 2.1 ms a step, a slot read whole | a step a slot, 16 steps; only after a failed erase |
 | an item read whole from the ring (`bark_app_layer::mailbox`, `message`): by a phone link's task for the item its phone reads or confirms; by the node's loop for each reply a fetch's round seals | 2.1 ms, `bark_image::ext_flash::read_us(256)`, worked out; a read during an erase or a write waits it out, up to 12 ms | one read of what is handed on; reading it in parts is a larger change. In the node's loop it delays its next step, not its reading inside a CAD |
-| a phone link's look for its phone's next item, or for an ID it confirms (`mailbox.rs`, `find`), and a confirmation's marks (`clear`) | a step: a look through the index in RAM, 256 slots at most, some 50 µs worked out, and of an ID the four bytes, 91 µs (`read_us(4)`): within the bound; the item found is then read whole, above | each step awaits; a guest's first write looks through the whole ring once a link, a step for each item with its tag |
+| a phone link's look for its phone's next item, or for an ID it confirms (`mailbox.rs`, `find`), and a confirmation's marks (`clear`) | a step: a look through the index in RAM, 256 slots at most, some 50 µs worked out, and of an ID the four bytes, 123 µs (`read_us(4)`): within the bound; the item found is then read whole, above | each step awaits; a guest's first write looks through the whole ring once a link, a step for each item with its tag |
 | the node's loop: a record's count of unread items counted again from the index when its record changes (`Mailbox::counts`), and a fetch's round choosing its items (`take`, one walk) | a look through the index of up to 1 024 slots, a test of a bit and a byte each, some 10 cycles: about 0.16 ms at 64 MHz, worked out from the code, to be timed on a board | in RAM, no read of the flash; one record a step, and once a fetch |
 | the MPSL's flash timeslots for the internal flash (`store.rs`) | 41 µs a word written, 328 µs a record; an erase in nine parts of 10 ms, a length fixed in `nrf_mpsl::Flash` | the processor stops while the internal flash writes, inside the MPSL's interrupt: no task can shorten it, and it can make a reading inside a CAD late |
 | the phone link's pairing, P-256 in software | tens of ms | once a pairing |
@@ -1870,7 +1906,7 @@ loader that finds it running takes it as its own: embassy-boot's
 |---|---|
 | timeout | 600 s, `bark_image::TRIAL_SECONDS`, which a trial needs: an image gathered over the mesh waits up to 585.9 s to hear a node (Updates), and the loader's watchdog is what ends a trial whose image hangs. Every boot after an update runs with it in any case, as nothing changes a running watchdog |
 | counting | on while the processor sleeps, so that the timeout is real time; paused while a debugger halts the processor |
-| fed | by the node's loop after each step of the driver (`node::run`), so that the feed says the loop runs. A step waits at most a minute for something to do, `bark_driver::MAX_WAIT`, so two feeds are at most that and the loop's longest stretch apart, its reboot into a new image: what the core holds and its tables written at the external flash's maximum times, 8.7 s and 5.1 s, and the phones' links ended within their 32 s supervision timeout, 45.8 s (`bark_fw_logic::watchdog::reboot_us`). The wait for the clock chip's search before the tables' write ends 2.02 s after the stretch began, within what the links alone may take, and the core's close before the stretch, at most 498.5 ms, runs in steps each followed by a feed. 106 s in all is within half the timeout, so a gap as long again still holds; `node.rs` checks it at build time. A wait of up to 254 s would hold too: the minute is the period at which the driver reads the battery |
+| fed | by the node's loop after each step of the driver (`node::run`), so that the feed says the loop runs. A step waits at most a minute for something to do, `bark_driver::MAX_WAIT`, so two feeds are at most that and the loop's longest stretch apart, its reboot into a new image: what the core holds and its tables written at the external flash's maximum times, 9.3 s and 5.5 s, and the phones' links ended within their 32 s supervision timeout, 46.7 s (`bark_fw_logic::watchdog::reboot_us`). The wait for the clock chip's search before the tables' write ends 2.02 s after the stretch began, within what the links alone may take, and the core's close before the stretch, at most 498.5 ms, runs in steps each followed by a feed. 107 s in all is within half the timeout, so a gap as long again still holds; `node.rs` checks it at build time. A wait of up to 253 s would hold too: the minute is the period at which the driver reads the battery |
 | from | at once, if this boot started it; else once the image is kept, as before, so that a trial still ends 600 s after the loader's last feed |
 | cost | on battery the driver reads the cell every minute (`bark_driver::BATTERY_EVERY`), so the minute's wait wakes it no more often; on USB it adds a step a minute, paid by USB. Were it paid on battery, a step that finds nothing to do, under a millisecond at the 6.3 mA the processor draws running from flash on the LDO (Product Specification, CPU, I<sub>CPU1</sub>), is 6.3 µC a minute, 0.1 µA, a 5 600th of a sleepy node's 0.59 mA (spec "Sleepy nodes"). The feed is a register written within the step. The watchdog counts the 32.768 kHz clock the embassy clock runs on anyway; the Product Specification gives it no current of its own |
 
@@ -1889,7 +1925,7 @@ link's, the store's or the screen's, or tasks that wake each other
 without end while each poll returns and the loop still gets its turns.
 
 Nothing legitimate keeps the loop from its next step anywhere near the
-194 s left beyond its 106 s. The longest stretch without an await is the
+193 s left beyond its 107 s. The longest stretch without an await is the
 phone link's key pair, 286 ms, once a boot (Work beside the radio,
 above), and at boot the mailbox's read of its ring, about 2 s, before
 the loop's first step. The waits that keep the processor on purpose are
