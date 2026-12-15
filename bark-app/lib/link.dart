@@ -9,7 +9,7 @@ import 'dart:typed_data';
 import 'l10n.dart';
 
 /// The link version this app speaks.
-const int linkVersion = 4;
+const int linkVersion = 3;
 
 /// The oldest node link version this app still serves (spec "Phone link",
 /// Versions): its own, as no node of another is kept (roadmap D188).
@@ -327,11 +327,9 @@ const int gpsAgeNone = 255;
 int? gpsAgeMinutes(int code) =>
     code == gpsAgeNone ? null : ((16 + (code & 15)) << (code >> 4)) - 16;
 
-/// Status, read and notify. A notification at the default MTU carries
-/// all but the last byte, the faults ([noFlash]).
+/// Status, read and notify.
 class Status {
-  static const len =
-      1 + Position.wireLen + 2 + 1 + 1 + 2 + 2 + 1 + 1 + 1 + 1 + 1;
+  static const len = 1 + Position.wireLen + 2 + 1 + 1 + 2 + 2 + 1 + 1 + 1 + 1;
   final bool ready;
   final bool externalPower;
   final bool sleepy;
@@ -370,13 +368,6 @@ class Status {
   /// How long ago that reading was, as a code ([gpsAgeMinutes]).
   final int gpsAge;
 
-  /// Faults bit 0: the node's external flash did not answer at this boot,
-  /// so it has no mailbox, takes no update and loses what it holds at its
-  /// next reset; null in a value cut at the default MTU, as the fault
-  /// holds for the boot and the last read tells it (spec "Phone link",
-  /// The service, Status).
-  final bool? noFlash;
-
   const Status({
     this.ready = false,
     this.externalPower = false,
@@ -395,7 +386,6 @@ class Status {
     this.phones = 0,
     this.gpsCn0 = 0,
     this.gpsAge = gpsAgeNone,
-    this.noFlash = false,
   });
 
   /// It has a position to send, without which it begins no burst (spec
@@ -429,7 +419,6 @@ class Status {
     int? phones,
     int? gpsCn0,
     int? gpsAge,
-    bool? noFlash,
   }) => Status(
     ready: ready ?? this.ready,
     externalPower: externalPower ?? this.externalPower,
@@ -448,7 +437,6 @@ class Status {
     phones: phones ?? this.phones,
     gpsCn0: gpsCn0 ?? this.gpsCn0,
     gpsAge: gpsAge ?? this.gpsAge,
-    noFlash: noFlash ?? this.noFlash,
   );
 
   int get _flags => [
@@ -474,12 +462,10 @@ class Status {
     phones,
     gpsCn0,
     gpsAge,
-    // Without the faults, the value is the one cut at the default MTU.
-    if (noFlash case final f?) f ? 1 : 0,
   ]);
 
   static Status decode(List<int> b) {
-    if (b.length < len - 1) throw const Malformed('Status');
+    if (b.length < len) throw const Malformed('Status');
     const at = 1 + Position.wireLen;
     bool flag(int bit) => b[0] & (1 << bit) != 0;
     return Status(
@@ -500,8 +486,6 @@ class Status {
       phones: b[at + 9],
       gpsCn0: b[at + 10],
       gpsAge: b[at + 11],
-      // The other bits are for later faults.
-      noFlash: b.length < len ? null : b[at + 12] & 1 != 0,
     );
   }
 }

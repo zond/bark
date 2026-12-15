@@ -73,11 +73,10 @@ void main() {
       phones: 7,
       gpsCn0: 31,
       gpsAge: 37,
-      noFlash: true,
     );
     final bytes = [
       0x63, 0x47, 0xc0, 0x49, 0x0a, 0xd9, 0xff, 0x80, 0, 0, 3, 5, 0, 100, //
-      0x01, 0x18, 2, 7, 31, 37, 1,
+      0x01, 0x18, 2, 7, 31, 37,
     ];
     expect(s.encode(), bytes);
     final d = Status.decode(bytes);
@@ -98,18 +97,6 @@ void main() {
       [3, 100, 0, 2, 5, 0x0118, 7, 31, 37],
     );
     expect(d.address, kyiv);
-    expect(d.noFlash, isTrue);
-    // The faults' other bits are for later faults, and ignored.
-    expect(Status.decode([...bytes.sublist(0, 20), 0xfe]).noFlash, isFalse);
-    // A notification at the default MTU lacks the faults, and says so.
-    final cut = Status.decode(bytes.sublist(0, defaultAttMtu - 3));
-    expect(cut.noFlash, isNull);
-    expect(cut.gpsAge, 37);
-    expect(cut.encode(), bytes.sublist(0, defaultAttMtu - 3));
-    expect(
-      () => Status.decode(bytes.sublist(0, defaultAttMtu - 4)),
-      throwsA(isA<Malformed>()),
-    );
     // Each flag is its own bit.
     for (var bit = 0; bit < 8; bit++) {
       final one = Status.decode([1 << bit, ...List.filled(Status.len - 1, 0)]);
@@ -176,7 +163,7 @@ void main() {
     final s = Status(relays: 9, heard: 11).encode();
     expect(Status.decode([...s, 0xaa, 0xaa, 0xaa]).heard, 11);
     expect(
-      () => Status.decode(s.sublist(0, Status.len - 2)),
+      () => Status.decode(s.sublist(0, Status.len - 1)),
       throwsA(isA<Malformed>()),
     );
   });

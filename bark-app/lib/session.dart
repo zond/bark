@@ -344,16 +344,10 @@ class Session extends ChangeNotifier implements OnLink {
   }
 
   @override
-  void statusRead(Status told) {
-    // A notification at the default MTU lacks the faults, which hold for
-    // the boot.
-    final s = told.noFlash == null
-        ? told.copyWith(noFlash: status?.noFlash)
-        : told;
+  void statusRead(Status s) {
     note(
       'Status: ready ${s.ready}, inbox ${s.inbox}, relays ${s.relays}, '
-      'heard ${s.heard}, boot left ${s.bootLeftS} s'
-      '${s.noFlash == true ? ', no flash' : ''}',
+      'heard ${s.heard}, boot left ${s.bootLeftS} s',
     );
     status = s;
     _statusAt = now();

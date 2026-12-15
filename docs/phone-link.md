@@ -129,11 +129,9 @@ for 247 by an MTU exchange (Vol 3 Part F §3.4.2) as soon as it connects.
 The node also takes long writes and serves long reads (Vol 3 Part F
 §3.4.6, §3.4.4.5). A notified value fits the 20 bytes a notification
 carries at the default MTU of 23 (Vol 3 Part F §3.4.7.1; roadmap D119),
-except Status's, 21, and Ask's, 31. At that MTU Status's notification
-lacks `faults`, which holds for the node's boot, and the app keeps what
-it last read (roadmap D309); Ask's lacks what the neighbour gathers and
-its address, which the app shows as nothing gathered and no address
-(roadmap D158, D276).
+except Ask's, 31: at that MTU its notification lacks what the neighbour
+gathers and its address, which the app shows as nothing gathered and no
+address (roadmap D158, D276).
 
 The service has one random UUID, its second 16 bits counting the service
 and its characteristics in the order of this table, `000f` unused:
@@ -141,8 +139,8 @@ and its characteristics in the order of this table, `000f` unused:
 | | UUID | properties | value | bytes |
 |---|---|---|---|---|
 | service | `28bc0001-a1b8-4893-9537-2ee3559d7644` | | | |
-| Node | `28bc0002-…` | read | version(1) oldest(1) id(6) image(4) room(1) | 13 |
-| Status | `28bc0003-…` | read, notify | flags(1) address(7) battery(2) relays(1) heard(1) boot_left(2) installing(2) inbox(1) phones(1) gps(1) gps_age(1) faults(1) | 21 |
+| Node | `28bc0002-…` | read | version(1) oldest(1) id(6) image(4) room(1) faults(1) | 14 |
+| Status | `28bc0003-…` | read, notify | flags(1) address(7) battery(2) relays(1) heard(1) boot_left(2) installing(2) inbox(1) phones(1) gps(1) gps_age(1) | 20 |
 | Send | `28bc0004-…` | write | dst_pos(7) dst_id(6) payload(0–224) | 13–237 |
 | Inbox | `28bc0005-…` | read | msg_id(4) payload(0–224), empty when none | 0, 4–228 |
 | | | write | msg_id(4) | 4 |
@@ -187,7 +185,17 @@ apps the node serves ([versions](#versions)); the node's ID; the version
 of its firmware image; `room`, how many more phones may pair: the records
 a pairing takes, free or holding only a removed key, or 1 on a node
 nobody is paired with that has none of these; 0 when it would refuse a
-pairing ([pairing](#pairing), Taking a record).
+pairing ([pairing](#pairing), Taking a record); `faults`, what is wrong
+with the node since it booted, here and not in Status, as it holds for
+the boot and Status's notification has no byte to spare within the
+default MTU's 20. Bit 0: its external flash did
+not answer at this boot, so it has no mailbox ([settings](#settings),
+Home), takes no update from the phone
+([updates from the phone](#updates-from-the-phone)) or over the mesh, and
+at its next reset loses the messages it holds and what else it would
+keep ([updates over the mesh](protocol.md#updates-over-the-mesh), the
+install). The other bits are 0, for later faults; a reader ignores those
+it does not know (roadmap D309).
 
 **Recipient.** The app writes it as it connects, after reading Node: the
 person's recipient tag at this node ([the payload](#the-payload)); the
@@ -222,7 +230,6 @@ one read at a connection:
 | phones | a count, wrapping, that moves at each change to what Phones lists for this phone ([phones](#phones)): a phone paired, removed or unpaired, a home set or cleared, a person added or gone, the owner's mark moved, a name or tag written, a phone's link up or down, a day; 0 on a guest's link. The node tells its linked paired phones once the records are written; at a change, the app reads Phones again |
 | gps | the GPS's signal, as a status asked tells it ([neighbour status](protocol.md#neighbour-status)); not notified, the app reads it |
 | gps_age | that reading's age, as a status asked tells it; not notified |
-| faults bit 0 | its external flash did not answer at this boot: it has no mailbox ([settings](#settings), Home), takes no update from the phone ([updates from the phone](#updates-from-the-phone)) or over the mesh, and at its next reset loses the messages it holds and what else it would keep ([updates over the mesh](protocol.md#updates-over-the-mesh), the install). The other bits are 0, for later faults; a reader ignores those it does not know (roadmap D309) |
 
 ### Sending
 
@@ -360,10 +367,10 @@ A read says whether the node is anyone's home, whether it is this phone's
 person's, and the numbers of the oldest and the newest item its ring
 holds, 0 when none.
 
-A node whose external flash did not answer at boot, as Status's
-`faults` says ([the service](#the-service)), has no ring, and so no
-mailbox, until it boots with one: it is nobody's home, as a read says,
-and a write of 1 is answered 0x80, not ready.
+A node whose external flash did not answer at boot, as Node's `faults`
+says ([the service](#the-service)), has no ring, and so no mailbox, until
+it boots with one: it is nobody's home, as a read says, and a write of 1
+is answered 0x80, not ready.
 
 ### The neighbour map
 
