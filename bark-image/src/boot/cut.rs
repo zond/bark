@@ -2,6 +2,11 @@
 //! once in each swap and each swap back it stops the copy at a moment
 //! drawn evenly over the time the flashes spend erasing and writing, as a
 //! power cut would, and resets the chip. The next boot goes on from there.
+//! Or, built to drop the external flash's rail instead ([`Stop`]), it
+//! takes the chip's supply away once in each phase, at a moment drawn
+//! evenly over the time the chip's bus is busy, and goes on: the driver
+//! must fail what the silent chip did not do, and the loader then resets
+//! as on any flash error.
 //!
 //! A reset cannot land inside an internal flash operation: the CPU halts
 //! while the NVMC erases or writes (nRF52840 Product Specification, NVMC).
@@ -28,7 +33,10 @@ use embedded_storage::nor_flash::{
 use super::{
     part, prepare_with, progress_done, state, state_word, Boot, FlashError, Shared, ERASED,
 };
-use crate::ext_flash::{Bus, Chip, ERASE_TYP_US, PROGRAM_PAGE, PROGRAM_TYP_US};
+use crate::ext_flash::{
+    self, program_us, read_us, Bus, Chip, ERASE_TYP_US, FINISH_US, PROGRAM_PAGE, PROGRAM_TYP_US,
+    RAIL_SETTLE_US,
+};
 use crate::layout::{ACTIVE, PAGE, RECORD, STATE};
 use crate::record::{CUTS_AT, CUTS_LEN};
 use embassy_boot::State;
@@ -81,6 +89,56 @@ pub enum Op {
     Erase,
     /// Writing.
     Write,
+    /// Reading, which only a dropped rail stops in.
+    Read,
+}
+
+/// How a bench loader stops a phase at its moment.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Stop {
+    /// It does the operation in part, as a power cut would leave it, and
+    /// resets the chip.
+    Reset,
+    /// It drops the external flash's rail and goes on, the rail down until
+    /// the reset that follows.
+    Rail,
+    /// It drops the rail between two commands to the external flash, for
+    /// [`RAIL_OFF_US`], then raises it and goes on.
+    RailWhile,
+}
+
+/// How long a bench loader's rail stays down when it comes back in the
+/// boot: ten times the rise the driver allows it ([`RAIL_SETTLE_US`]). No
+/// source gives the rail's fall, so whether the chip's supply drops
+/// below its reset level within it is not known: a phase that ends with
+/// nothing failed shows only that the chip went on or came back whole.
+pub const RAIL_OFF_US: u32 = 10 * RAIL_SETTLE_US;
+
+impl Stop {
+    /// The kind a loader that drops the rail takes from a boot's draw.
+    pub const fn drawn(draw: u32) -> Stop {
+        match draw & 1 {
+            0 => Stop::Rail,
+            _ => Stop::RailWhile,
+        }
+    }
+
+    /// As the record's moment word holds it, in bits 29 and 30.
+    const fn bits(self) -> u32 {
+        match self {
+            Stop::Reset => 0,
+            Stop::Rail => 1 << 29,
+            Stop::RailWhile => 3 << 29,
+        }
+    }
+
+    const fn of(word: u32) -> Stop {
+        match (word >> 29) & 3 {
+            0 => Stop::Reset,
+            1 => Stop::Rail,
+            _ => Stop::RailWhile,
+        }
+    }
 }
 
 /// The time `op` takes on `side` over `len` bytes from `from`. External
@@ -92,6 +150,7 @@ pub const fn cost(side: Side, op: Op, from: u32, len: u32) -> u32 {
         (Side::Internal, Op::Write) => len / WORD * INTERNAL_WORD_US,
         (Side::External, Op::Erase) => len / PAGE * ERASE_TYP_US,
         (Side::External, Op::Write) => programs(from, len) * PROGRAM_TYP_US,
+        (_, Op::Read) => 0,
     }
 }
 
@@ -133,12 +192,33 @@ pub fn moment(draw: u32, total: u32) -> u32 {
     ((u64::from(draw) * u64::from(total)) >> 32) as u32
 }
 
+/// The time the external flash's bus is busy in a phase, the swap or the
+/// swap back alike, as the driver times it on its clock
+/// ([`crate::ext_flash`]): for each page a sector's erase and its check,
+/// the sector's page programs and the bytes they send, and the sector
+/// read back, and read once more for the copy in. A dropped rail's moment
+/// is drawn over it.
+pub const RAIL_PHASE_US: u32 = PAGES
+    * (ERASE_TYP_US
+        + FINISH_US
+        + PAGE / PROGRAM_PAGE * (PROGRAM_TYP_US + program_us(PROGRAM_PAGE as usize))
+        + 2 * read_us(PAGE as usize));
+
 /// A record word with this bit holds a chosen moment, an operation's
 /// index, in its other bits; without it, a drawn moment in microseconds,
-/// which never reaches it.
+/// which never reaches it. Bits 29 and 30 say how the phase is stopped
+/// ([`Stop`]).
 pub const CHOSEN: u32 = 1 << 31;
 
-const _: () = assert!(phase_us(Phase::Swap) < CHOSEN && phase_us(Phase::Back) < CHOSEN);
+/// The bits of a record word below those that say how a phase is stopped.
+const MOMENT: u32 = (1 << 29) - 1;
+
+const _: () = assert!(
+    phase_us(Phase::Swap) < MOMENT
+        && phase_us(Phase::Back) < MOMENT
+        && RAIL_PHASE_US < MOMENT
+        && operations(Phase::Back) < MOMENT
+);
 
 /// When in a phase the copy is stopped.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -150,17 +230,18 @@ pub enum Moment {
 }
 
 impl Moment {
-    fn encode(self) -> u32 {
-        match self {
-            Moment::Us(us) => us,
-            Moment::Op(n) => CHOSEN | n,
-        }
+    fn encode(self, stop: Stop) -> u32 {
+        stop.bits()
+            | match self {
+                Moment::Us(us) => us,
+                Moment::Op(n) => CHOSEN | n,
+            }
     }
 
     fn decode(w: u32) -> Moment {
         match w & CHOSEN {
-            0 => Moment::Us(w),
-            _ => Moment::Op(w & !CHOSEN),
+            0 => Moment::Us(w & MOMENT),
+            _ => Moment::Op(w & MOMENT),
         }
     }
 }
@@ -180,12 +261,16 @@ pub struct Fell {
 
 impl Fell {
     /// As the record holds it: the page in the low 16 bits, the
-    /// thousandths in the next 10, bit 30 for an erase and bit 31 for the
-    /// external flash. Never all ones, an erased word.
+    /// thousandths in the next 10, bit 30 for an erase, bit 29 for a read
+    /// and bit 31 for the external flash. Never all ones, an erased word.
     fn encode(self) -> u32 {
         (self.page & 0xffff)
             | self.permille << 16
-            | u32::from(self.op == Op::Erase) << 30
+            | match self.op {
+                Op::Write => 0,
+                Op::Read => 1 << 29,
+                Op::Erase => 1 << 30,
+            }
             | u32::from(self.side == Side::External) << 31
     }
 
@@ -195,8 +280,9 @@ impl Fell {
                 1 => Side::External,
                 _ => Side::Internal,
             },
-            op: match (w >> 30) & 1 {
-                1 => Op::Erase,
+            op: match (w >> 29) & 3 {
+                2 => Op::Erase,
+                1 => Op::Read,
                 _ => Op::Write,
             },
             page: w & 0xffff,
@@ -209,6 +295,7 @@ impl Fell {
 /// it, where it fell.
 pub struct Plan {
     draw: u32,
+    stop: Stop,
     /// The phase and the moment, while the copy has yet to reach it.
     armed: Cell<Option<(Phase, Moment)>>,
     /// Erasing and writing so far in this boot: microseconds for a drawn
@@ -220,8 +307,19 @@ pub struct Plan {
 impl Plan {
     /// A plan from 32 random bits, fresh at every boot.
     pub const fn new(draw: u32) -> Plan {
+        Plan::stopping(draw, Stop::Reset)
+    }
+
+    /// A plan that drops the external flash's rail, from 32 random bits,
+    /// fresh at every boot; how long, the draw says too ([`Stop::drawn`]).
+    pub const fn rail(draw: u32) -> Plan {
+        Plan::stopping(draw, Stop::drawn(draw))
+    }
+
+    const fn stopping(draw: u32, stop: Stop) -> Plan {
         Plan {
             draw,
+            stop,
             armed: Cell::new(None),
             elapsed: Cell::new(0),
             fell: Cell::new(None),
@@ -231,6 +329,38 @@ impl Plan {
     /// Where the copy was stopped in this boot, if it was.
     pub fn fell(&self) -> Option<(Phase, Fell)> {
         self.fell.get()
+    }
+
+    /// How the phase is stopped.
+    pub fn stop(&self) -> Stop {
+        self.stop
+    }
+
+    /// Account for `us` of the external flash's bus, as a loader that
+    /// drops the rail counts it; whether the moment falls in them, which
+    /// is then noted as falling in `doing`, an operation on that page of
+    /// the chip.
+    pub fn bus(&self, us: u32, doing: (Op, u32)) -> bool {
+        let Some((phase, Moment::Us(at))) = self.armed.get() else {
+            return false;
+        };
+        let spent = self.elapsed.get() + us;
+        self.elapsed.set(spent);
+        if spent < at {
+            return false;
+        }
+        self.armed.set(None);
+        let (op, page) = doing;
+        self.fell.set(Some((
+            phase,
+            Fell {
+                side: Side::External,
+                op,
+                page,
+                permille: 0,
+            },
+        )));
+        true
     }
 
     /// Account for `op` over `len` bytes from `from`; the time into it
@@ -424,6 +554,129 @@ impl<F: NorFlash, P: Partial<F>> NorFlash for Cutting<'_, F, P> {
     }
 }
 
+/// The external flash's supply as a loader that drops it holds it: its
+/// rail, and the pins that would feed the chip through its protection
+/// diodes while the rail is down.
+pub trait Supply<B> {
+    /// The rail down, those pins low.
+    fn off(&mut self, bus: &mut B);
+    /// The rail up again and settled, those pins back.
+    fn on(&mut self, bus: &mut B);
+}
+
+/// The external flash's bus, which drops the chip's rail at the plan's
+/// moment ([`Plan::bus`]): until the reset, wherever it falls; or, for a
+/// while ([`Stop::RailWhile`]), at the end of the command it falls in, so
+/// that the chip comes back between two commands. While the rail is
+/// down, CS# is held low and only zeros are clocked out, so that the
+/// pins feed the chip as little as they can, and the bytes exchanged are
+/// what DO reads from a chip that drives nothing.
+pub struct Railed<'p, B, S> {
+    bus: B,
+    supply: S,
+    plan: &'p Plan,
+    down: bool,
+    /// The moment fell inside a command: the rail drops at its end.
+    pending: bool,
+    /// The command under way, its first four bytes, and how many came.
+    command: [u8; 4],
+    taken: usize,
+    /// The last read, program or erase begun, and the chip's page.
+    doing: (Op, u32),
+}
+
+impl<'p, B: Bus, S: Supply<B>> Railed<'p, B, S> {
+    /// `bus`, its chip fed by `supply`, under `plan`.
+    pub fn new(bus: B, supply: S, plan: &'p Plan) -> Self {
+        Railed {
+            bus,
+            supply,
+            plan,
+            down: false,
+            pending: false,
+            command: [0; 4],
+            taken: 0,
+            doing: (Op::Read, 0),
+        }
+    }
+
+    /// The bus, its supply as left.
+    pub fn into_inner(self) -> (B, S) {
+        (self.bus, self.supply)
+    }
+
+    fn off(&mut self) {
+        self.supply.off(&mut self.bus);
+        self.bus.select();
+    }
+
+    /// Count `us` of the bus, and drop the rail if the moment falls in
+    /// them.
+    fn spent(&mut self, us: u32) {
+        if self.down || !self.plan.bus(us, self.doing) {
+            return;
+        }
+        match self.plan.stop {
+            Stop::RailWhile => self.pending = true,
+            Stop::Rail | Stop::Reset => {
+                self.off();
+                self.down = true;
+            }
+        }
+    }
+}
+
+impl<B: Bus, S: Supply<B>> Bus for Railed<'_, B, S> {
+    fn select(&mut self) {
+        self.taken = 0;
+        if !self.down {
+            self.bus.select();
+        }
+    }
+
+    fn deselect(&mut self) {
+        if self.down {
+            return;
+        }
+        self.bus.deselect();
+        if self.pending {
+            self.pending = false;
+            self.off();
+            self.bus.delay_us(RAIL_OFF_US);
+            self.supply.on(&mut self.bus);
+            self.bus.deselect();
+        }
+    }
+
+    fn transfer(&mut self, out: u8) -> u8 {
+        if self.taken < self.command.len() {
+            self.command[self.taken] = out;
+            self.taken += 1;
+            if self.taken == self.command.len() {
+                let [op, a2, a1, a0] = self.command;
+                let page = u32::from_be_bytes([0, a2, a1, a0]) / PAGE;
+                match op {
+                    ext_flash::READ => self.doing = (Op::Read, page),
+                    ext_flash::PAGE_PROGRAM => self.doing = (Op::Write, page),
+                    ext_flash::SECTOR_ERASE => self.doing = (Op::Erase, page),
+                    _ => {}
+                }
+            }
+        }
+        let back = match self.down {
+            true => self.bus.transfer(0),
+            false => self.bus.transfer(out),
+        };
+        self.spent(ext_flash::BYTE_US);
+        back
+    }
+
+    fn delay_us(&mut self, us: u32) {
+        self.bus.delay_us(us);
+        self.spent(us);
+    }
+}
+
 /// The phase a boot with a swap asked for is in, read as embassy-boot
 /// reads its state page: the state word, the invalid mark, then a progress
 /// word for each copy of the swap and each of the swap back. `None`
@@ -481,8 +734,12 @@ fn arm<F: NorFlash>(internal: &Shared<F>, plan: &Plan) -> Result<(), FlashError>
     if read_word(internal, at_of(phase))? != ERASED {
         return Ok(());
     }
-    let at = Moment::Us(moment(plan.draw, phase_us(phase)));
-    write_word(internal, at_of(phase), at.encode())?;
+    let total = match plan.stop {
+        Stop::Reset => phase_us(phase),
+        Stop::Rail | Stop::RailWhile => RAIL_PHASE_US,
+    };
+    let at = Moment::Us(moment(plan.draw, total));
+    write_word(internal, at_of(phase), at.encode(plan.stop))?;
     plan.elapsed.set(0);
     plan.armed.set(Some((phase, at)));
     Ok(())
@@ -495,7 +752,13 @@ fn arm_chosen<F: NorFlash>(internal: &Shared<F>, plan: &Plan) -> Result<(), Flas
         return Ok(());
     };
     let word = read_word(internal, at_of(phase))?;
-    if word == ERASED || word & CHOSEN == 0 || read_word(internal, at_of(phase) + 4)? != ERASED {
+    // Only a reset stops in a chosen operation: a dropped rail is timed by
+    // the bus, not counted in operations.
+    if plan.stop != Stop::Reset
+        || word == ERASED
+        || word & CHOSEN == 0
+        || read_word(internal, at_of(phase) + 4)? != ERASED
+    {
         return Ok(());
     }
     if at_start(internal, phase)? {
@@ -545,7 +808,7 @@ pub fn choose<F: NorFlash>(
     if read_word(internal, at_of(phase))? != ERASED {
         return Err(ChooseError::Chosen);
     }
-    write_word(internal, at_of(phase), Moment::Op(op).encode())?;
+    write_word(internal, at_of(phase), Moment::Op(op).encode(Stop::Reset))?;
     Ok(())
 }
 
@@ -578,11 +841,32 @@ where
     }
 }
 
+/// [`super::prepare`] on the external flash whose bus drops its rail
+/// under `plan` (`Plan::bus`). Where the rail dropped is noted in the
+/// record; the boot then returns what the swap made of the silent chip,
+/// a flash error on which the loader resets, or the swap whole if the
+/// chip went on or came back in time.
+pub fn prepare_railed<I: NorFlash, E: NorFlash>(
+    internal: &Shared<I>,
+    external: Option<&Shared<E>>,
+    page: &mut [u8; PAGE as usize],
+    plan: &Plan,
+) -> Result<Boot, FlashError> {
+    let boot = prepare_with(internal, external, page, |i| arm(i, plan));
+    plan.armed.set(None);
+    if let Some((phase, fell)) = plan.fell() {
+        write_word(internal, at_of(phase) + 4, fell.encode())?;
+    }
+    boot
+}
+
 /// What the record says of a phase's cut.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Recorded {
     /// Which phase.
     pub phase: Phase,
+    /// How it was stopped.
+    pub stop: Stop,
     /// The moment, drawn or chosen.
     pub at: Moment,
     /// Where the copy was stopped; `None` if it never came to the moment,
@@ -600,6 +884,7 @@ pub fn recorded<F: NorFlash>(internal: &Shared<F>) -> Result<[Option<Recorded>; 
             let fell = Fell::decode(read_word(internal, at_of(phase) + 4)?);
             *slot = Some(Recorded {
                 phase,
+                stop: Stop::of(at),
                 at: Moment::decode(at),
                 fell,
             });
@@ -616,9 +901,14 @@ impl core::fmt::Display for Recorded {
             Phase::Swap => "swap",
             Phase::Back => "swap back",
         };
+        let stop = match self.stop {
+            Stop::Reset => "reset",
+            Stop::Rail => "rail off until the reset",
+            Stop::RailWhile => "rail off for a while",
+        };
         match self.at {
-            Moment::Us(us) => write!(f, "bench reset in the {phase} at {us} us: ")?,
-            Moment::Op(n) => write!(f, "bench reset in the {phase} at operation {n}: ")?,
+            Moment::Us(us) => write!(f, "bench {stop} in the {phase} at {us} us: ")?,
+            Moment::Op(n) => write!(f, "bench {stop} in the {phase} at operation {n}: ")?,
         }
         let Some(fell) = self.fell else {
             return f.write_str("not reached");
@@ -630,13 +920,18 @@ impl core::fmt::Display for Recorded {
         let op = match fell.op {
             Op::Erase => "erase",
             Op::Write => "write",
+            Op::Read => "read",
         };
-        write!(
-            f,
-            "{side} {op} of page {}, {}.{} % through",
-            fell.page,
-            fell.permille / 10,
-            fell.permille % 10
-        )
+        write!(f, "{side} {op} of page {}", fell.page)?;
+        match self.stop {
+            // The bus does not know how far into its operation it is.
+            Stop::Rail | Stop::RailWhile => Ok(()),
+            Stop::Reset => write!(
+                f,
+                ", {}.{} % through",
+                fell.permille / 10,
+                fell.permille % 10
+            ),
+        }
     }
 }

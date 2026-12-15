@@ -8,8 +8,9 @@
 //! image whole where it belongs.
 
 use super::*;
+use crate::boot::cut::{prepare_railed, recorded, Plan, Railed, Stop, Supply};
 use crate::ext_flash::fake::Fake;
-use crate::ext_flash::Chip;
+use crate::ext_flash::{Bus as _, Chip};
 
 /// Where in its operation the supply is cut.
 #[derive(Clone, Copy, Debug)]
@@ -318,4 +319,83 @@ fn a_swap_back_cut_at_an_operations_start_for_boots() {
 #[test]
 fn a_swap_back_cut_half_way_through_an_operation_for_boots() {
     both_levels(true, When::Half, Gone::TwoBoots);
+}
+
+/// The fake chip's supply under a bench loader that drops its rail.
+struct FakeSupply;
+
+impl Supply<Fake> for FakeSupply {
+    fn off(&mut self, chip: &mut Fake) {
+        chip.cut();
+    }
+
+    fn on(&mut self, chip: &mut Fake) {
+        chip.restore();
+        chip.delay_us(ext_flash::RAIL_SETTLE_US);
+    }
+}
+
+/// One boot of a loader that drops the rail, its plan from `draw`: what
+/// it did, and the chip after it, powered down by the reset.
+fn boot_railed(internal: &Internal, mut fake: Fake, draw: u32) -> (Fake, Result<Boot, FlashError>) {
+    fake.restore();
+    let plan = Plan::rail(draw);
+    let mut chip = Chip::new(Railed::new(fake, FakeSupply, &plan));
+    let found = chip.find().is_ok();
+    let chip = Mutex::new(RefCell::new(chip));
+    let mut page = [0u8; PAGE as usize];
+    let boot = prepare_railed(internal, found.then_some(&chip), &mut page, &plan);
+    let (fake, _) = chip.into_inner().into_inner().into_bus().into_inner();
+    (fake, boot)
+}
+
+/// The bench loader's dropped rail, on the fake chip, at moments drawn
+/// as it draws them, both kinds: each phase ends as it should, the rail
+/// dropped where the record says, and no boot boots a wrong image.
+#[test]
+fn a_dropped_rail_never_lets_a_wrong_image_boot() {
+    let (a, b) = (a(), b());
+    let mut x = 0x2545_f491_u32;
+    let mut draw = || {
+        x ^= x << 13;
+        x ^= x >> 17;
+        x ^= x << 5;
+        x
+    };
+    let mut fell = [0usize; 2];
+    for back in [false, true] {
+        let start = match back {
+            false => before_the_swap(&a, &b),
+            true => before_the_swap_back(&a, &b),
+        };
+        let done = match back {
+            false => Boot::Trial,
+            true => Boot::Reverted,
+        };
+        for round in 0..40 {
+            let flash = internal(&start.internal);
+            let mut chip = start.chip.clone();
+            let mut last = None;
+            for _ in 0..4 {
+                let d = draw();
+                let (c, boot) = boot_railed(&flash, chip, d);
+                chip = c;
+                let what = std::format!("back {back}, round {round}, draw {d:#x}");
+                if let Ok(boot) = boot {
+                    boots_whole(&flash, boot, &a, &b, &what);
+                    last = Some(boot);
+                    break;
+                }
+            }
+            assert_eq!(last, Some(done), "back {back}, round {round}");
+            let noted = recorded(&flash).unwrap()[usize::from(back)].unwrap();
+            assert!(matches!(noted.stop, Stop::Rail | Stop::RailWhile));
+            if let Some(f) = noted.fell {
+                assert_eq!(f.side, Side::External);
+                fell[usize::from(noted.stop == Stop::RailWhile)] += 1;
+            }
+        }
+    }
+    // Both kinds fell, most draws within the phase.
+    assert!(fell[0] > 10 && fell[1] > 10, "{fell:?}");
 }

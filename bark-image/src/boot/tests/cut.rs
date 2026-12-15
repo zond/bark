@@ -9,6 +9,7 @@ use super::*;
 use crate::boot::cut::{
     choose, cost, moment, operations, phase, phase_us, prepare_cut, recorded, written_by,
     ChooseError, Cutting, ExternalPartial, Fell, Moment, Op, Partial, Phase, Plan, Recorded, Side,
+    Stop,
 };
 use std::string::{String, ToString};
 
@@ -246,6 +247,7 @@ fn a_cut_reads_as_the_bench_script_parses_it() {
         permille: 370,
     };
     let swap = Recorded {
+        stop: Stop::Reset,
         phase: Phase::Swap,
         at: Moment::Us(12_345_678),
         fell: Some(fell),
@@ -255,6 +257,7 @@ fn a_cut_reads_as_the_bench_script_parses_it() {
         "bench reset in the swap at 12345678 us: external erase of page 113, 37.0 % through"
     );
     let back = Recorded {
+        stop: Stop::Reset,
         phase: Phase::Back,
         at: Moment::Us(5),
         fell: None,

@@ -24,20 +24,24 @@
 //! swap and once in each swap back, at a moment drawn from the RNG at the
 //! boot that starts it (`bark_image::boot::cut`, roadmap D143), or at the
 //! operation the record names, which the running image wrote there for a
-//! bench script.
+//! bench script. Built with `BARK_LOADER_BENCH=rail`, it drops the
+//! external flash's rail instead, once in each, until the reset or for a
+//! while, and goes on: the driver fails what the silent chip did not do,
+//! and the loader resets as on any flash error (roadmap D308).
 
 #![no_std]
 #![no_main]
 
 use core::cell::RefCell;
 
-use bark_board::flash::Chip;
+use bark_board::flash::Held;
 use bark_board::Cycles;
 use bark_image::boot::cut::{
-    prepare_cut, written_by, Cutting, ExternalPartial, Partial, Plan, Side,
+    prepare_cut, prepare_railed, written_by, Cutting, ExternalPartial, Partial, Plan, Railed, Side,
+    Supply,
 };
 use bark_image::boot::{prepare, swap_requested, Boot, FlashError, Shared};
-use bark_image::ext_flash::RAIL_SETTLE_US;
+use bark_image::ext_flash::{Bus, Chip, RAIL_SETTLE_US};
 use bark_image::layout::{Region, ACTIVE, PAGE, PROTECT_HIGH, PROTECT_LOW};
 use bark_image::lfclk;
 use cortex_m::peripheral::SCB;
@@ -52,25 +56,40 @@ use embassy_sync::blocking_mutex::Mutex;
 use embedded_hal::delay::DelayNs;
 use embedded_storage::nor_flash::NorFlash;
 
-/// Whether this loader stops each swap and swap back once, from
-/// `BARK_LOADER_BENCH=reset` at build time. Only a bench-only build takes
-/// it (`BARK_BENCH_ONLY=1`, bark-fw/README.md), so that a
-/// bench loader never goes out with a board that leaves the bench.
-const CUT: bool = match (
-    option_env!("BARK_LOADER_BENCH"),
-    option_env!("BARK_BENCH_ONLY"),
-) {
-    (None, _) => false,
-    (Some(b), Some(o)) if same(b, "reset") && same(o, "1") => true,
-    (Some(b), _) if same(b, "reset") => panic!("BARK_LOADER_BENCH=reset needs BARK_BENCH_ONLY=1"),
-    _ => panic!("BARK_LOADER_BENCH is reset or unset"),
+/// How this loader stops each swap and swap back once, from
+/// `BARK_LOADER_BENCH` at build time: not at all, by a reset, or by the
+/// external flash's rail dropped. Only a bench-only build takes it
+/// (`BARK_BENCH_ONLY=1`, bark-fw/README.md), so that a bench loader never
+/// goes out with a board that leaves the bench.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Bench {
+    None = 0,
+    Reset = 1,
+    Rail = 2,
+}
+
+const BENCH: Bench = {
+    let bench = match option_env!("BARK_LOADER_BENCH") {
+        None => Bench::None,
+        Some(b) if same(b, "reset") => Bench::Reset,
+        Some(b) if same(b, "rail") => Bench::Rail,
+        Some(_) => panic!("BARK_LOADER_BENCH is reset, rail or unset"),
+    };
+    let only = match option_env!("BARK_BENCH_ONLY") {
+        Some(o) => same(o, "1"),
+        None => false,
+    };
+    if !matches!(bench, Bench::None) && !only {
+        panic!("BARK_LOADER_BENCH needs BARK_BENCH_ONLY=1");
+    }
+    bench
 };
 
-/// [`CUT`] as `bark-fw/scripts/uf2.py` reads it from the ELF: it packs a
-/// bench loader only with a bench-only firmware.
+/// [`BENCH`] as `bark-fw/scripts/uf2.py` reads it from the ELF: it packs
+/// a bench loader only with a bench-only firmware.
 #[used]
 #[no_mangle]
-static BARK_LOADER_BENCH: u32 = CUT as u32;
+static BARK_LOADER_BENCH: u32 = BENCH as u32;
 
 const fn same(a: &str, b: &str) -> bool {
     let (a, b) = (a.as_bytes(), b.as_bytes());
@@ -108,28 +127,50 @@ fn main() -> ! {
             let nvmc = flash.into_inner().into_inner();
             let watched = WatchdogFlash::start(nvmc, p.WDT, trial);
             let board = bark_board::take_board!(p);
-            let pins = External {
-                rail: board.power,
-                flash: board.flash,
+            let (power, flash) = (board.power, board.flash);
+            let on = |rail, pins| {
+                let (chip, held) = bark_board::flash::on(pins);
+                (chip, (rail, held))
             };
-            if CUT {
-                let plan = Plan::new(draw());
-                let internal = Cutting::new(watched, InternalPartial, Side::Internal, &plan);
-                swap(
-                    &Mutex::new(RefCell::new(internal)),
-                    pins,
-                    &mut page,
-                    |chip| Cutting::new(chip, ExternalPartial, Side::External, &plan),
-                    |i, e, page| prepare_cut(i, e, page, &plan),
-                )
-            } else {
-                swap(
+            match BENCH {
+                Bench::None => swap(
                     &Mutex::new(RefCell::new(watched)),
-                    pins,
+                    power,
+                    flash,
                     &mut page,
+                    on,
                     |chip| chip,
                     prepare,
-                )
+                ),
+                Bench::Reset => {
+                    let plan = Plan::new(draw());
+                    let internal = Cutting::new(watched, InternalPartial, Side::Internal, &plan);
+                    swap(
+                        &Mutex::new(RefCell::new(internal)),
+                        power,
+                        flash,
+                        &mut page,
+                        on,
+                        |chip| Cutting::new(chip, ExternalPartial, Side::External, &plan),
+                        |i, e, page| prepare_cut(i, e, page, &plan),
+                    )
+                }
+                Bench::Rail => {
+                    let plan = Plan::rail(draw());
+                    swap(
+                        &Mutex::new(RefCell::new(watched)),
+                        power,
+                        flash,
+                        &mut page,
+                        |rail, pins| {
+                            let (bus, held) = bark_board::flash::bus(pins);
+                            let supply = Rail { rail, held };
+                            (Chip::new(Railed::new(bus, supply, &plan)), ())
+                        },
+                        |chip| chip,
+                        |i, e, page| prepare_railed(i, e, page, &plan),
+                    )
+                }
             }
             .map(|_| ())
         }
@@ -154,38 +195,60 @@ fn main() -> ! {
     }
 }
 
-/// The external flash's pins and its rail's
-/// (`docs/external-flash-2026-11-06.md`, "The pins" and "The supply").
-struct External {
-    rail: bark_board::Power,
-    flash: bark_board::Flash,
-}
+/// The switched rail's two enables, held high: the rail is `PWR_EN AND
+/// (PWR_ON OR VBUS)` (`docs/external-flash-2026-11-06.md`, "The supply").
+type RailPins = (Output<'static>, Output<'static>);
 
 /// Prepare the boot with the external flash powered: the rail raised,
-/// the chip found, and everything let go again on return, the rail with
-/// it, whose enable has a pull-down. `wrap` takes the chip as the swap
-/// sees it, `run` is the swap.
-fn swap<I: NorFlash, X: NorFlash>(
+/// the chip put on its pins by `on`, which keeps what it is given, the
+/// chip found, and everything let go again on return, the rail with it,
+/// whose enable has a pull-down. `wrap` takes the chip as the swap sees
+/// it, `run` is the swap.
+fn swap<I: NorFlash, B: Bus, K, X: NorFlash>(
     internal: &Shared<I>,
-    pins: External,
+    power: bark_board::Power,
+    pins: bark_board::Flash,
     page: &mut [u8; PAGE as usize],
-    wrap: impl FnOnce(Chip) -> X,
+    on: impl FnOnce(RailPins, bark_board::Flash) -> (Chip<B>, K),
+    wrap: impl FnOnce(Chip<B>) -> X,
     run: impl FnOnce(
         &Shared<I>,
         Option<&Shared<X>>,
         &mut [u8; PAGE as usize],
     ) -> Result<Boot, FlashError>,
 ) -> Result<Boot, FlashError> {
-    // The rail is `PWR_EN AND (PWR_ON OR VBUS)`.
-    let _rail = (
-        Output::new(pins.rail.radio_en, Level::High, OutputDrive::Standard),
-        Output::new(pins.rail.rail_on, Level::High, OutputDrive::Standard),
+    let rail = (
+        Output::new(power.radio_en, Level::High, OutputDrive::Standard),
+        Output::new(power.rail_on, Level::High, OutputDrive::Standard),
     );
     Cycles.delay_us(RAIL_SETTLE_US);
-    let (mut chip, _held) = bark_board::flash::on(pins.flash);
+    let (mut chip, _kept) = on(rail, pins);
     let found = chip.find().is_ok();
     let external = Mutex::new(RefCell::new(wrap(chip)));
     run(internal, found.then_some(&external), page)
+}
+
+/// A bench loader's hold on the external flash's supply: the rail, and
+/// WP# and HOLD#, which with it high would feed the chip through its
+/// protection diodes while it is down.
+struct Rail {
+    rail: RailPins,
+    held: Held,
+}
+
+impl<B: Bus> Supply<B> for Rail {
+    fn off(&mut self, _: &mut B) {
+        self.rail.0.set_low();
+        self.rail.1.set_low();
+        self.held.drive(Level::Low);
+    }
+
+    fn on(&mut self, bus: &mut B) {
+        self.rail.0.set_high();
+        self.rail.1.set_high();
+        bus.delay_us(RAIL_SETTLE_US);
+        self.held.drive(Level::High);
+    }
 }
 
 /// 32 random bits from the RNG, its bias corrected so that each bit is 0

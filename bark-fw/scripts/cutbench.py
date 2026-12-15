@@ -256,7 +256,7 @@ def main() -> None:
     path = OUT / time.strftime("%Y-%m-%d-%H%M%S.log")
     print(f"log: {path}", flush=True)
     with open(path, "a", buffering=1) as log:
-        swapbench.setup(node, log)
+        swapbench.setup(node, log, "reset")
         walk = moments(elf_layout())
         print(f"{len(walk)} moments: {sum(m.phase == 'swap' for m in walk)} in the swap, "
               f"{sum(m.phase == 'back' for m in walk)} in the swap back", flush=True)
