@@ -10,7 +10,9 @@
 
 use core::cell::RefCell;
 
-use bark_image::boot::{cut, start, swap_requested, Admitted, Shared, StageError, Stager, Started};
+use bark_image::boot::{
+    cut, start, swap_requested, swapped_back, Admitted, Shared, StageError, Stager, Started,
+};
 use bark_image::layout::{LOADER, PAGE};
 use bark_image::sign::{Key, KEYS};
 use bark_image::{Header, HEADER_LEN};
@@ -161,7 +163,8 @@ pub struct Boot {
     /// The length of the image a swap has just put in place, at that
     /// boot, for the time the swap took.
     pub swapped: Option<u32>,
-    /// A swap back has just put this image in place again.
+    /// A swap back has just put this image in place again, as the state
+    /// page read before the start said, or that read failed.
     pub back: bool,
 }
 
@@ -218,6 +221,9 @@ pub fn started(flash: &Flash) -> Boot {
             }
         }
     }
+    // Read before `start`, which ends it, and whatever `start` then does:
+    // a read that fails is taken as a swap back, which bounds less.
+    let back = swapped_back(flash) != Ok(false);
     let started = start(flash);
     let on_trial = match started {
         Ok(Started::Normal) => false,
@@ -270,7 +276,7 @@ pub fn started(flash: &Flash) -> Boot {
         },
         first,
         swapped: first.then(|| recorded(flash)).flatten().map(|h| h.length),
-        back: matches!(started, Ok(Started::Reverted { .. })),
+        back,
     }
 }
 

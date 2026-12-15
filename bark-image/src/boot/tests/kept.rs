@@ -186,3 +186,22 @@ fn a_cut_in_the_keeping_keeps_the_new_image() {
         assert_eq!(boot_without_chip(&board), Ok(Boot::Normal), "{what}");
     }
 }
+
+/// The swap back is known from the state page until the image back
+/// starts, whatever its start then does.
+#[test]
+fn the_swap_back_is_known_until_the_image_starts() {
+    let (a, b) = (a(), b());
+    let board = board(&a);
+    flashed_with_header(&board, &a, RUNNING);
+    stage(&board, &b).unwrap();
+    assert_eq!(boot(&board), Ok(Boot::Trial));
+    assert_eq!(swapped_back(&board.internal), Ok(false));
+    assert_eq!(boot(&board), Ok(Boot::Reverted));
+    assert_eq!(swapped_back(&board.internal), Ok(true));
+    assert!(matches!(
+        start(&board.internal),
+        Ok(Started::Reverted { .. })
+    ));
+    assert_eq!(swapped_back(&board.internal), Ok(false));
+}
