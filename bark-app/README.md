@@ -951,7 +951,8 @@ It also writes Send while ready is not set, which asks the node for the turn amo
 unless the turn passes to the phone at that write. On 0x80 the app
 waits for ready again, and asks again if ready has not come within
 12.64 s (`Sending.turnWait`), a ban for each of the node's eight other
-links.
+links. On 0x0E, the write not taken in time (spec "Phone link", The
+service), it writes the message again at once.
 Whenever Status counts messages in the inbox, it reads the oldest,
 stores it, writes its message ID back so the node forgets it, and
 repeats.

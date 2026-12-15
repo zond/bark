@@ -832,6 +832,11 @@ class FakeNode implements NodeLink {
   /// and nothing comes back of it.
   final Set<int> _searched = {};
 
+  /// How many of the next Sends are answered 0x0E, not taken in time and
+  /// never taken later; a test may set it (spec "Phone link", The
+  /// service).
+  int lateSends = 0;
+
   /// A Send from the phone `p`, this fake for the paired phone or a guest;
   /// the ID of the message taken.
   int _send(Object p, Uint8List value) {
@@ -856,6 +861,10 @@ class FakeNode implements NodeLink {
     final payload = value.sublist(Address.len);
     final id = msgId(dst, payload);
     writesOf[id] = (writesOf[id] ?? 0) + 1;
+    if (lateSends > 0) {
+      lateSends--;
+      throw const AttException(AttError.unlikelyError);
+    }
     _writes++;
     if (_alone || !_ready || !_takes || _writes % notReadyEvery == 0) {
       // As when the bucket empties between the status the app read and

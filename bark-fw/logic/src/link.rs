@@ -121,22 +121,7 @@ pub fn wake_at<T: Ord>(turn_ends: Option<T>, link_ends: Option<T>) -> Option<T> 
     }
 }
 
-/// What a phone's confirmation through Inbox is answered, by whether its
-/// place `moved` (spec "Receiving"): none when the node's loop did not
-/// answer in time. An ID not among the phone's messages changes nothing
-/// and is answered 0x13; a loop that did not answer may have changed
-/// nothing either, as the place had not moved, but it is no answer about
-/// the ID, so it is 0x0E, after which the phone reads Inbox again and
-/// finds the message still at its head.
-pub fn confirmed(moved: Option<bool>) -> Result<(), u8> {
-    match moved {
-        Some(true) => Ok(()),
-        Some(false) => Err(bark_link::att::VALUE_NOT_ALLOWED),
-        None => Err(bark_link::att::UNLIKELY),
-    }
-}
-
-/// The node's answer to a link's request.
+/// The node's loop's answer to a request a link hands it.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Answer {
     Taken,
@@ -146,18 +131,51 @@ pub enum Answer {
     NoAirtime,
 }
 
+/// The loop's answer to a write's request, or none when the loop did not
+/// take it in time, which every write answers 0x0E, unlikely error (spec
+/// "The service"): no state of the node, so the phone may write again.
+pub fn in_time(answer: Option<Answer>) -> Result<Answer, u8> {
+    answer.ok_or(bark_link::att::UNLIKELY)
+}
+
+/// What a write whose request the loop takes whenever it is handed one is
+/// answered (map point, clock, a neighbour's ask): an answer other than
+/// taken says the loop did not take it, as [`in_time`] does.
+pub fn done(answer: Answer) -> Result<(), u8> {
+    match answer {
+        Answer::Taken => Ok(()),
+        Answer::Not | Answer::NoAirtime => Err(bark_link::att::UNLIKELY),
+    }
+}
+
+/// What Send is answered (spec "Sending"): not ready when the node takes
+/// no message from the phone now.
+pub fn sent(answer: Answer) -> Result<(), u8> {
+    match answer {
+        Answer::Taken => Ok(()),
+        Answer::Not | Answer::NoAirtime => Err(bark_link::att::NOT_READY),
+    }
+}
+
+/// What a phone's confirmation through Inbox is answered, by whether its
+/// place moved (spec "Receiving"): an ID not among the phone's messages
+/// changes nothing and is answered 0x13.
+pub fn confirmed(moved: bool) -> Result<(), u8> {
+    match moved {
+        true => Ok(()),
+        false => Err(bark_link::att::VALUE_NOT_ALLOWED),
+    }
+}
+
 /// What the empty Ask is answered, by the node's answer to the scan
 /// (spec "The neighbour map", Ask): 0x83 when the bucket cannot pay for
-/// the burst, 0x80 when it begins none for another reason or the step did
-/// not take it, so that the app shows no search that is not on the air;
-/// none when the node's loop did not answer in time, which is no
-/// refusal, so 0x0E.
-pub fn scanned(answer: Option<Answer>) -> Result<(), u8> {
+/// the burst, 0x80 when it begins none for another reason, so that the
+/// app shows no search that is not on the air.
+pub fn scanned(answer: Answer) -> Result<(), u8> {
     match answer {
-        Some(Answer::Taken) => Ok(()),
-        Some(Answer::NoAirtime) => Err(bark_link::att::NO_AIRTIME),
-        Some(Answer::Not) => Err(bark_link::att::NOT_READY),
-        None => Err(bark_link::att::UNLIKELY),
+        Answer::Taken => Ok(()),
+        Answer::NoAirtime => Err(bark_link::att::NO_AIRTIME),
+        Answer::Not => Err(bark_link::att::NOT_READY),
     }
 }
 
@@ -222,40 +240,58 @@ mod tests {
         assert!(!reads(7, Access::Other, true));
     }
 
-    /// A confirmation the node's loop did not answer is not answered as an
-    /// ID not among the phone's messages.
+    /// A request the loop did not take in time is answered 0x0E, whatever
+    /// the write, and no state of the node.
     #[test]
-    fn a_confirmation_not_answered_in_time_is_not_0x13() {
+    fn a_request_not_taken_in_time_is_0x0e() {
+        use super::{in_time, Answer};
+        assert_eq!(in_time(None), Err(0x0E));
+        for a in [Answer::Taken, Answer::Not, Answer::NoAirtime] {
+            assert_eq!(in_time(Some(a)), Ok(a));
+        }
+    }
+
+    /// A request the loop takes whenever handed one, not taken, is not
+    /// answered as a state of the node.
+    #[test]
+    fn a_request_never_refused_not_taken_is_0x0e() {
+        assert_eq!(super::done(Answer::Taken), Ok(()));
+        assert_eq!(super::done(Answer::Not), Err(0x0E));
+    }
+
+    /// A message not taken is not ready: the node takes none now.
+    #[test]
+    fn a_message_not_taken_is_not_ready() {
+        assert_eq!(super::sent(Answer::Taken), Ok(()));
+        assert_eq!(super::sent(Answer::Not), Err(0x80));
+    }
+
+    /// A confirmation that moved nothing is answered as an ID not among
+    /// the phone's messages.
+    #[test]
+    fn a_confirmation_that_moved_nothing_is_0x13() {
         use super::confirmed;
-        assert_eq!(confirmed(Some(true)), Ok(()));
-        assert_eq!(confirmed(Some(false)), Err(0x13));
-        assert_eq!(confirmed(None), Err(0x0E));
+        assert_eq!(confirmed(true), Ok(()));
+        assert_eq!(confirmed(false), Err(0x13));
     }
 
     /// A scan taken is answered Ok.
     #[test]
     fn a_scan_taken_is_answered_ok() {
-        assert_eq!(super::scanned(Some(Answer::Taken)), Ok(()));
+        assert_eq!(super::scanned(Answer::Taken), Ok(()));
     }
 
     /// A scan the bucket cannot pay for is answered no airtime, which the
     /// app tells the person as such.
     #[test]
     fn a_scan_refused_for_airtime_is_0x83() {
-        assert_eq!(super::scanned(Some(Answer::NoAirtime)), Err(0x83));
+        assert_eq!(super::scanned(Answer::NoAirtime), Err(0x83));
     }
 
-    /// A scan refused for another reason, or not taken by the step, is
-    /// answered not ready.
+    /// A scan refused for another reason is answered not ready.
     #[test]
     fn a_scan_refused_otherwise_is_not_ready() {
-        assert_eq!(super::scanned(Some(Answer::Not)), Err(0x80));
-    }
-
-    /// A scan the loop did not answer in time is not answered as refused.
-    #[test]
-    fn a_scan_not_answered_in_time_is_0x0e() {
-        assert_eq!(super::scanned(None), Err(0x0E));
+        assert_eq!(super::scanned(Answer::Not), Err(0x80));
     }
 
     use super::*;
