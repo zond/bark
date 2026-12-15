@@ -14,7 +14,7 @@
 //! [`Switches::sleepy_listens`]: crate::Switches::sleepy_listens
 
 use super::Node;
-use crate::event::{Action, Delivery, DropReason, Refused, Trace};
+use crate::event::{Action, Delivery, DropReason, Reboot, Refused, Trace};
 use crate::ids::{MsgId, NodeId};
 use crate::radio::{time_on_air, Channel, MIN_PREAMBLE_SYMBOLS};
 use crate::sniff::LONG_PREAMBLE_SYMBOLS;
@@ -344,8 +344,13 @@ impl Node {
 
     /// When the send queue's feed, which `schedule` runs on every event,
     /// may next have a message to take by time alone: the bucket fits
-    /// one, or a message of its own finds a place (`release_held`).
+    /// one, or a message of its own finds a place (`release_held`). None
+    /// while the node closes for a reboot, as then the feed does not run
+    /// (`schedule`).
     pub(super) fn feed_wakeup(&self) -> Option<Instant> {
+        if self.reboot() == Reboot::Closing {
+            return None;
+        }
         let held = self
             .queue
             .iter()
