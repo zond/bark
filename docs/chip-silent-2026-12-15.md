@@ -145,13 +145,28 @@ On the host (`cargo test -p bark-image`):
 
 On a board, a bench loader built with `BARK_LOADER_BENCH=rail`
 (`bark_image::boot::cut`, `Railed`) drops the chip's rail once in each
-swap and each swap back, at a moment drawn evenly over the time the
-chip's bus is busy in the phase, inside whatever command it falls in,
-and goes on. The draw also says for how long, each alike likely: until
-the reset, or 1, 3, 10, 30 or 100 ms. The rail's fall is not known, so
-the lengths span from three times tPWD to ten times the rise the driver
-allows the rail; a drop too short to take the chip below 1 V shows only
-that nothing went wrong. `bark-fw/scripts/swapbench.py --rail ID 200`
+swap and each swap back, at a moment drawn evenly over the phase as it
+counts it, between two bytes of whatever command it falls in, every pin
+to the chip low with it, and goes on. The draw also says for how long,
+each alike likely: until the reset, or 1, 3, 10, 30 or 100 ms, the
+driver held meanwhile as a dip would hold it, then the rail back and CS#
+as it was. The rail's fall is not known, so the lengths span from three
+times tPWD to ten times the rise the driver allows the rail; a drop too
+short to take the chip below 1 V shows only that nothing went wrong.
+
+The first run on board 9654, 2026-12-15, hung in its second round. The
+bench then had two faults, found on the host. It drew its moment over
+the bus's time at the datasheet's typical program and erase times while
+it counted the chip's real waits, which a faster chip shortens: in round
+one a moment at 26.8 s of 29.6 s was never reached. And for a while it
+raised CS# with the rail, ending the command under way, and answered
+the rest of it with zeros: a chip whose supply held up through the drop
+kept its latch, so a read passed with zeros the bench, not the chip,
+had put in it. On the host, with the fake chip's supply holding up, a
+swap back so reverted to an image with a stretch of zeros; on the board
+such an image would hang with no watchdog to end it. Now the count does
+not hang on the chip's speed, and the bench holds the driver through
+the drop and gives the chip back the bus as it was. `bark-fw/scripts/swapbench.py --rail ID 200`
 runs the rounds of "Resets in a swap" with it and counts the drops by
 length and by what they fell in (roadmap, Phase 2, "The rail dropped in
 a swap"). Not yet run.

@@ -1157,17 +1157,22 @@ swap").
 **A bench loader that drops the rail**, built with
 `BARK_LOADER_BENCH=rail`, takes the external flash's supply away
 instead, once in each swap and once in each swap back, at a moment
-drawn from the RNG evenly over the time the chip's bus is busy in the
+drawn from the RNG evenly over the phase's time as it counts it: every
+byte on the bus but a status read's, and each program and erase at its
+typical time whatever the chip takes, so that every moment falls in the
 phase (`bark_image::boot::cut::RAIL_PHASE_US`), and goes on with the
-swap (roadmap D308). The rail drops inside whatever command the moment
-falls in: a read, a page's program or its read back. The draw also says
-for how long, each alike likely: until the reset, or 1, 3, 10, 30 or
-100 ms of the bus's time (`RAIL_OFF_MS`), as no source gives the rail's
-fall; then the rail comes up with CS# and the chip ignores the rest of
-the command. While it is down, WP#, HOLD# and CS# are held low and
-only zeros are clocked out, so that the pins feed the chip as little as
-they can. The driver must fail what the chip did not do; the loader
-then resets, as on any flash error, and the next boot goes on. The
+swap (roadmap D308). The rail drops between two bytes of whatever
+command the moment falls in, a read, a page's program, its read back or
+an erase, and every pin to the chip goes low with it: WP#, HOLD#, CS#,
+CLK and DI, so that none feeds the chip. The draw also says for how
+long, each alike likely: until the reset, the driver going on with
+nothing clocked and each byte reading as DO's pull-down leaves it; or
+1, 3, 10, 30 or 100 ms (`RAIL_OFF_MS`), as no source gives the rail's
+fall, the driver held as a dip would hold it, then the rail back with
+CS# as it was, so that a chip whose supply fell ignores the rest of the
+command and one whose supply held up goes on with it. The driver must
+fail what the chip did not do; the loader then resets, as on any flash
+error, and the next boot goes on. The
 firmware logs where it fell, as `update: bench rail off until the reset
 in the swap at 12345678 us: external read of page 40`, or `update:
 bench rail off for a while in the swap at 12345678 us: external write
