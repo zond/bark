@@ -193,6 +193,20 @@ fn a_read_the_chip_lost_its_supply_in_fails() {
 }
 
 #[test]
+fn the_latch_shows_a_power_up_between() {
+    let mut c = chip();
+    assert_eq!(c.latch(), Ok(WEL));
+    assert_eq!(c.latched(), (WEL, JEDEC_ID));
+    assert!(c.fake().asleep());
+    // Cleared by Write Disable: the next measurement starts afresh.
+    assert_eq!(c.latch(), Ok(WEL));
+    c.fake().cut();
+    c.fake().restore();
+    c.pause_us(VSL_US);
+    assert_eq!(c.latched(), (0, JEDEC_ID));
+}
+
+#[test]
 fn a_program_the_chip_lost_is_not_written() {
     let mut c = chip();
     c.erase(0, SECTOR).unwrap();

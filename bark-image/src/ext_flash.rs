@@ -65,7 +65,7 @@ const WIP: u8 = 0x01;
 /// The status register's write enable latch: set by Write Enable, cleared
 /// at power-up, by Write Disable and as a write ends, and by nothing a
 /// read does (datasheet, "Status Register", "Write Disable (WRDI)").
-const WEL: u8 = 0x02;
+pub const WEL: u8 = 0x02;
 
 /// The switched rail that feeds the chip, from its enable to the chip's
 /// supply: no source gives the ramp, so 10 ms, far beyond a load switch's
@@ -332,6 +332,30 @@ impl<B: Bus> Chip<B> {
         self.busy_max_us = None;
         self.sleep();
         true
+    }
+
+    /// Set the write enable latch and read the status, the chip left awake
+    /// in standby: the first half of a bench's measurement of whether the
+    /// chip meets a power-up, [`Chip::latched`] the second. Nothing is
+    /// written meanwhile unless a program or an erase is sent.
+    pub fn latch(&mut self) -> Result<u8, Error> {
+        self.ready()?;
+        self.command(&[WRITE_ENABLE], &[], &mut []);
+        Ok(self.status())
+    }
+
+    /// After [`Chip::latch`]: Release, which wakes a chip that came up in
+    /// standby as well, the status, whose latch only a power-up has
+    /// cleared since ([`WEL`]), Write Disable, and what Read Identification
+    /// answers; then the chip sleeps.
+    pub fn latched(&mut self) -> (u8, [u8; 3]) {
+        self.wake();
+        let status = self.status();
+        self.command(&[WRITE_DISABLE], &[], &mut []);
+        let mut id = [0u8; 3];
+        self.command(&[READ_ID], &[], &mut id);
+        self.sleep();
+        (status, id)
     }
 
     /// The bus, the chip let go.
