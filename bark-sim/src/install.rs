@@ -66,14 +66,21 @@ pub const IMAGE_LEN: u32 = bark_image::layout::ACTIVE.len;
 /// image of [`IMAGE_LEN`] (`bark_image::boot::time`).
 pub const SWAP_US: u64 = bark_image::boot::time::swap_us(IMAGE_LEN);
 
-/// The most from the boot to the clock chip's reading, 1 005 ms: the
-/// firmware's wait for an edge (`bark_fw_logic::clock_chip::WAIT_US`,
-/// which a test here pins), which comes before the core's first event
-/// (`docs/node.md`, "The board's clock chip"). The model leaves out the
-/// rare second try after an edge's reads fail their checks. The
-/// firmware's crate is not a dependency: it would bring the firmware's
-/// workspace and the crates it vendors under `cargo fmt --all`.
-pub const READING_WAIT_US: u64 = 1_005_000;
+/// The longest from one edge of the clock chip's seconds to the next,
+/// 1 004.14 ms (`bark_fw_logic::clock_chip::SECOND_MOST_US`): the boot's
+/// search finds the chip's first edge within it and takes the one after
+/// (`docs/node.md`, "The board's clock chip"). The firmware's figure,
+/// which a test here pins; the firmware's crate is not a dependency: it
+/// would bring the firmware's workspace and the crates it vendors under
+/// `cargo fmt --all`.
+pub const SECOND_MOST_US: u64 = 1_004_140;
+
+/// The most from the boot to the clock chip's reading, which comes before
+/// the core's first event, in the model: the search's first attempt, its
+/// reads on time, which takes the edge a second after the chip's first.
+/// The model leaves out the rare second attempt after an edge refused or
+/// an attempt lost.
+pub const READING_MOST_US: u64 = SECOND_MOST_US + 1_000_000;
 
 /// Where a kept message was, for the report.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -441,8 +448,9 @@ impl Sim {
         }
         m.carry[i].extend(slots);
         m.phase[i] = Phase::Swapping;
-        // Measured, the clock chip's reading comes within the wait for an
-        // edge after the swap, and the core starts after it.
+        // Measured, the clock chip's reading comes a second after its
+        // first edge, which comes within a second after the swap, and the
+        // core starts after it ([`READING_MOST_US`]).
         let wait = match m.away.0 {
             AwayForm::Measured => {
                 let u = uniform_at(
@@ -450,7 +458,7 @@ impl Sim {
                     node as u64,
                     row as u64,
                 );
-                (u * READING_WAIT_US as f64) as u64
+                (u * SECOND_MOST_US as f64) as u64 + 1_000_000
             }
             _ => 0,
         };
@@ -789,16 +797,20 @@ mod tests {
         assert!((498_500 - 9 * 50..=498_500).contains(&wait), "{wait}");
     }
 
-    /// The wait for the clock chip's reading is the firmware's own.
+    /// The clock chip's longest second is the firmware's own.
     #[test]
     fn the_reading_s_wait_is_the_firmware_s() {
         let source = include_str!("../../bark-fw/logic/src/clock_chip.rs");
-        let value = source
-            .lines()
-            .find_map(|l| l.strip_prefix("pub const WAIT_US: u64 = "))
-            .and_then(|v| v.strip_suffix(';'))
-            .expect("the firmware's WAIT_US");
-        assert_eq!(value.replace('_', "").parse(), Ok(READING_WAIT_US));
+        let firmware = |name: &str| -> u64 {
+            let prefix = std::format!("pub const {name}: u64 = ");
+            let value = source
+                .lines()
+                .find_map(|l| l.strip_prefix(prefix.as_str()))
+                .and_then(|v| v.strip_suffix(';'))
+                .expect(name);
+            value.replace('_', "").parse().expect(name)
+        };
+        assert_eq!(firmware("SECOND_MOST_US"), SECOND_MOST_US);
     }
 
     /// The application's own message kept across a reboot, offered to its

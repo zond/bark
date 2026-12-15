@@ -38,6 +38,8 @@
 //! clock set                  clear VL and start the chip's count from 2000-01-01 00:00:00
 //! clock pins                 SDA and SCL with each pull, the rail as is, down and up; then the radio reset
 //! clock edge [n]             n of the chip's seconds edges (default 10) on the stopwatch
+//! clock search <n> <step_ms> n edges each found by the node's search, a read every step_ms, then reads close; 0 polls alone
+//! clock poke <n> <what>      an edge, n accesses (seconds, registers or write), the next edge: the advance they make
 //! clock mark [reset|watchdog] keep an edge for the next boot, then reset or hang if asked
 //! ```
 //!
@@ -86,7 +88,7 @@ use embassy_sync::pipe::Pipe;
 use embassy_time::{Duration, Instant, Timer};
 
 use crate::clock::Clock;
-use crate::clock_chip::{self, ClockChip, Then};
+use crate::clock_chip::{self, ClockChip, Poke, Then};
 use crate::radio::Radio;
 use crate::update::{decimal, ConsoleStager, External, Flash, Power, Refused};
 use bark_fw_logic::line::{Line, LineError};
@@ -342,6 +344,10 @@ enum Command<'l> {
     ClockSet,
     /// So many edges.
     ClockEdge(u32),
+    /// So many searches, reading the seconds every so many ms.
+    ClockSearch(u32, u32),
+    /// So many accesses of one kind between two edges.
+    ClockPoke(u32, Poke),
     ClockMark(Then),
     ClockPins,
 }
@@ -359,11 +365,13 @@ const ACK_TIMEOUT_US: u32 = bark_proto::Config::DEFAULT.numbers.ack_timeout.as_m
 const HELP: &str = "ch <k> | tx <k> <hex|len> | rx <k> [ms] | rxr <k> [ms] [on] [every_ms] | cad <k> | lbt <k> | tcxo | probe | recover | rssi <k> [dwell_us] | sweep | \
 noise <k> <n> [gap_us] | power <dbm> | preamble <short|long|n> | beacon <k> <ms> [len] | stop | ping <k> | status [reset] | \
 survey [n] | discharge [erase] | stage <header hex> | chunk <offset> <hex> | commit | reboot | \
-clock [set | pins | edge [n] | mark [reset|watchdog]]";
+clock [set | pins | edge [n] | search <n> <step_ms> | poke <n> <seconds|registers|write> | mark [reset|watchdog]]";
 
 /// Default and most edges `clock edge` finds.
 const EDGES_DEFAULT: u32 = 10;
 const EDGES_MAX: u32 = 3600;
+/// Most accesses `clock poke` makes: some 16 s of the registers' reads.
+const POKES_MAX: u32 = 10_000;
 const HELP_BENCH_ONLY: &str = "cut <swap|back> <op|none>";
 
 fn parse(line: &str) -> Result<Command<'_>, &'static str> {
@@ -460,13 +468,41 @@ fn parse(line: &str) -> Result<Command<'_>, &'static str> {
                 }
                 Command::ClockEdge(n)
             }
+            Some("search") => {
+                let n = number(arg())?;
+                let step_ms = number(arg())?;
+                if !(1..=EDGES_MAX).contains(&n) {
+                    return Err("clock search: n must be 1..=3600");
+                }
+                // The coarse part's last step and the margin must end
+                // within the second, before the next edge.
+                if step_ms > 990 {
+                    return Err("clock search: step_ms must be 0..=990");
+                }
+                Command::ClockSearch(n, step_ms)
+            }
+            Some("poke") => {
+                let n = number(arg())?;
+                if !(1..=POKES_MAX).contains(&n) {
+                    return Err("clock poke: n must be 1..=10000");
+                }
+                let what = match arg() {
+                    Some("seconds") => Poke::Seconds,
+                    Some("registers") => Poke::Registers,
+                    Some("write") => Poke::Write,
+                    _ => return Err("clock poke: seconds, registers or write"),
+                };
+                Command::ClockPoke(n, what)
+            }
             Some("mark") => Command::ClockMark(match arg() {
                 None => Then::Stay,
                 Some("reset") => Then::Reset,
                 Some("watchdog") => Then::Watchdog,
                 Some(_) => return Err("clock mark takes nothing, `reset` or `watchdog`"),
             }),
-            Some(_) => return Err("clock takes nothing, `set`, `pins`, `edge [n]` or `mark`"),
+            Some(_) => return Err(
+                "clock takes nothing, `set`, `pins`, `edge [n]`, `search <n> <step_ms>`, `poke <n> <what>` or `mark`",
+            ),
         },
         "cut" if bark_parts::update::BENCH_ONLY => {
             let phase = match arg() {
@@ -1197,6 +1233,12 @@ restarts_header={} restarts_crc={} restarts_unended={} restarts_timed={}",
                 self.rest().await?;
             }
             Command::ClockEdge(n) => clock_chip::edges(&mut self.clock_chip, self.clock, n).await,
+            Command::ClockSearch(n, step_ms) => {
+                clock_chip::searches(&mut self.clock_chip, self.clock, n, step_ms).await
+            }
+            Command::ClockPoke(n, what) => {
+                clock_chip::poke(&mut self.clock_chip, self.clock, n, what).await
+            }
             Command::ClockMark(then) => {
                 // A reset lets the loader swap, as `reboot` does.
                 if !matches!(then, Then::Stay) {

@@ -983,8 +983,8 @@ pub struct Installs {
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum AwayForm {
-    /// Measured on the board's clock chip, the reading arriving within the
-    /// wait for an edge after the boot.
+    /// Measured on the board's clock chip, the reading arriving a second
+    /// after the chip's first edge after the boot.
     #[default]
     Measured,
     /// No reading: the firmware's bound, given at the boot.
@@ -1001,7 +1001,7 @@ impl Default for Installs {
             over_s: 3600.0,
             share: 1.0,
             away: AwayForm::Measured,
-            error_ms: 35.0,
+            error_ms: 17.0,
         }
     }
 }

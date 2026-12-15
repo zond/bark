@@ -5,7 +5,7 @@
 //! Each is a value and its check, so that RAM a reset did not keep, or
 //! that something else wrote, is taken as no word at all.
 
-use crate::clock_chip::{Edge, Taken};
+use crate::clock_chip::{Counted, Taken};
 use crate::reset::Cause;
 use bark_image::boot::time::{reset_to_clock_max_us, to_reset_max_us};
 use bark_proto::{Action, Core, Event, Instant, Node};
@@ -159,7 +159,8 @@ pub const fn away_us(
 
 /// The time away, µs, from taking what a reboot keeps to the image's
 /// clock's start, as its two ends: measured on the clock chip from what
-/// the tables' header kept of it and the boot's edge, `reading`, whatever
+/// the tables' header kept of it and the boot's edge, `reading`, counted
+/// with the bytes on the bus since this boot's start, whatever
 /// the reset but a power-on or a brown-out, the new clock's own error
 /// `clock_us` counted; else 0 and [`away_us`]'s bound; else 0 and none,
 /// not known (`docs/node.md`, "The board's clock chip").
@@ -168,12 +169,12 @@ pub fn away_ends(
     swapped: Option<u32>,
     mark: Option<u32>,
     written_us: u32,
-    reading: Option<(Taken, Edge)>,
+    reading: Option<(Taken, Counted)>,
     clock_us: u64,
 ) -> (u64, Option<u64>) {
     let measured = reading
         .filter(|_| !cause.power_lost())
-        .and_then(|(t, c2)| t.away(c2, clock_us));
+        .and_then(|(t, c2)| t.away(c2.edge, clock_us, c2.after_c1()));
     match measured {
         Some((shorter, longer)) => (shorter, Some(longer)),
         None => (0, away_us(cause, swapped, mark, written_us)),
@@ -441,10 +442,13 @@ mod tests {
                 dk_ns: 0,
             },
         };
-        let c2 = Edge {
-            c: 160,
-            at_us: 0,
-            half_us: 0,
+        let c2 = Counted {
+            edge: crate::clock_chip::Edge {
+                c: 160,
+                at_us: 0,
+                half_us: 0,
+            },
+            bytes: 244,
         };
         let reading = Some((taken, c2));
         let (shorter, longer) = away_ends(PIN, None, None, 0, reading, 0);
@@ -462,7 +466,10 @@ mod tests {
             away_ends(SOFTWARE, Some(100_000), Some(700_000), 0, None, 0),
             (0, bound)
         );
-        let before = Edge { c: 99, ..c2 };
+        let before = Counted {
+            edge: crate::clock_chip::Edge { c: 99, ..c2.edge },
+            ..c2
+        };
         assert_eq!(
             away_ends(
                 SOFTWARE,
