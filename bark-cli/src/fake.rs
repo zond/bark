@@ -92,6 +92,7 @@ impl FakeNode {
                 id,
                 image: 1,
                 room: 0,
+                faults: bark_link::Faults::default(),
             },
             status: Status {
                 external_power: true,

@@ -42,8 +42,9 @@ first, and a paired one their name too, so the node hands them their mail.
   with it, and the Bluetooth address. `unknown` is a node BlueZ has seen
   advertise both ways, or linked to: see below.
 - `node <id>`: the node's Node value: link version, the oldest it serves,
-  its ID, its firmware image's version, and `room`, how many more phones
-  may pair with it.
+  its ID, its firmware image's version, `room`, how many more phones
+  may pair with it, and `faults`, what is wrong with it since it booted:
+  `no_flash` when its external flash did not answer, else `none`.
 - `status <id>`: the node's Status value: the flags that are set, by
   name, its address's position or `none`, battery in millivolts (0 on
   USB), the relays it knows, the neighbours it hears, the seconds left of
