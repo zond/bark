@@ -8,6 +8,7 @@ run from bark-fw/.
     scripts/bench.py build sleepy R S      # step 5: a relay, a sleepy node, a console
     scripts/bench.py capture DIR           # log every board, host time on each line
     scripts/bench.py say ID 'preamble long'  # type a console command into a board
+    scripts/bench.py ask ID 'railfall' 'railfall done'  # type one, print until a line holds the text
     scripts/bench.py off ID                # the board into its bootloader: silent
     scripts/bench.py on ID UF2             # copy a UF2 to the board's bootloader drive
     scripts/bench.py texts DIR             # each text's path and timing
@@ -402,6 +403,37 @@ def say(node: str, command: str) -> None:
         os.close(fd)
 
 
+def ask(node: str, command: str, until: str, seconds: float) -> None:
+    """Type a console command into the board and print what it logs until
+    a line holds `until`; fail if none does within `seconds`. No other
+    reader may hold the port (`holders`)."""
+    port = ports()[node]
+    others = holders(port)
+    if others:
+        sys.exit(f"{node[-4:]}: the port is held by {', '.join(others)}")
+    fd = os.open(port, os.O_RDWR | os.O_NOCTTY)
+    try:
+        tty.setraw(fd, termios.TCSANOW)
+        termios.tcflush(fd, termios.TCIOFLUSH)
+        # A line's end first, as `say`: it closes any echo in the console's line.
+        os.write(fd, b"\r\n" + command.encode() + b"\r\n")
+        deadline = time.monotonic() + seconds
+        buf = b""
+        while True:
+            while b"\n" in buf:
+                line, _, buf = buf.partition(b"\n")
+                text = line.decode(errors="replace").rstrip()
+                print(text, flush=True)
+                if until in text and not text.lstrip().startswith(">"):
+                    return
+            left = deadline - time.monotonic()
+            if left <= 0 or not select.select([fd], [], [], left)[0]:
+                sys.exit(f"{node[-4:]}: no line held {until!r} within {seconds} s")
+            buf += os.read(fd, 4096)
+    finally:
+        os.close(fd)
+
+
 def off(node: str) -> None:
     """The 1200-baud touch (bark-fw/README.md, Flash): the board resets into
     its bootloader and its radio is silent until a UF2 is copied."""
@@ -696,6 +728,12 @@ def main() -> None:
     s.add_argument("id")
     s.add_argument("command")
     s.set_defaults(fn=lambda a: say(full_id(a.id), a.command))
+    q = sub.add_parser("ask", help="type a console command, print the log until a line holds a text")
+    q.add_argument("id")
+    q.add_argument("command")
+    q.add_argument("until", help="the text that ends the answer")
+    q.add_argument("--seconds", type=float, default=600.0, help="how long to wait for it")
+    q.set_defaults(fn=lambda a: ask(full_id(a.id), a.command, a.until, a.seconds))
     o = sub.add_parser("off", help="the board into its bootloader: silent")
     o.add_argument("id")
     o.set_defaults(fn=lambda a: off(full_id(a.id)))
