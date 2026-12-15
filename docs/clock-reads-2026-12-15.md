@@ -141,3 +141,15 @@ slots' allowance). `core-interface.md`: the wait for the reading.
    ms and cross USB. The boot's search clocked 140 and 108 bytes and
    read its edge 2.2 s after the boot. Owed: an install with slots
    kept, and boards cold and warm.
+6. The shortest and longest second, later the same day. They took each
+   crystal to 20 ppm, a crystal of the board's size at 25 °C, but every
+   board's own crystal ran 75 to 135 ppm fast of an NTP-kept host, and
+   the chip's datasheet states no tolerance for its frequency. Each
+   crystal is now taken to the node's bound, 250 ppm, the most a BLE
+   stack's crystal may be (nRF52840 Product Specification), with `D`:
+   a second give or take 600 ppm, not 140 (`node.md`, "The board's clock
+   chip"). The shortest and longest second 995.86 → 995.4 ms and
+   1 004.14 → 1 004.6 ms; the second part 33.9 → 34.8 ms, 68 → 70 reads;
+   the longest attempt, and the reset's wait, 2 020.8 → 2 021.3 ms; the
+   second attempt 1 008.3 → 1 008.8 ms; the boot's wait still at most
+   3.03 s.
