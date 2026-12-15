@@ -157,7 +157,7 @@ struct Images<'a> {
 /// when it refused or swapped back.
 fn boots_whole(internal: &Internal, boot: Boot, a: &[u8], b: &[u8], what: &str) {
     let expected = match boot {
-        Boot::Trial | Boot::NotBack => b,
+        Boot::Trial | Boot::NotBack | Boot::KeptNew => b,
         Boot::Reverted | Boot::BadCopy | Boot::Refused(_) | Boot::Normal => a,
         Boot::BackNotWhole => panic!("{what}: nothing whole to boot"),
     };

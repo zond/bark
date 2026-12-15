@@ -7,23 +7,25 @@
 //! (`bark_image::boot`). It starts an image a swap or a swap back put in
 //! place only once it hashes to its header: a swap that copied the new
 //! image wrongly is swapped back at once, and an image a swap back copied
-//! wrongly, which nothing can mend, is never started; the loader then
-//! resets at every boot until a person loads an image through the board's
-//! bootloader (roadmap D308). While a new image is on trial the watchdog runs,
-//! so that one that hangs is reset and swapped back too; it holds the
-//! 32.768 kHz clock on its source until a reset, so the loader first
-//! starts the clock as the firmware would (`bark_image::lfclk`). Then it
-//! write-protects itself and everything that boots the board, and jumps
-//! to the firmware. It holds no key and checks no signature: the running
+//! wrongly is never started; the new image, which the swap back left
+//! whole on the external flash, is swapped in again and kept. Where
+//! neither is whole, the loader resets at every boot until a person loads
+//! an image through the board's bootloader (roadmap D308). While a new
+//! image is on trial the watchdog runs, so that one that hangs is reset
+//! and swapped back too; it holds the 32.768 kHz clock on its source until
+//! a reset, so the loader first starts the clock as the firmware would
+//! (`bark_image::lfclk`). Then it write-protects itself and everything
+//! that boots the board, and jumps to the firmware. It holds no key and checks no signature: the running
 //! firmware checks those before it stages.
 //!
-//! Only on the boots with a swap to do does it power the external flash:
-//! it raises the switched rail, finds the chip, and lets the rail fall
-//! again before the jump, so that the firmware starts from the board's
-//! state at reset. A chip that does not answer, asked three times
-//! (`bark_image::ext_flash::TRIES`), swaps nothing: the image the internal
-//! flash holds whole boots, and only a swap stopped half way, which leaves
-//! none whole, resets to try again (`bark_image::boot`, `without_chip`).
+//! Only on the boots with a swap to do, or a swap back whose image has not
+//! started, does it power the external flash: it raises the switched
+//! rail, finds the chip, and lets the rail fall again before the jump, so
+//! that the firmware starts from the board's state at reset. A chip that
+//! does not answer, asked three times (`bark_image::ext_flash::TRIES`),
+//! swaps nothing: the image the internal flash holds whole boots, and only
+//! a swap stopped half way, which leaves none whole, or an image back not
+//! whole, resets to try again (`bark_image::boot`, `without_chip`).
 //!
 //! Built with `BARK_LOADER_BENCH=reset`, it resets the chip once in each
 //! swap and once in each swap back, at a moment drawn from the RNG at the
@@ -45,7 +47,7 @@ use bark_image::boot::cut::{
     prepare_cut, prepare_railed, written_by, Cutting, ExternalPartial, Partial, Plan, Railed, Side,
     Supply,
 };
-use bark_image::boot::{prepare, swap_requested, unswapped, Boot, FlashError, Shared};
+use bark_image::boot::{prepare, swap_pending, Boot, FlashError, Shared};
 use bark_image::ext_flash::{Bus, Chip, RAIL_SETTLE_US};
 use bark_image::layout::{Region, ACTIVE, PAGE, PROTECT_HIGH, PROTECT_LOW};
 use bark_image::lfclk;
@@ -118,7 +120,7 @@ fn main() -> ! {
     let p = unsafe { embassy_nrf::Peripherals::steal() };
     let flash: Shared<Nvmc> = Mutex::new(RefCell::new(Nvmc::new(p.NVMC)));
     let mut page = [0u8; PAGE as usize];
-    let done = match swap_requested(&flash) {
+    let done = match swap_pending(&flash) {
         Ok(true) => {
             // The watchdog's clock: once the watchdog runs, the image can
             // no longer change its source.
@@ -178,7 +180,7 @@ fn main() -> ! {
                 }
             }
         }
-        Ok(false) => unswapped(&flash, &mut page),
+        Ok(false) => Ok(Boot::Normal),
         Err(e) => Err(e),
     };
     // A flash that fails half way through a swap, or an external flash

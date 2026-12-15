@@ -159,3 +159,30 @@ fn a_hand_flash_ends_a_swap_back_unchecked() {
     });
     assert_eq!(boot(&board), Ok(Boot::Normal));
 }
+
+/// A cut in the keeping of a new image, after embassy-boot cleared the
+/// state page's progress and before it erased the page: the next boot
+/// takes the swap as done and swaps back without copying, so the slot
+/// still holds the new image. It is kept, not started as the image back
+/// and given up, whether the record kept a header or not; a boot without
+/// the chip, which cannot tell how far the swap back went, starts nothing.
+#[test]
+fn a_cut_in_the_keeping_keeps_the_new_image() {
+    for header in [true, false] {
+        let what = std::format!("header kept {header}");
+        let (a, b) = (a(), b());
+        let board = board(&a);
+        if header {
+            flashed_with_header(&board, &a, RUNNING);
+        }
+        stage(&board, &b).unwrap();
+        assert_eq!(boot(&board), Ok(Boot::Trial), "{what}");
+        // embassy-boot's word that marks the progress not valid.
+        part(&board.internal, STATE).write(4, &[0; 4]).unwrap();
+        assert!(boot_without_chip(&board).is_err(), "{what}");
+        assert_eq!(boot(&board), Ok(Boot::KeptNew), "{what}");
+        assert_eq!(active(&board, b.len()), b, "{what}");
+        assert_eq!(start(&board.internal), Ok(Started::Normal), "{what}");
+        assert_eq!(boot_without_chip(&board), Ok(Boot::Normal), "{what}");
+    }
+}
