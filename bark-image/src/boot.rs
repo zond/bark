@@ -191,9 +191,11 @@ pub fn unswapped<I: NorFlash>(
 /// After a swap back: `done` if the image back hashes to the header the
 /// record kept for it, or if it kept none, as when the board was flashed
 /// without one, and there is nothing to check against; else
-/// [`Boot::BackNotWhole`]. A second swap back cannot mend it: the swap
-/// back overwrites each page of the previous image on the external flash
-/// with the new image's, one step after copying it in.
+/// [`Boot::BackNotWhole`]. The slot hashed to that header before the swap
+/// ([`check`]), so a mismatch now is the swap back's copy. A second swap
+/// back cannot mend it: the swap back overwrites each page of the
+/// previous image on the external flash with the new image's, one step
+/// after copying it in.
 fn back<I: NorFlash>(
     internal: &Shared<I>,
     page: &mut [u8; PAGE as usize],
@@ -312,7 +314,8 @@ fn was_checked<I: NorFlash>(internal: &Shared<I>) -> Result<bool, FlashError> {
 }
 
 /// Whether the staged image may be swapped in: it was checked before, or
-/// it hashes to its record's hash now, which is then noted.
+/// it hashes to its record's hash now, which is then noted, once the
+/// header kept for the running image has been checked against the slot.
 fn check<I: NorFlash, E: NorFlash>(
     internal: &Shared<I>,
     external: &Shared<E>,
@@ -330,6 +333,19 @@ fn check<I: NorFlash, E: NorFlash>(
     };
     if hash(external, DFU, header.length, page)? != header.hash {
         return Ok(Err(Refusal::Hash));
+    }
+    // The header kept for the running image is believed only if the slot
+    // hashes to it now, before the swap: then an image back that does not
+    // ([`back`]) was copied wrongly. One for other bytes, which a firmware
+    // could keep by a fault of its own, or an earlier loader that did not
+    // check its swap, is struck out, as [`strike`] does,
+    // and the swap back finds nothing to check against. A power cut after
+    // the strike and before the word below makes the next boot check
+    // again, and find no header kept.
+    if whole(internal, RUNNING_AT, page)? == Some(false) {
+        record
+            .write(RUNNING_AT, &[0; MAGIC.len()])
+            .map_err(flash_error)?;
     }
     record
         .write(CHECKED_AT, &CHECKED.to_le_bytes())

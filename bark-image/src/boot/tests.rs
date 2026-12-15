@@ -1006,6 +1006,7 @@ fn the_versions_given_up_are_all_forgotten_by_a_clear() {
 }
 
 mod cut;
+mod kept;
 mod record;
 mod sag;
 mod silent;
