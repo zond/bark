@@ -10,7 +10,7 @@ use trouble_host::prelude::*;
 
 use super::bonds::hold_records;
 use super::controller::trouble_host_random;
-use super::node_side::{ask, ask_in_time, turn_moved};
+use super::node_side::{ask, turn_moved};
 use super::state::{notify_one, From, Notify, Request, LINK};
 use super::values::{status_now, Reader};
 use super::{Stack, Staging, LINKS};
@@ -119,10 +119,7 @@ pub(super) async fn write_send(
     }
     // Ready says the turn is this phone's (roadmap D184): a request of
     // another phone's under way is waited for, not answered not ready.
-    match ask(from, request).await {
-        true => Ok(()),
-        false => Err(NOT_READY),
-    }
+    link::sent(ask(from, request).await?).map_err(AttErrorCode::new)
 }
 
 /// Inbox, written: the phone has the message with this ID and every one
@@ -132,8 +129,7 @@ pub(super) async fn write_send(
 /// are on the flash its record's last confirmed moves to it, and a guest's
 /// place on its link does, which clears no bit and changes no record
 /// (spec "Public nodes"). An ID not among them is answered 0x13 and
-/// changes nothing; a node's loop that does not answer in time, 0x0E
-/// (`bark_fw_logic::link::confirmed`).
+/// changes nothing (`bark_fw_logic::link::confirmed`).
 pub(super) async fn write_confirm(
     from: From,
     w: &WriteEvent<'_, '_, DefaultPacketPool>,
@@ -148,22 +144,20 @@ pub(super) async fn write_confirm(
     };
     let moved = match (reader, search, found) {
         (Some(Reader::Record(_)), Some(s), Some(n)) => match crate::mailbox::clear(&s, n).await {
-            Some(c) => ask_in_time(from, Request::Confirm(c))
-                .await
-                .map(|a| a == Answer::Taken),
-            None => Some(false),
+            Some(c) => ask(from, Request::Confirm(c)).await? == Answer::Taken,
+            None => false,
         },
         (Some(Reader::Guest { .. }), _, Some(n)) => {
             LINK.lock(|l| l.borrow_mut().phones[from.slot].place = n);
-            Some(true)
+            true
         }
-        _ => Some(false),
+        _ => false,
     };
     log::info!(
         "ble: confirm id={:08x} record={:?} item={:?}",
         id.0,
         from.record,
-        found.filter(|_| moved == Some(true))
+        found.filter(|_| moved)
     );
     link::confirmed(moved).map_err(AttErrorCode::new)
 }
@@ -177,8 +171,7 @@ pub(super) async fn write_map_point(
         bark_link::MapPoint::Set(position) => bark_driver::Request::SetPosition(position),
         bark_link::MapPoint::Clear => bark_driver::Request::ClearMapPoint,
     };
-    ask(from, Request::Core(request)).await;
-    Ok(())
+    link::done(ask(from, Request::Core(request)).await?).map_err(AttErrorCode::new)
 }
 
 /// Recipient, written: the phone's recipient tag at the node, and its
@@ -441,12 +434,12 @@ pub(super) async fn write_ask(
 ) -> Result<(), AttErrorCode> {
     match value(w, bark_link::Ask::decode)? {
         bark_link::Ask::Neighbour(id) => {
-            ask(from, Request::Core(bark_driver::Request::Ask(id))).await;
-            Ok(())
+            let asked = ask(from, Request::Core(bark_driver::Request::Ask(id))).await?;
+            link::done(asked).map_err(AttErrorCode::new)
         }
         bark_link::Ask::Scan => {
-            let taken = ask_in_time(from, Request::Core(bark_driver::Request::Scan)).await;
-            link::scanned(taken).map_err(AttErrorCode::new)
+            let scan = ask(from, Request::Core(bark_driver::Request::Scan)).await?;
+            link::scanned(scan).map_err(AttErrorCode::new)
         }
     }
 }
@@ -456,6 +449,5 @@ pub(super) async fn write_clock(
     w: &WriteEvent<'_, '_, DefaultPacketPool>,
 ) -> Result<(), AttErrorCode> {
     let c = value(w, bark_link::Clock::decode)?;
-    ask(from, Request::Clock(c)).await;
-    Ok(())
+    link::done(ask(from, Request::Clock(c)).await?).map_err(AttErrorCode::new)
 }

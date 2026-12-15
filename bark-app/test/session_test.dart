@@ -339,6 +339,26 @@ void main() {
     });
   });
 
+  test('a Send not taken in time stays queued, is written again and '
+      'taken, and nothing is shown refused', () {
+    run((async, p, node) {
+      final s = p.session;
+      node
+        ..busyEvery = 0
+        ..lateSends = 2;
+      p.messenger.sendText(friendOf(p, node), 'a');
+      async.elapse(const Duration(seconds: 1));
+      final a = s.file.outbox.single;
+      expect(node.lateSends, 0);
+      expect(a.state, OutState.taken);
+      expect(a.error, isNull);
+      expect(node.writesOf[a.id], greaterThanOrEqualTo(3));
+      expect(s.notice, isNull);
+      async.elapse(FakeNode.echoAfter * 2);
+      expect(s.file.received.map((r) => r.text), contains('Echo: a'));
+    });
+  });
+
   test('a text to someone who has written is boxed from the first', () {
     run((async, p, node) {
       // The fake friend's first messages show they hold the person's card.
