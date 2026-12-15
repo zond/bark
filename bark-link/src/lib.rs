@@ -15,7 +15,7 @@ use bark_proto::{Instant, MsgId, NodeId, Position, Why, WireId};
 /// The link version this crate speaks, in [`Node::version`]. Every change
 /// to the attribute table takes a new one: the node tells a bonded phone of
 /// a change by the version it last saw (spec "Versions").
-pub const VERSION: u8 = 3;
+pub const VERSION: u8 = 4;
 
 /// The oldest link version whose apps this node serves, in
 /// [`Node::oldest`] (spec "Versions").
@@ -256,9 +256,9 @@ impl Node {
 /// Status, read and notify: how the node stands now. Notified whenever a
 /// field changes but [`Status::boot_left_s`] counting down, the GPS's
 /// signal and its age moving, and the battery moving less than 8 mV from
-/// the value last notified (spec "Phone link", Status). Fits a
-/// notification at the default MTU.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+/// the value last notified (spec "Phone link", Status). A notification
+/// at the default MTU carries all but [`Status::faults`].
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Status {
     /// The node takes a message from the app now ([`Send`]).
     pub ready: bool,
@@ -302,11 +302,28 @@ pub struct Status {
     pub gps_cn0: u8,
     /// How long ago that reading was.
     pub gps_age: ReadingAge,
+    /// What is wrong with the node since it booted; `None` in a value cut
+    /// at the default MTU, which a notification there is.
+    pub faults: Option<Faults>,
+}
+
+/// Status's faults: each holds for the node's boot. Bits a reader does not
+/// know are ignored, and written 0 (spec "Phone link", Status).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Faults {
+    /// The external flash did not answer at this boot: no mailbox, no
+    /// update, and nothing kept across the next reset. Bit 0.
+    pub no_flash: bool,
+}
+
+impl Faults {
+    /// None.
+    pub const NONE: Faults = Faults { no_flash: false };
 }
 
 impl Status {
     /// Bytes in the value.
-    pub const LEN: usize = 1 + POS + 2 + 1 + 1 + 2 + 2 + 1 + 1 + 1 + 1;
+    pub const LEN: usize = 1 + POS + 2 + 1 + 1 + 2 + 2 + 1 + 1 + 1 + 1 + 1;
     const AT_ADDRESS: usize = 1;
     const AT_BATTERY: usize = Self::AT_ADDRESS + POS;
     const AT_RELAYS: usize = Self::AT_BATTERY + 2;
@@ -317,6 +334,7 @@ impl Status {
     const AT_PHONES: usize = Self::AT_INBOX + 1;
     const AT_GPS: usize = Self::AT_PHONES + 1;
     const AT_GPS_AGE: usize = Self::AT_GPS + 1;
+    const AT_FAULTS: usize = Self::AT_GPS_AGE + 1;
 
     /// Every flag clear and every count zero.
     pub const EMPTY: Status = Status {
@@ -337,6 +355,7 @@ impl Status {
         phones: 0,
         gps_cn0: 0,
         gps_age: ReadingAge::NONE,
+        faults: Some(Faults::NONE),
     };
 
     fn flags(&self) -> u8 {
@@ -371,12 +390,15 @@ impl Status {
         b[Self::AT_PHONES] = self.phones;
         b[Self::AT_GPS] = self.gps_cn0;
         b[Self::AT_GPS_AGE] = self.gps_age.0;
+        // The node always knows its faults; only a reader lacks them.
+        b[Self::AT_FAULTS] = u8::from(self.faults.unwrap_or_default().no_flash);
         b
     }
 
-    /// Read a value, ignoring what a later version appends.
+    /// Read a value, ignoring what a later version appends; one cut at
+    /// the default MTU, without the faults, too.
     pub fn decode(b: &[u8]) -> Result<Status, Malformed> {
-        if b.len() < Self::LEN {
+        if b.len() < Self::AT_FAULTS {
             return Err(Malformed::Length);
         }
         let flag = |bit: u8| b[0] & (1 << bit) != 0;
@@ -398,7 +420,16 @@ impl Status {
             phones: b[Self::AT_PHONES],
             gps_cn0: b[Self::AT_GPS],
             gps_age: ReadingAge(b[Self::AT_GPS_AGE]),
+            faults: b.get(Self::AT_FAULTS).map(|&f| Faults {
+                no_flash: f & 1 != 0,
+            }),
         })
+    }
+}
+
+impl Default for Status {
+    fn default() -> Status {
+        Status::EMPTY
     }
 }
 
@@ -905,12 +936,13 @@ const STATUS: usize = bark_proto::wire::STATUS_LEN;
 /// the GPS's signal and its age, and the version.
 const STATUS_UNGATHERED: usize = 11;
 
-// Every value fits one ATT PDU at the MTU the node offers; Status and
-// Given back fit one at the default MTU, and Ask's answer all but the
-// gathered image and the address.
+// Every value fits one ATT PDU at the MTU the node offers; Given back
+// fits one at the default MTU, Status all but its faults, and Ask's
+// answer all but the gathered image and the address.
 const _: () = assert!(Send::MAX_LEN <= value_room(ATT_MTU));
 const _: () = assert!(Message::MAX_LEN <= value_room(ATT_MTU));
-const _: () = assert!(Status::LEN <= value_room(DEFAULT_ATT_MTU));
+const _: () = assert!(Status::AT_FAULTS == value_room(DEFAULT_ATT_MTU));
+const _: () = assert!(Status::LEN <= value_room(ATT_MTU));
 const _: () = assert!(GivenBack::LEN <= value_room(DEFAULT_ATT_MTU));
 const _: () = assert!(Answer::LEN <= value_room(ATT_MTU));
 const _: () = assert!(ID + STATUS_UNGATHERED <= value_room(DEFAULT_ATT_MTU));

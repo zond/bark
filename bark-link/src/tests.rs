@@ -25,7 +25,7 @@ proptest! {
     }
 
     #[test]
-    fn status_round_trips(flags: u8, address in pos(), battery_mv: u16, relays: u8, heard: u8, boot_left_s: u16, installing: u16, inbox: u8, phones: u8, gps_cn0: u8, gps_age: u8) {
+    fn status_round_trips(flags: u8, address in pos(), battery_mv: u16, relays: u8, heard: u8, boot_left_s: u16, installing: u16, inbox: u8, phones: u8, gps_cn0: u8, gps_age: u8, no_flash: bool) {
         let bit = |b: u8| flags & (1 << b) != 0;
         let s = Status {
             ready: bit(0), external_power: bit(1), sleepy: bit(2), carried: bit(3),
@@ -33,10 +33,15 @@ proptest! {
             address: bit(5).then_some(address),
             battery_mv, relays, heard, boot_left_s, installing, inbox, phones, gps_cn0,
             gps_age: bark_proto::status::ReadingAge(gps_age),
+            faults: Some(Faults { no_flash }),
         };
         let b = s.encode();
         prop_assert_eq!(b[0], flags);
+        prop_assert_eq!(b[Status::LEN - 1], u8::from(no_flash));
         prop_assert_eq!(Status::decode(&b), Ok(s));
+        // A notification at the default MTU: all but the faults.
+        let cut = &b[..value_room(DEFAULT_ATT_MTU)];
+        prop_assert_eq!(Status::decode(cut), Ok(Status { faults: None, ..s }));
     }
 
     #[test]
@@ -147,13 +152,14 @@ fn vectors() {
         phones: 7,
         gps_cn0: 31,
         gps_age: bark_proto::status::ReadingAge(37),
+        faults: Some(Faults { no_flash: true }),
         ..Status::default()
     };
     assert_eq!(
         status.encode(),
         [
             0x63, 0x47, 0xc0, 0x49, 0x0a, 0xd9, 0xff, 0x80, 0, 0, 3, 5, 0, 100, 0x01, 0x18, 2, 7,
-            31, 37
+            31, 37, 1
         ]
     );
 
@@ -179,7 +185,7 @@ fn vectors() {
         image: 7,
         room: 3,
     };
-    assert_eq!(node.encode(), [3, 3, 1, 2, 3, 4, 5, 6, 0, 0, 0, 7, 3]);
+    assert_eq!(node.encode(), [4, 4, 1, 2, 3, 4, 5, 6, 0, 0, 0, 7, 3]);
 
     // 2026-11-05 12:35:19 UTC, at UTC+01:00 and UTC−03:30.
     let clock = Clock {
@@ -345,13 +351,13 @@ fn writes_are_taken_only_whole() {
 fn reads_ignore_what_a_later_version_appends() {
     let s = Status {
         relays: 9,
-        ..Status::default()
+        ..Status::EMPTY
     };
     let mut longer = [0xAA; Status::LEN + 3];
     longer[..Status::LEN].copy_from_slice(&s.encode());
     assert_eq!(Status::decode(&longer), Ok(s));
     assert_eq!(
-        Status::decode(&longer[..Status::LEN - 1]),
+        Status::decode(&longer[..Status::LEN - 2]),
         Err(Malformed::Length)
     );
     let n = Node {
@@ -442,7 +448,7 @@ fn versions_serve_each_other_when_each_meets_the_other_s_oldest() {
 fn every_value_fits_its_pdu() {
     assert_eq!(value_room(ATT_MTU), 244);
     assert_eq!(value_room(DEFAULT_ATT_MTU), 20);
-    assert_eq!(Status::LEN, 20);
+    assert_eq!(Status::LEN, 21);
     assert_eq!(Answer::LEN, 31);
     assert_eq!(Node::LEN, 13);
     assert_eq!(home::Home::LEN, 8);
@@ -476,14 +482,14 @@ fn recipient_and_public_are_taken_whole() {
     // The tag, the versions and the person's name; a guest's, no name.
     let named = Recipient {
         tag: 0xab,
-        version: 3,
-        oldest: 3,
+        version: 4,
+        oldest: 4,
         name: phones::Name::new("Åsa".as_bytes()).unwrap(),
     };
     assert!(named.compatible());
     let mut b = [0; Recipient::MAX_LEN];
     let n = named.encode(&mut b);
-    assert_eq!(&b[..n], &[0xab, 3, 3, 0xc3, 0x85, b's', b'a']);
+    assert_eq!(&b[..n], &[0xab, 4, 4, 0xc3, 0x85, b's', b'a']);
     assert_eq!(Recipient::decode(&b[..n]), Ok(named));
     assert_eq!(
         Recipient::decode(&b[..3]).map(|r| r.name),

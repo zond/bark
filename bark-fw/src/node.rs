@@ -543,6 +543,10 @@ fn status(core: &Node, now: Instant, battery_mv: u16, installing: Option<u32>) -
         phones: 0,
         gps_cn0: told.gps_cn0,
         gps_age: told.gps_age,
+        // Looked for once, at boot (`ext_flash::init`).
+        faults: Some(bark_link::Faults {
+            no_flash: !crate::ext_flash::present(),
+        }),
     }
 }
 

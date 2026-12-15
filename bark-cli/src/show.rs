@@ -257,7 +257,17 @@ pub fn status(s: &Status) -> Vec<String> {
         format!("phones_mark {}", s.phones),
         format!("gps_cn0 {}", s.gps_cn0),
         gps_age(s.gps_age),
+        faults(s.faults),
     ]
+}
+
+/// What is wrong with the node since it booted; `unknown` in a value
+/// cut at the default MTU (spec "Phone link", Status).
+fn faults(f: Option<bark_link::Faults>) -> String {
+    match f {
+        Some(f) => format!("faults {}", named(&[(f.no_flash, "no_flash")])),
+        None => "faults unknown".into(),
+    }
 }
 
 /// How long ago the GPS's reading was, as its code tells it: its lower
@@ -283,17 +293,26 @@ mod tests {
             battery_mv: 3900,
             gps_cn0: 27,
             gps_age: ReadingAge(37),
+            faults: Some(bark_link::Faults { no_flash: true }),
             ..Status::EMPTY
         };
         let lines = status(&s);
         assert_eq!(lines[0], "flags ready addressed first_rotation");
         assert_eq!(lines[1], format!("address {}", s.address.unwrap()));
         assert_eq!(lines[2], "battery_mv 3900");
-        assert_eq!(lines[lines.len() - 2..], ["gps_cn0 27", "gps_age_min 68"]);
+        assert_eq!(
+            lines[lines.len() - 3..],
+            ["gps_cn0 27", "gps_age_min 68", "faults no_flash"]
+        );
         let lines = status(&Status::EMPTY);
         assert_eq!(lines[0], "flags none");
         assert_eq!(lines[1], "address none");
-        assert_eq!(lines.last().unwrap(), "gps_age none");
+        assert_eq!(lines[lines.len() - 2..], ["gps_age none", "faults none"]);
+        let cut = Status {
+            faults: None,
+            ..Status::EMPTY
+        };
+        assert_eq!(status(&cut).last().unwrap(), "faults unknown");
     }
 
     /// An answer cut at the default MTU says the neighbour has an
