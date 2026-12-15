@@ -121,6 +121,13 @@ impl Flash for Ram {
             }
         }
     }
+
+    fn finish(&mut self) -> Result<(), Cut> {
+        match self.dead {
+            true => Err(Cut),
+            false => Ok(()),
+        }
+    }
 }
 
 /// A fixed sequence of pseudo-random numbers (xorshift64).
@@ -838,7 +845,7 @@ fn every_block_of_the_image_is_taken() {
 /// A full block decoded from none of its data pieces, the worst case,
 /// takes the steps `bark-fw/README.md` gives ("Bench build"), by which a
 /// bench run tells the update's task at work from one woken without end;
-/// one from its data pieces alone takes a fifteenth of them.
+/// one from its data pieces alone takes a fourteenth of them.
 #[test]
 fn a_block_decoded_from_coded_pieces_takes_its_steps() {
     let built = build(4 * DATA * PIECE, 5);
@@ -875,7 +882,7 @@ fn a_block_decoded_from_coded_pieces_takes_its_steps() {
     };
     let coded = steps(DATA);
     assert!((130_000..140_000).contains(&coded), "{coded} steps");
-    assert!(steps(0) * 15 < coded);
+    assert!(steps(0) * 14 < coded);
 }
 
 #[test]
@@ -1026,6 +1033,10 @@ impl Flash for Metered {
     fn done(&mut self) -> Result<bool, Cut> {
         self.since_done = 0;
         self.ram.done()
+    }
+
+    fn finish(&mut self) -> Result<(), Cut> {
+        self.ram.finish()
     }
 }
 

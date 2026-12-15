@@ -6,7 +6,9 @@
 //! console, which runs no such loop, feeds it from a task of its own
 //! ([`feed_every_us`]).
 
-use bark_image::ext_flash::{program_us, CHUNK, ERASE_MAX_US, PROGRAM_MAX_US, SECTOR};
+use bark_image::ext_flash::{
+    program_us, read_us, CHUNK, ERASE_MAX_US, FINISH_US, PROGRAM_MAX_US, SECTOR,
+};
 use bark_image::layout::external::{CARRY, TABLES};
 
 /// The watchdog's clock, the 32.768 kHz low-frequency clock (nRF52840
@@ -46,10 +48,12 @@ pub const fn holds(crv: u32, block_us: u64) -> bool {
 
 /// The longest the external flash takes to erase `sectors` and program
 /// `bytes` in chunks, each waited out to its maximum: tSE and tPP max
-/// (ZD25WQ16B datasheet, Table 4-3), and each chunk's time on the bus.
+/// (ZD25WQ16B datasheet, Table 4-3), and on the bus each erase's check
+/// and each chunk's program and its read back.
 pub const fn written_us(bytes: u32, sectors: u32) -> u64 {
     let chunks = bytes.div_ceil(CHUNK as u32) as u64;
-    sectors as u64 * ERASE_MAX_US as u64 + chunks * (PROGRAM_MAX_US + program_us(CHUNK)) as u64
+    sectors as u64 * (ERASE_MAX_US + FINISH_US) as u64
+        + chunks * (PROGRAM_MAX_US + program_us(CHUNK) + read_us(CHUNK)) as u64
 }
 
 /// The longest the node's reboot into a new image takes, its loop's last
@@ -123,11 +127,11 @@ mod tests {
 
     #[test]
     fn the_reboots_writes_at_the_flash_maxima() {
-        // 168 slots of 256 bytes, 2 688 chunks of 3.184 ms, and 11 erases
-        // of 12 ms: 8.69 s.
+        // 168 slots of 256 bytes, 2 688 chunks of 3.403 ms, and 11 erases
+        // of 12.059 ms: 9.28 s.
         assert_eq!(
             written_us(168 * 256, 11),
-            11 * 12_000 + 2_688 * (3_000 + 184)
+            11 * (12_000 + 59) + 2_688 * (3_000 + 184 + 219)
         );
         // The phones' 32 s dominate; some 46 s in all.
         let reboot = reboot_us(32_000_000);

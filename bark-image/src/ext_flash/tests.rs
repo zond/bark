@@ -140,6 +140,78 @@ fn a_chip_that_never_ends_a_write_times_out() {
     assert!(c.done());
 }
 
+#[test]
+fn a_chip_that_stops_answering_fails_every_operation() {
+    for floating in [0x00, 0xff] {
+        let mut c = chip();
+        c.write(0, &[0x5a; 256]).unwrap();
+        c.fake().floating = floating;
+        c.fake().cut();
+        let mut back = [0u8; 4];
+        assert_eq!(c.read(0, &mut back), Err(Error::Absent([floating; 3])));
+        assert!(c.write(SECTOR, &[0x11; 16]).is_err());
+        assert!(c.erase(SECTOR, 2 * SECTOR).is_err());
+        assert!(c.start_erase(SECTOR).is_ok());
+        assert!(c.finish().is_err());
+        assert!(c.start_program(SECTOR, &[0x11; 16]).is_ok());
+        assert!(c.programmed(SECTOR, &[0x11; 16]).is_err());
+        // Back, the chip answers again once its supply has settled.
+        c.fake().restore();
+        c.pause_us(VSL_US);
+        c.read(0, &mut back).unwrap();
+        assert_eq!(back, [0x5a; 4]);
+    }
+}
+
+#[test]
+fn a_program_the_chip_lost_is_not_written() {
+    let mut c = chip();
+    c.erase(0, SECTOR).unwrap();
+    // The supply dips while the chip programs, and is back before the
+    // driver looks.
+    c.start_program(0, &[0; 16]).unwrap();
+    c.fake().cut();
+    c.fake().restore();
+    c.pause_us(VSL_US);
+    assert_eq!(c.programmed(0, &[0; 16]), Err(Error::NotWritten));
+    // The same through the blocking write, the dip in its second page.
+    c.erase(0, SECTOR).unwrap();
+    let data = [0u8; 2 * PROGRAM_PAGE as usize];
+    let first = c.fake().bytes;
+    c.fake().fuse = Some(PROGRAM_PAGE as u64 + 20);
+    let wrote = c.write(0, &data);
+    assert!(c.fake().bytes > first + PROGRAM_PAGE as u64);
+    assert!(wrote.is_err(), "{wrote:?}");
+}
+
+#[test]
+fn a_write_over_an_erase_the_chip_did_not_finish_is_not_written() {
+    let mut c = chip();
+    // In the sector's second half, which the cut erase leaves.
+    c.write(SECTOR - 64, &[0; 64]).unwrap();
+    // The supply dips half way through the erase, and is back for the
+    // write.
+    c.start_erase(0).unwrap();
+    c.fake().cut();
+    c.fake().restore();
+    c.pause_us(VSL_US);
+    assert_eq!(c.write(0, &[0x0f; 4096]), Err(Error::NotWritten));
+}
+
+#[test]
+fn a_mark_over_written_bytes_is_programmed() {
+    let mut c = chip();
+    c.erase(0, SECTOR).unwrap();
+    c.write(0, &[0x5a]).unwrap();
+    // A byte programmed again keeps the AND of the two: the bits the mark
+    // clears are clear.
+    c.start_program(0, &[0xf0]).unwrap();
+    assert_eq!(c.programmed(0, &[0xf0]), Ok(()));
+    let mut back = [0u8];
+    c.read(0, &mut back).unwrap();
+    assert_eq!(back, [0x50]);
+}
+
 /// The bus's four lines and its clock, shared by the fake pins.
 struct Wire {
     chip: Fake,

@@ -96,6 +96,9 @@ pub trait Flash {
     fn start_erase(&mut self, address: u32) -> Result<(), Self::Error>;
     /// Whether the last program or erase has ended.
     fn done(&mut self) -> Result<bool, Self::Error>;
+    /// Whether the last program or erase, once [`Flash::done`], ended on a
+    /// flash that is there: asked once by whoever started it.
+    fn finish(&mut self) -> Result<(), Self::Error>;
 }
 
 impl<B: Bus> Flash for Chip<B> {
@@ -118,6 +121,10 @@ impl<B: Bus> Flash for Chip<B> {
         // caller gives up after the operation's maximum time, as
         // `Chip::finish` does.
         Ok(Chip::done(self))
+    }
+
+    fn finish(&mut self) -> Result<(), Self::Error> {
+        Chip::finish(self)
     }
 }
 
@@ -1416,10 +1423,13 @@ impl Store {
         if !flash.done()? {
             return Ok(Poll::Busy);
         }
-        if let Some(op) = self.op.take() {
-            if let Some(event) = self.finished(op) {
-                return Ok(event);
-            }
+        if let Some(op) = self.op {
+            // A chip that stopped answering reads as done: its end is
+            // believed once the chip answers. The rest waits for the next
+            // step, so that a step moves at most a chunk over the bus.
+            flash.finish()?;
+            self.op = None;
+            return Ok(self.finished(op).unwrap_or(Poll::Again));
         }
         let image = match (self.image, self.mode) {
             (_, Mode::Forget) => {

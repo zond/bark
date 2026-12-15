@@ -1,7 +1,10 @@
 //! A ZD25WQ16B in RAM, at the level of the bytes on its bus: it acts on
 //! a command when CS# rises, as the chip does, and ignores what the
 //! datasheet says it ignores, so that a driver which skips a wait or a
-//! Write Enable reads or writes nothing.
+//! Write Enable reads or writes nothing. Its supply can be cut, at once or
+//! after some bytes on the bus, and given back: a cut chip drives nothing,
+//! so DO reads as its pull leaves it, and a program or an erase under way
+//! is left half done.
 
 use std::vec;
 use std::vec::Vec;
@@ -11,12 +14,23 @@ use super::*;
 /// Microseconds a byte takes on the bus, eight clocks at about 4 MHz.
 const BYTE_US: u64 = 2;
 
+#[derive(Clone)]
 pub(crate) struct Fake {
     pub mem: Vec<u8>,
     /// Microseconds since the supply came up.
     pub now: u64,
-    /// No chip on the bus: DO is never driven and reads low.
+    /// No chip on the bus, or none powered: DO is never driven.
     pub absent: bool,
+    /// What DO reads while the chip drives nothing: low through the
+    /// board's pull-down.
+    pub floating: u8,
+    /// Bytes on the bus until the supply is cut, if it is to be.
+    pub fuse: Option<u64>,
+    /// Bytes on the bus since the supply came up.
+    pub bytes: u64,
+    /// The program's or the erase's bytes as they were before it, while it
+    /// runs: a cut leaves the second half of them so.
+    before: Option<(usize, Vec<u8>)>,
     asleep: bool,
     /// Commands before this are ignored: tRES1 after a Release.
     ready_at: u64,
@@ -38,6 +52,10 @@ impl Fake {
             mem: vec![0xff; CAPACITY as usize],
             now: 0,
             absent: false,
+            floating: 0,
+            fuse: None,
+            bytes: 0,
+            before: None,
             asleep: false,
             ready_at: VSL_US as u64,
             write_enabled: false,
@@ -52,6 +70,30 @@ impl Fake {
 
     pub fn asleep(&self) -> bool {
         self.asleep
+    }
+
+    /// The supply cut: the chip answers nothing, and the program or erase
+    /// under way stops half done.
+    pub fn cut(&mut self) {
+        self.absent = true;
+        self.fuse = None;
+        if let Some((at, before)) = self.before.take() {
+            if self.busy() {
+                let half = before.len() / 2;
+                self.mem[at + half..at + before.len()].copy_from_slice(&before[half..]);
+            }
+        }
+        self.busy_until = 0;
+    }
+
+    /// The supply back, the chip in standby as at its power-up, what it
+    /// holds kept.
+    pub fn restore(&mut self) {
+        self.absent = false;
+        self.asleep = false;
+        self.write_enabled = false;
+        self.busy_until = 0;
+        self.ready_at = self.now + VSL_US as u64;
     }
 
     /// The write under way never ends.
@@ -74,6 +116,9 @@ impl Fake {
 
     /// What DO carries during the next byte.
     pub fn out(&self) -> u8 {
+        if self.absent {
+            return self.floating;
+        }
         if !self.selected || !self.listening() {
             return 0;
         }
@@ -96,6 +141,13 @@ impl Fake {
     pub fn take(&mut self, byte: u8) {
         self.command.push(byte);
         self.now += BYTE_US;
+        self.bytes += 1;
+        if let Some(n) = self.fuse {
+            match n {
+                0 => self.cut(),
+                _ => self.fuse = Some(n - 1),
+            }
+        }
     }
 
     pub fn deselect(&mut self) {
@@ -125,6 +177,12 @@ impl Fake {
             PAGE_PROGRAM if self.write_enabled && self.command.len() > 4 => {
                 let page = self.address() & !(PROGRAM_PAGE - 1);
                 let mut at = self.address();
+                let len = (self.command.len() - 4).min(PROGRAM_PAGE as usize);
+                // A program within a page from its address, as the driver
+                // sends; one that wraps keeps no half to cut.
+                let start = at as usize;
+                self.before = (start + len <= (page + PROGRAM_PAGE) as usize)
+                    .then(|| (start, self.mem[start..start + len].to_vec()));
                 for &b in &self.command[4..] {
                     self.mem[at as usize] &= b;
                     at = page + (at + 1) % PROGRAM_PAGE;
@@ -135,6 +193,7 @@ impl Fake {
             }
             SECTOR_ERASE if self.write_enabled && self.command.len() == 4 => {
                 let at = (self.address() & !(SECTOR - 1)) as usize;
+                self.before = Some((at, self.mem[at..at + SECTOR as usize].to_vec()));
                 self.mem[at..at + SECTOR as usize].fill(0xff);
                 self.write_enabled = false;
                 self.busy_until = self.now + ERASE_TYP_US as u64;

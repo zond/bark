@@ -1,0 +1,321 @@
+//! A swap and a swap back through the driver whose chip stops answering
+//! part way: its supply cut at the start of each operation on the staged
+//! slot, or half way through its bytes on the bus, DO then read low, as
+//! the board's pull-down leaves it, or high; and the chip back at the
+//! next boot, or gone for good until a later one. No boot takes the silent
+//! chip's zeros or ones for an image: whatever it boots is whole and the
+//! one it names, and once the chip answers again the swap ends with each
+//! image whole where it belongs.
+
+use super::*;
+use crate::ext_flash::fake::Fake;
+use crate::ext_flash::Chip;
+
+/// Where in its operation the supply is cut.
+#[derive(Clone, Copy, Debug)]
+enum When {
+    /// At its first byte on the bus.
+    Start,
+    /// Half way through its bytes on the bus.
+    Half,
+}
+
+/// How long the chip stays silent.
+#[derive(Clone, Copy, Debug)]
+enum Gone {
+    /// Until the reset that follows: the loader's rail falls with it and
+    /// comes up again at the next boot.
+    ThisBoot,
+    /// For two more boots, which do not find it, then back.
+    TwoBoots,
+}
+
+/// The chip as the swap sees it, its operations counted, and the supply
+/// cut in one of them.
+struct Watched {
+    chip: Chip<Fake>,
+    ops: u32,
+    /// The operation to cut in, and after how many of its bytes.
+    cut: Option<(u32, u64)>,
+    /// Each operation's bytes on the bus, from and to.
+    spans: Vec<(u64, u64)>,
+}
+
+impl Watched {
+    fn op<R>(&mut self, f: impl FnOnce(&mut Chip<Fake>) -> R) -> R {
+        if let Some((k, after)) = self.cut {
+            if k == self.ops {
+                self.chip.fake().fuse = Some(after);
+            }
+        }
+        self.ops += 1;
+        let from = self.chip.fake().bytes;
+        let r = f(&mut self.chip);
+        self.spans.push((from, self.chip.fake().bytes));
+        r
+    }
+}
+
+impl ErrorType for Watched {
+    type Error = ext_flash::Error;
+}
+
+impl ReadNorFlash for Watched {
+    const READ_SIZE: usize = 1;
+
+    fn read(&mut self, offset: u32, bytes: &mut [u8]) -> Result<(), Self::Error> {
+        self.op(|c| c.read(offset, bytes))
+    }
+
+    fn capacity(&self) -> usize {
+        ext_flash::CAPACITY as usize
+    }
+}
+
+impl NorFlash for Watched {
+    const WRITE_SIZE: usize = 1;
+    const ERASE_SIZE: usize = ext_flash::SECTOR as usize;
+
+    fn erase(&mut self, from: u32, to: u32) -> Result<(), Self::Error> {
+        self.op(|c| c.erase(from, to))
+    }
+
+    fn write(&mut self, offset: u32, bytes: &[u8]) -> Result<(), Self::Error> {
+        self.op(|c| c.write(offset, bytes))
+    }
+}
+
+/// A board as a phase starts: its internal flash, and the chip, powered
+/// down between boots, with what it holds.
+#[derive(Clone)]
+struct Start {
+    internal: Vec<u8>,
+    chip: Fake,
+}
+
+/// The board's internal flash from `bytes`.
+fn internal(bytes: &[u8]) -> Internal {
+    let mut f = RamFlash::new(0, Side::Internal, &Rc::new(Cell::new(Power::default())));
+    f.bytes = bytes.to_vec();
+    Mutex::new(RefCell::new(f))
+}
+
+/// One boot as the loader makes it: the rail up, which powers the chip
+/// up afresh unless it is gone, the chip asked for its identity, and the
+/// boot prepared with it if it answered, the supply cut in operation
+/// `cut`'s bytes if given. Returns the chip, what the boot did and each
+/// operation's bytes.
+fn boot_on(
+    internal: &Internal,
+    mut fake: Fake,
+    cut: Option<(u32, u64)>,
+) -> (Fake, Result<Boot, FlashError>, Vec<(u64, u64)>) {
+    let gone = fake.absent;
+    if !gone {
+        fake.restore();
+    }
+    let mut chip = Chip::new(fake);
+    let found = chip.find().is_ok();
+    let watched = Mutex::new(RefCell::new(Watched {
+        chip,
+        ops: 0,
+        cut,
+        spans: Vec::new(),
+    }));
+    let mut page = [0u8; PAGE as usize];
+    let boot = prepare(internal, found.then_some(&watched), &mut page);
+    let mut w = watched.into_inner().into_inner();
+    let mut fake = w.chip.fake().clone();
+    fake.fuse = None;
+    (fake, boot, w.spans)
+}
+
+fn active_on(internal: &Internal, len: usize) -> Vec<u8> {
+    internal.lock(|f| {
+        let at = ACTIVE.start as usize;
+        f.borrow().bytes[at..at + len].to_vec()
+    })
+}
+
+/// The images of a phase: `from` running as it starts, `to` the one it
+/// puts in place, and where the staged slot keeps `from` once it ends.
+struct Images<'a> {
+    from: &'a [u8],
+    to: &'a [u8],
+    from_kept_at: u32,
+}
+
+/// What a boot that ended may boot is whole, and the image its result
+/// names: the one put in place on trial or kept on trial, the running one
+/// when it refused or swapped back.
+fn boots_whole(internal: &Internal, boot: Boot, a: &[u8], b: &[u8], what: &str) {
+    let expected = match boot {
+        Boot::Trial | Boot::NotBack => b,
+        Boot::Reverted | Boot::Refused(_) | Boot::Normal => a,
+    };
+    assert_eq!(
+        active_on(internal, expected.len()),
+        expected,
+        "{what}: {boot:?} with the wrong image in place"
+    );
+}
+
+/// Cut the chip's supply in every operation of the phase that starts
+/// from `start`, at `when`, gone for `gone` with DO reading `floating`;
+/// after each, boot until the phase ends, and check every boot and the
+/// end. `a` is the image the swap replaces, `b` the staged one; the phase
+/// is the swap if `back` is false, else the swap back.
+fn everywhere(start: &Start, back: bool, a: &[u8], b: &[u8], when: When, gone: Gone, floating: u8) {
+    let images = match back {
+        false => Images {
+            from: a,
+            to: b,
+            from_kept_at: DFU.start + PAGE,
+        },
+        true => Images {
+            from: b,
+            to: a,
+            from_kept_at: DFU.start,
+        },
+    };
+    let done = match back {
+        false => Boot::Trial,
+        true => Boot::Reverted,
+    };
+    let dry = internal(&start.internal);
+    let (_, whole, spans) = boot_on(&dry, start.chip.clone(), None);
+    assert_eq!(whole, Ok(done));
+    // An erase, a write and a read of each page, and the hash's reads.
+    assert!(spans.len() >= 3 * (ACTIVE.len / PAGE) as usize);
+    for (k, &(from, to)) in spans.iter().enumerate() {
+        let what = std::format!("{when:?} in operation {k}, {gone:?}, DO {floating:#04x}");
+        let after = match when {
+            When::Start => 0,
+            When::Half => (to - from) / 2,
+        };
+        let flash = internal(&start.internal);
+        let mut chip = start.chip.clone();
+        chip.floating = floating;
+        // Each boot that ends boots a whole image, the one it names.
+        let checked = |boot: Result<Boot, FlashError>| {
+            if let Ok(boot) = boot {
+                boots_whole(&flash, boot, a, b, &what);
+            }
+            boot
+        };
+        let (mut chip, boot, _) = boot_on(&flash, chip, Some((k as u32, after)));
+        assert!(chip.absent, "{what}: the chip was not cut");
+        let mut boots = std::vec![checked(boot)];
+        if let Gone::TwoBoots = gone {
+            for _ in 0..2 {
+                let (c, boot, _) = boot_on(&flash, chip, None);
+                chip = c;
+                boots.push(checked(boot));
+            }
+        }
+        // Boots with the chip back, until one ends the phase.
+        chip.absent = false;
+        for _ in 0..3 {
+            let (c, boot, _) = boot_on(&flash, chip, None);
+            chip = c;
+            boots.push(checked(boot));
+            if boot.is_ok() {
+                break;
+            }
+        }
+        // A swap the chip was gone for before it began is cancelled: the
+        // running image stays, and nothing was moved.
+        if !back && boots.contains(&Ok(Boot::Refused(Refusal::Chip))) {
+            assert_eq!(boots.last(), Some(&Ok(Boot::Normal)), "{what}");
+            continue;
+        }
+        assert_eq!(boots.last(), Some(&Ok(done)), "{what}: {boots:?}");
+        assert_eq!(active_on(&flash, images.to.len()), images.to, "{what}");
+        let at = images.from_kept_at as usize;
+        assert_eq!(
+            &chip.mem[at..at + images.from.len()],
+            images.from,
+            "{what}: the image swapped out"
+        );
+    }
+}
+
+/// The board as the swap starts, `b` staged over `a`.
+fn before_the_swap(a: &[u8], b: &[u8]) -> Start {
+    let board = board(a);
+    let chip = Mutex::new(RefCell::new(fake::chip()));
+    stage_on(&board.internal, &chip, b).unwrap();
+    let mut chip = chip.into_inner().into_inner();
+    Start {
+        internal: board.internal.lock(|f| f.borrow().bytes.clone()),
+        chip: chip.fake().clone(),
+    }
+}
+
+/// The board as the swap back starts: `b` swapped in and not confirmed.
+fn before_the_swap_back(a: &[u8], b: &[u8]) -> Start {
+    let start = before_the_swap(a, b);
+    let flash = internal(&start.internal);
+    let (chip, boot, _) = boot_on(&flash, start.chip, None);
+    assert_eq!(boot, Ok(Boot::Trial));
+    Start {
+        internal: flash.lock(|f| f.borrow().bytes.clone()),
+        chip,
+    }
+}
+
+/// [`everywhere`] in the swap, or in the swap back if `back`, DO read low
+/// and high.
+fn both_levels(back: bool, when: When, gone: Gone) {
+    let (a, b) = (a(), b());
+    let start = match back {
+        false => before_the_swap(&a, &b),
+        true => before_the_swap_back(&a, &b),
+    };
+    for floating in [0x00, 0xff] {
+        everywhere(&start, back, &a, &b, when, gone, floating);
+    }
+}
+
+// Eight tests, not one, so that they run side by side: each copies the
+// slot over a thousand times through the fake bus.
+
+#[test]
+fn a_swap_cut_at_an_operations_start_for_a_boot() {
+    both_levels(false, When::Start, Gone::ThisBoot);
+}
+
+#[test]
+fn a_swap_cut_half_way_through_an_operation_for_a_boot() {
+    both_levels(false, When::Half, Gone::ThisBoot);
+}
+
+#[test]
+fn a_swap_cut_at_an_operations_start_for_boots() {
+    both_levels(false, When::Start, Gone::TwoBoots);
+}
+
+#[test]
+fn a_swap_cut_half_way_through_an_operation_for_boots() {
+    both_levels(false, When::Half, Gone::TwoBoots);
+}
+
+#[test]
+fn a_swap_back_cut_at_an_operations_start_for_a_boot() {
+    both_levels(true, When::Start, Gone::ThisBoot);
+}
+
+#[test]
+fn a_swap_back_cut_half_way_through_an_operation_for_a_boot() {
+    both_levels(true, When::Half, Gone::ThisBoot);
+}
+
+#[test]
+fn a_swap_back_cut_at_an_operations_start_for_boots() {
+    both_levels(true, When::Start, Gone::TwoBoots);
+}
+
+#[test]
+fn a_swap_back_cut_half_way_through_an_operation_for_boots() {
+    both_levels(true, When::Half, Gone::TwoBoots);
+}
