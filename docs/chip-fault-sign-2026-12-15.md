@@ -1,6 +1,6 @@
 # A node tells its phone its flash chip is missing (2026-12-15)
 
-**Status:** built on the branch `chip-sign`, not yet on the boards; roadmap D309.
+**Status:** built 2026-12-16, not yet tried on a board or a phone; roadmap D309.
 
 A node whose external flash did not answer at boot (roadmap D303) runs on
 as a relay, but has no mailbox, takes no update, and loses at its next
