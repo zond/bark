@@ -1535,11 +1535,12 @@ power cut never leaves the record moved and a bit set; a confirmation
 holds the person's record number from its search, and is refused if
 another person has taken the record meanwhile. A guest's place moves,
 and nothing else. An ID not found is answered 0x13, which changes
-nothing. A node's loop that does not answer in time is answered 0x0E,
-unlikely error (`bark_fw_logic::link::confirmed`): the place did not
-move, though bits may be cleared, which is true, as the phone has those
-items; the phone reads Inbox again, finds the item still at its head and
-confirms it again, which clears nothing new. The looks go a step at a
+nothing. A confirmation the node's loop does not take in time is
+answered 0x0E, as every such write is (`bark_fw_logic::link::in_time`;
+spec "The service"): the place did not move, though bits may be
+cleared, which is true, as the phone has those items; the phone reads
+Inbox again, finds the item still at its head and confirms it again,
+which clears nothing new. The looks go a step at a
 time in the link's task (`src/mailbox.rs`, `find`, `clear`; Work beside
 the radio, below), and the log says `ble: confirm id=...
 record=Some(0) item=Some(12)`, the item confirmed or `None`. Whose turn

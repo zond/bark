@@ -306,7 +306,8 @@ impl Serving<'_, '_, '_> {
         // is the core's, which only the node's task reads.
         if !continued && from.paired() && read_of(&incoming) == Some(link.neighbours.handle) {
             let start = LINK.lock(|l| l.borrow().phones[slot].neighbours_from);
-            ask(from, Request::Neighbours(start)).await;
+            // Not answered in time, the read gives the page last served.
+            let _ = ask(from, Request::Neighbours(start)).await;
         }
         // Inbox is this link's own: however the phone reads it, it reads
         // its oldest message now, and a long read's later parts the value
