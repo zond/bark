@@ -1,9 +1,9 @@
 # The external flash believed only while it answers, 2026-12-15
 
-Roadmap D308. The change as the owner cleared it: the driver asks the
-chip's ID after every read and before it believes an end, and reads back
-what it programs; a bench loader drops the chip's rail in a swap to
-prove it on a board.
+Roadmap D308. The change: the driver reads only from a chip it finds
+powered from before the read to after it, asks the chip's ID before it
+believes an end, and reads back what it programs; a bench loader drops
+the chip's rail in a swap to prove it on a board.
 
 ## What goes wrong
 
@@ -27,13 +27,49 @@ back, it left the wrong image running as the reverted one. Silent while
 the loader hashed the staged slot before the swap, it refused a good
 image. On a board each is a node that a person must fetch.
 
+A supply dip is short. A page's read takes about 32 ms; a dip of a few
+milliseconds inside it resets the chip, which then drives nothing for
+the rest of the read, or for a stretch of it, and answers again by its
+end. An ID asked after the read is answered, and the read would pass
+with bytes that are not the chip's.
+
+## What the datasheet says
+
+The ZD25WQ16B datasheet as LCSC serves it (read 2026-12-15; its table
+of program and erase times is numbered 4-4 there, where the driver's
+comments say 4-3):
+
+- **"Status Register", WEL bit:** the write enable latch, bit 1, read
+  only; set, the chip takes program, erase and status writes.
+- **"Write Disable (WRDI)":** the latch is cleared at power-up, by Write
+  Disable, and at the end of a status write, a program, an erase, a
+  security register's program or erase, and a reset. Nothing else is
+  listed: not a read, a status read, deep power-down or its release.
+- **"Write Enable (WREN)", `06h`:** sets the latch.
+- **"Power Up/Down and Voltage Drop"** (4.5, "Operation Conditions"):
+  the chip's power-up is ensured only when its supply falls below
+  VPWD, 1 V, for at least tPWD, 300 µs; after it the chip is in standby,
+  not deep power-down ("Deep Power-down (DP)").
+- **4.5, "At Device Power-Up and Power-Down":** CS# should follow the
+  supply as it rises, so that the chip is not selected.
+
+So a latch set before a read and found set after it shows that the chip
+met no power-up between. A chip that does not answer at all gives the
+status DO's pull leaves: `00h`, the latch clear, or `FFh`, a write in
+progress; either fails. The ID after a read is then not needed, and is
+dropped: a chip back by then would answer it anyway.
+
+What the datasheet does not say: what a sag that stays above 1 V, or
+below it for less than 300 µs, does. Such a sag may garble a read
+without clearing the latch.
+
 ## The change
 
 In `bark-image/src/ext_flash.rs`:
 
 | | before | now |
 |---|---|---|
-| a read | `03h`, the bytes, sleep | the same, then `9Fh`; an answer other than `BA 60 15` fails the read with `Error::Absent` |
+| a read | `03h`, the bytes, sleep | `06h`, `03h` and the bytes, `05h` and the status, `04h`, sleep; a status without the latch set, or with a write in progress, fails the read with `Error::Unpowered` |
 | the end of a program or an erase | the status's busy bit clear | the same, then `9Fh`, by the operation's owner only (`Chip::finish`) |
 | a write, `NorFlash::write` | page programs, each waited out | the same, then the bytes read back: each as sent, else `Error::NotWritten` |
 | a program in steps, `Chip::programmed` | none | the bytes read back: each bit the program cleared read clear, else `Error::NotWritten` |
@@ -71,8 +107,9 @@ Each user of the driver:
   back: a slot's CRC-32, a block's hash and the staged image's hash
   already catch a lost write.
 
-The ID costs four bytes on the bus after each read and each end, 32 µs
-at the bus's 8 µs a byte; a read of `CHUNK`, 16 bytes, takes 219 µs, a
+A read's checks take four bytes on the bus, as many as the ID would
+have, 32 µs at the bus's 8 µs a byte; the ID after an end takes as many.
+A read of `CHUNK`, 16 bytes, takes 219 µs, a
 program's read back as much, within the firmware's stretch of 250 µs
 without an await. A swap moves three pages over the bus for each of
 the slot's 227, where it moved two: 255.7 ms a page instead of 223.0 ms,
@@ -80,7 +117,7 @@ a full slot's swap 66.4 s instead of 59.0 s by the datasheets
 (`bark_image::boot::time`). The bound on the time away after an install
 grows with it, 74.1 s at the slot's longest instead of 66.7 s (spec
 "Updates over the mesh", the install). The loader grows from 9 376 B to
-9 856 B of its 16 384; the firmware from 596 824 B to 597 728 B, 39
+10 416 B of its 16 384; the firmware from 596 824 B to 598 384 B, 39
 blocks over the mesh as before.
 
 ## Proof
@@ -88,41 +125,49 @@ blocks over the mesh as before.
 On the host (`cargo test -p bark-image`):
 
 - `ext_flash::tests`: a chip that stops answering, DO low or high,
-  fails every operation; a program the chip lost and a write over an
-  erase it did not finish are `NotWritten`; a mark over written bytes is
-  programmed.
+  fails every operation; a read and a program's check with the supply
+  dipped inside and back before their end fail; a program the chip lost
+  and a write over an erase it did not finish are `NotWritten`; a mark
+  over written bytes is programmed.
 - `boot::tests::silent`: the fake chip's supply cut at the start of
   every operation of a swap and of a swap back on the staged slot, or
-  half way through its bytes, DO low or high, the chip back at the next
-  boot or after two boots without it. No boot runs an image that is not
-  whole, or another than the one it names, and the phase ends with each
-  image whole where it belongs once the chip is back. With the ID and
-  the read back removed, the same tests fail.
+  half way through its bytes, DO low or high, the chip back 64 bytes
+  later in the same command, at the next boot, or after two boots
+  without it. No boot runs an image that is not whole, or another than
+  the one it names, and the phase ends with each image whole where it
+  belongs once the chip is back. With the ID asked after a read in place
+  of the latch, the dips fail: a swap back reverted with the wrong image
+  in place, and a good image refused by its hash.
 - `a_dropped_rail_never_lets_a_wrong_image_boot`: the bench loader's
   rail, below, on the fake chip, at moments drawn as it draws them, in
-  40 swaps and 40 swaps back.
+  60 swaps and 60 swaps back, falling in reads among others; it fails
+  the same way with the ID in place of the latch.
 
 On a board, a bench loader built with `BARK_LOADER_BENCH=rail`
 (`bark_image::boot::cut`, `Railed`) drops the chip's rail once in each
 swap and each swap back, at a moment drawn evenly over the time the
-chip's bus is busy in the phase, and goes on. The draw also says for how
-long: until the reset, wherever the moment falls; or 100 ms, from the
-end of the command the moment falls in, so that the chip comes back
-between two commands. `bark-fw/scripts/swapbench.py --rail ID 200`
-runs the rounds of "Resets in a swap" with it (roadmap, Phase 2, "The
-rail dropped in a swap"). Not yet run.
+chip's bus is busy in the phase, inside whatever command it falls in,
+and goes on. The draw also says for how long, each alike likely: until
+the reset, or 1, 3, 10, 30 or 100 ms. The rail's fall is not known, so
+the lengths span from three times tPWD to ten times the rise the driver
+allows the rail; a drop too short to take the chip below 1 V shows only
+that nothing went wrong. `bark-fw/scripts/swapbench.py --rail ID 200`
+runs the rounds of "Resets in a swap" with it and counts the drops by
+length and by what they fell in (roadmap, Phase 2, "The rail dropped in
+a swap"). Not yet run.
 
 ## What is not covered
 
 - **A chip gone for good part way through a swap.** The running slot
   then holds part of each image, and the loader resets until the chip
   answers (roadmap D303). A person must bring the board back over USB.
-- **A chip that answers its ID after a read whose data it garbled**, as
-  when its supply dips within the read and recovers before the ID; and
-  an erase cut short whose page the following write happens to match.
-  The ID proves that the chip answered after the read, not throughout.
+- **A sag that garbles a read without the chip's power-up**, above 1 V
+  or shorter than 300 µs (above, What the datasheet says); and an erase
+  cut short whose page the following write happens to match.
 
-A clean way to close the second, not built: the staged image's hash is
+Reading each page twice and comparing would catch a garbled read that
+differs between the two, at 32.8 ms a page more, 7.4 s a swap: not
+built. A clean way to close both, not built: the staged image's hash is
 in the record, and the record keeps the header, with its hash, of the
 image that ran when it was staged. Once a swap is whole, before it
 starts the image, the loader could hash the running slot's first

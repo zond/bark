@@ -230,10 +230,11 @@ Verified on the host:
   Through the external flash's driver on a fake chip whose supply is cut
   at the start of every operation on the staged slot of a swap and of a
   swap back, or half way through its bytes, DO then read low or high,
-  and back at the next boot or two boots later: no boot runs an image
+  and back 64 bytes later in the same command, at the next boot or two
+  boots later: no boot runs an image
   that is not whole or not the one it names, and the phase then ends
   with each image whole where it belongs; the same under the bench
-  loader's dropped rail in 40 swaps and 40 swaps back (roadmap D308,
+  loader's dropped rail in 60 swaps and 60 swaps back (roadmap D308,
   2026-12-15).
 - `scripts/image.py stage` sends an image whole, in order, through a
   fake console on a pseudo-terminal (2026-10-25).
@@ -665,9 +666,10 @@ A bench build, version 0, takes any signed version.
    the state page once each copy is whole, so a power cut anywhere is
    taken up from the copy it stopped (embassy-boot's documentation of
    `prepare_boot`, "SWAPPING" and "REVERTING", read at version 0.7.0).
-   A copy is whole only as the external flash's driver says: it asks the
-   chip its ID after each read and each erase and reads back each write,
-   so that a chip that stops answering part way, whose silence reads as
+   A copy is whole only as the external flash's driver says: it reads
+   only from a chip it finds powered from before the read to after it,
+   asks the chip its ID after each erase and reads back each write, so
+   that a chip that lost its supply part way, whose silence reads as
    zeros, fails the copy before its progress word, and the loader resets
    and goes on from that copy (roadmap D308).
    The previous image ends on the external flash, ready for the swap
@@ -1157,16 +1159,20 @@ swap").
 instead, once in each swap and once in each swap back, at a moment
 drawn from the RNG evenly over the time the chip's bus is busy in the
 phase (`bark_image::boot::cut::RAIL_PHASE_US`), and goes on with the
-swap (roadmap D308). The draw also says for how long: until the reset,
-the rail dropped wherever the moment falls; or for a while, 100 ms, the
-rail dropped at the end of the command the moment falls in and raised
-again before the next. While it is down, WP#, HOLD# and CS# are
-held low and only zeros are clocked out, so that the pins feed the chip
-as little as they can. The driver must fail what the
-silent chip did not do; the loader then resets, as on any flash error,
-and the next boot goes on. The firmware logs where it fell, as `update:
-bench rail off until the reset in the swap at 12345678 us: external
-read of page 40`, or `rail off for a while`. The build and the packing
+swap (roadmap D308). The rail drops inside whatever command the moment
+falls in: a read, a page's program or its read back. The draw also says
+for how long, each alike likely: until the reset, or 1, 3, 10, 30 or
+100 ms of the bus's time (`RAIL_OFF_MS`), as no source gives the rail's
+fall; then the rail comes up with CS# and the chip ignores the rest of
+the command. While it is down, WP#, HOLD# and CS# are held low and
+only zeros are clocked out, so that the pins feed the chip as little as
+they can. The driver must fail what the chip did not do; the loader
+then resets, as on any flash error, and the next boot goes on. The
+firmware logs where it fell, as `update: bench rail off until the reset
+in the swap at 12345678 us: external read of page 40`, or `update:
+bench rail off for a while in the swap at 12345678 us: external write
+of page 40, down 3 ms`; swapbench counts the drops by length and by
+what they fell in. The build and the packing
 are guarded as for the reset. `scripts/swapbench.py --rail ID 200` runs
 swapbench's rounds with it: each image one version up must confirm,
 each `panic` image must leave the previous version back (roadmap Phase
@@ -1833,8 +1839,8 @@ The measurements behind the rules below are in
   the reading late.
 - **The external flash.** Its software bus moves a byte in 8 µs, so
   every asynchronous user moves at most 16 bytes between two awaits,
-  `bark_image::ext_flash::CHUNK`: a read of them, with the chip's ID
-  after it, takes 219 µs, a program's start 184 µs and its read back
+  `bark_image::ext_flash::CHUNK`: a read of them, with the check that
+  the chip stayed powered, takes 219 µs, a program's start 184 µs and its read back
   219 µs, which the build checks against `STRETCH`. A page is
   programmed in parts of 16 bytes, each waited out with a timer, looked
   at every 50 µs and read back. Before each part the user waits with a
