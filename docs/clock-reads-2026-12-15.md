@@ -117,7 +117,15 @@ slots' allowance). `core-interface.md`: the wait for the reading.
    the code, 2026-12-15; their findings mended: a second part cut by a
    fixed count of reads after one late read, guards without a test, the
    reason for counting an edge's read at both ends.
-4. The simulator's install scenarios again.
+4. The simulator's install scenarios before and after, 2026-12-15:
+   `district-install` and `ring-install` at ten seeds each,
+   `district-x64-install` at six. A kept first slot's latest lateness
+   went from 70 ms to 34 ms, the error at its worst; deliveries (92.89
+   to 92.84 % in the district), anchor changes, the sleepy radio's
+   current and the heartbeats late moved by less than the seeds differ.
+   Nothing kept was lost at a reboot in either. One seed of the largest
+   stopped on a node woken without rest by its send queue's feed, in the
+   core, which this change does not touch: looked into apart.
 5. Boards, 2026-12-15. The probe's long runs for `W`: 600 searches a
    board at the 23 ms step, none failed; the edges' second half within
    1.86 ms of a line on 9654 and 1.18 ms on 3112, 47 to 49 reads a
