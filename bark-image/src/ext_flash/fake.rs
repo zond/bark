@@ -36,7 +36,7 @@ pub(crate) struct Fake {
     pub cuts: u32,
     /// Bytes on the bus until a sag of the supply too small to reset the
     /// chip flips the lowest bit of the byte it then sends: it answers
-    /// throughout, and keeps its write enable latch.
+    /// throughout.
     pub sag: Option<u64>,
     /// Programs and erases take a quarter of their typical time, as a
     /// fast chip's may.

@@ -6,7 +6,9 @@
 //! one. No boot takes the silent
 //! chip's zeros or ones for an image: whatever it boots is whole and the
 //! one it names, and once the chip answers again the swap ends with each
-//! image whole where it belongs.
+//! image whole where it belongs, but where a read garbled by a chip back
+//! before its end gave up the new image or left the slot to a person
+//! ([`garbled`]).
 
 use super::*;
 use crate::boot::cut::{prepare_railed, recorded, Op, Plan, Railed, Stop, Supply, RAIL_OFF_MS};
@@ -159,13 +161,24 @@ fn boots_whole(internal: &Internal, boot: Boot, a: &[u8], b: &[u8], what: &str) 
     let expected = match boot {
         Boot::Trial | Boot::NotBack | Boot::KeptNew => b,
         Boot::Reverted | Boot::BadCopy | Boot::Refused(_) | Boot::Normal => a,
-        Boot::BackNotWhole => panic!("{what}: nothing whole to boot"),
+        // Nothing boots.
+        Boot::BackNotWhole => return,
     };
-    assert_eq!(
-        active_on(internal, expected.len()),
-        expected,
+    assert!(
+        active_on(internal, expected.len()) == expected,
         "{what}: {boot:?} with the wrong image in place"
     );
+}
+
+/// What a read leaves whose bytes a chip back before its end garbled,
+/// which its identity after does not catch: in the swap, the image refused
+/// at its check, or given up as the swap's hash finds its copy wrong; in
+/// the swap back, a slot that hashes to no image, left to a person.
+fn garbled(back: bool, boot: Boot) -> bool {
+    match back {
+        false => matches!(boot, Boot::Refused(Refusal::Hash) | Boot::BadCopy),
+        true => boot == Boot::BackNotWhole,
+    }
 }
 
 /// Cut the chip's supply in every operation of the phase that starts
@@ -241,6 +254,18 @@ fn everywhere(start: &Start, back: bool, a: &[u8], b: &[u8], when: When, gone: G
                 break;
             }
         }
+        if let Some(&Ok(last)) = boots
+            .last()
+            .filter(|b| matches!(b, Ok(g) if garbled(back, *g)))
+        {
+            assert!(briefly.is_some(), "{what}: {boots:?}");
+            if last == Boot::BackNotWhole {
+                // The next boot hashes the slot again, and finds it so.
+                let (_, again, _) = boot_on(&flash, chip, None);
+                assert_eq!(again, Ok(Boot::BackNotWhole), "{what}");
+            }
+            continue;
+        }
         // A swap the chip failed in before its first copy was marked done
         // is cancelled: the running image stays as it was.
         if !back && boots.contains(&Ok(Boot::Refused(Refusal::Chip))) {
@@ -262,9 +287,13 @@ fn everywhere(start: &Start, back: bool, a: &[u8], b: &[u8], when: When, gone: G
     }
 }
 
-/// The board as the swap starts, `b` staged over `a`.
+/// The board as the swap starts, `b` staged over `a`, whose header the
+/// record keeps, so that the swap back is checked against it.
 fn before_the_swap(a: &[u8], b: &[u8]) -> Start {
     let board = board(a);
+    let mut record = part(&board.internal, RECORD);
+    record.write(HEADER_AT, &header_for(a, RUNNING)).unwrap();
+    record.write(CHECKED_AT, &CHECKED.to_le_bytes()).unwrap();
     let chip = Mutex::new(RefCell::new(fake::chip()));
     stage_on(&board.internal, &chip, b).unwrap();
     let mut chip = chip.into_inner().into_inner();
@@ -455,11 +484,15 @@ fn a_dropped_rail_never_lets_a_wrong_image_boot() {
             // A rail fallen before the swap's first copy was marked done
             // cancels the swap.
             let cancelled = !back && last == Some(Boot::Refused(Refusal::Chip));
-            assert!(
-                last == Some(done) || cancelled,
-                "back {back}, round {round}: {last:?}"
-            );
             let noted = recorded(&flash).unwrap()[usize::from(back)].unwrap();
+            // Or a read the rail fell in for a while came back garbled.
+            let in_read =
+                noted.stop == Stop::RailWhile && noted.fell.is_some_and(|f| f.op == Op::Read);
+            let garbled = last.is_some_and(|l| garbled(back, l)) && in_read;
+            assert!(
+                last == Some(done) || cancelled || garbled,
+                "back {back}, round {round}: {last:?} {noted}"
+            );
             assert!(matches!(noted.stop, Stop::Rail | Stop::RailWhile));
             if let Some(f) = noted.fell {
                 assert_eq!(f.side, Side::External);
@@ -508,14 +541,21 @@ fn a_round_under_the_rail_loader(holds: bool) {
             }
             // The round ends swapped back, or with the swap cancelled by a
             // rail fallen before its first copy was marked done.
-            if matches!(boot, Ok(Boot::Reverted | Boot::Refused(Refusal::Chip))) {
+            // Or with a read the rail fell in for a while garbled.
+            if matches!(
+                boot,
+                Ok(Boot::Reverted | Boot::Refused(_) | Boot::BadCopy | Boot::BackNotWhole)
+            ) {
                 break;
             }
         }
         assert!(
             matches!(
                 seen.last().map(|s| s.1),
-                Some(Ok(Boot::Reverted | Boot::Refused(Refusal::Chip)))
+                Some(Ok(Boot::Reverted
+                    | Boot::Refused(_)
+                    | Boot::BadCopy
+                    | Boot::BackNotWhole))
             ),
             "round {round}: {seen:x?}"
         );

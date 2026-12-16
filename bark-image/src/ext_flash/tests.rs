@@ -148,7 +148,7 @@ fn a_chip_that_stops_answering_fails_every_operation() {
         c.fake().floating = floating;
         c.fake().cut();
         let mut back = [0u8; 4];
-        assert_eq!(c.read(0, &mut back), Err(Error::Unpowered(floating)));
+        assert_eq!(c.read(0, &mut back), Err(Error::Absent([floating; 3])));
         assert!(c.write(SECTOR, &[0x11; 16]).is_err());
         assert!(c.erase(SECTOR, 2 * SECTOR).is_err());
         assert!(c.start_erase(SECTOR).is_ok());
@@ -163,33 +163,76 @@ fn a_chip_that_stops_answering_fails_every_operation() {
     }
 }
 
+/// A read the chip is silent through the end of fails; one it answers
+/// again before the end of passes with the bytes it lost, which whoever
+/// needs them exact checks end to end.
 #[test]
-fn a_read_the_chip_lost_its_supply_in_fails() {
+fn a_read_fails_if_the_chip_is_silent_at_its_end() {
     for floating in [0x00, 0xff] {
         let mut c = chip();
         let data: std::vec::Vec<u8> = (0..1024u32).map(|i| i as u8 | 1).collect();
         c.write(0, &data).unwrap();
         c.fake().floating = floating;
-        // The supply dips a few bytes into the read's data and is back long
-        // before its end: the chip then answers its identity as ever.
-        c.fake().fuse = Some(40);
-        c.fake().back = Some(16);
         let mut back = [0u8; 1024];
-        // Its status shows the latch cleared at its power-up.
-        assert_eq!(c.read(0, &mut back), Err(Error::Unpowered(0)));
-        assert_ne!(&back[..], &data[..]);
-        assert!(!c.fake().absent);
-        // Read again, whole.
+        // Silent from a few bytes into the data.
+        c.fake().fuse = Some(40);
+        assert_eq!(c.read(0, &mut back), Err(Error::Absent([floating; 3])));
+        c.fake().restore();
+        c.pause_us(VSL_US);
         c.read(0, &mut back).unwrap();
         assert_eq!(&back[..], &data[..]);
-        // The same in a program's check.
+        // Silent for 16 bytes only: the identity after answers.
         c.fake().fuse = Some(40);
         c.fake().back = Some(16);
-        assert!(matches!(
-            c.programmed(0, &data[..256]),
-            Err(Error::Unpowered(_) | Error::NotWritten)
-        ));
+        assert_eq!(c.read(0, &mut back), Ok(()));
+        assert_ne!(&back[..], &data[..]);
     }
+}
+
+/// The fake chip, the first byte of each command recorded.
+struct Recorded {
+    fake: Fake,
+    firsts: Vec<u8>,
+    first: bool,
+}
+
+impl Bus for Recorded {
+    fn select(&mut self) {
+        self.first = true;
+        self.fake.select()
+    }
+
+    fn deselect(&mut self) {
+        self.fake.deselect()
+    }
+
+    fn transfer(&mut self, out: u8) -> u8 {
+        if core::mem::take(&mut self.first) {
+            self.firsts.push(out);
+        }
+        self.fake.transfer(out)
+    }
+
+    fn delay_us(&mut self, us: u32) {
+        self.fake.delay_us(us)
+    }
+}
+
+/// No read sets the write enable latch, so that a read whose command the
+/// chip mishears as a Page Program, one bit away, writes nothing.
+#[test]
+fn a_read_never_sets_the_write_enable_latch() {
+    let mut c = Chip::new(Recorded {
+        fake: Fake::new(),
+        firsts: Vec::new(),
+        first: false,
+    });
+    c.init().unwrap();
+    let mut back = [0u8; 64];
+    c.read(0, &mut back).unwrap();
+    let firsts = c.into_bus().firsts;
+    assert!(firsts.contains(&READ));
+    assert!(!firsts.contains(&WRITE_ENABLE), "{firsts:x?}");
 }
 
 #[test]
