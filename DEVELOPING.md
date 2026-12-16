@@ -74,9 +74,9 @@ bark-log/     no_std: the `log` crate as the firmware and bark-driver call
 bark-sim/     discrete-event simulator and scenario runner (std, host): an
               engine and the parts around it (simulator-design.md,
               "Architecture").
-bark-fw/      T-Echo firmware: embassy-nrf and a vendored lora-phy around
-              bark-driver and bark-proto, and the phone link's BLE stack
-              (TrouBLE over Nordic's controller).
+bark-fw/      T-Echo firmware: embassy-nrf around bark-driver and
+              bark-proto, and the phone link's BLE stack (TrouBLE over
+              Nordic's controller).
               Its own Cargo workspace, cross-compiled. In it,
               `board/` is the board's pins and its external flash on
               them, which the loader uses too; `parts/` what the

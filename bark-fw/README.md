@@ -2427,19 +2427,14 @@ and logged first, the chip is calibrated at the longest oscillator delay,
 oscillator starts, and before it next listens the boot's measurements
 below, both oscillator delays and the reading inside a CAD, are taken
 again. `parts/src/radio.rs` is the chip on this board, one command at a
-time: power-up, the pins, the SPI bus, and the encoding of each command
-from `lora-phy`, copied into `vendor/lora-phy` from revision `7a9c2ec` of
-the lora-rs `main` branch (2026-10-06; roadmap D4, D20); `vendor/README.md`
-lists what differs from upstream, the one-command methods among it, and how
-to update it.
+time: power-up, the pins, the SPI bus, and the bytes of each command, as
+the datasheet gives them.
 
 The bus is driven blocking inside the asynchronous device: a command is a
 few bytes at 8 MHz, and the interrupt and executor wake of a DMA transfer
-cost 35 µs more on each, a third of every command on the bench. The pins
-are the firmware's own board interface (`radio::Pins`) rather than the
-driver's generic SX126x one: the generic one polls BUSY immediately after
-each command, but BUSY may take up to 600 ns to rise (DS §8.3.1), so the
-poll can see the previous low and send the next command too early. Ours
+cost 35 µs more on each, a third of every command on the bench. BUSY may
+take up to 600 ns to rise after a command (DS §8.3.1), so a poll at once
+can see the previous low and send the next command too early. The driver
 waits out the rise first, waits for BUSY low before every command but the
 wake too, since the chip takes no command while BUSY is high, as it is
 while it handles an interrupt of its own (DS §8.3.1), bounds every BUSY wait (15 ms, twice a
