@@ -34,14 +34,17 @@ use bt_hci::data::IsoPacket;
 use bt_hci::data::{AclBroadcastFlag, AclPacket, AclPacketBoundary};
 #[cfg(feature = "scan")]
 use bt_hci::event::le::LeAdvertisingReport;
+#[cfg(feature = "shorter-connection-intervals")]
+use bt_hci::event::le::LeConnectionRateChange;
 #[cfg(feature = "scan")]
 use bt_hci::event::le::LeExtendedAdvertisingReport;
+#[cfg(feature = "connection-params-update")]
+use bt_hci::event::le::LeRemoteConnectionParameterRequest;
 #[cfg(feature = "subrating")]
 use bt_hci::event::le::LeSubrateChange;
 use bt_hci::event::le::{
-    LeAdvertisingSetTerminated, LeConnectionComplete, LeConnectionRateChange, LeConnectionUpdateComplete,
-    LeDataLengthChange, LeEnhancedConnectionComplete, LeEventKind, LeEventPacket, LeFrameSpaceUpdateComplete,
-    LePhyUpdateComplete, LeRemoteConnectionParameterRequest,
+    LeAdvertisingSetTerminated, LeConnectionComplete, LeConnectionUpdateComplete, LeDataLengthChange,
+    LeEnhancedConnectionComplete, LeEventKind, LeEventPacket, LePhyUpdateComplete,
 };
 #[cfg(feature = "iso")]
 use bt_hci::event::le::{LeCisEstablished, LeCisRequest};
@@ -78,6 +81,7 @@ use crate::connection_manager::ResolvablePrivateAddrs;
 use crate::connection_manager::{AclSendLock, ConnectionManager, ConnectionStorage};
 use crate::cursor::WriteCursor;
 use crate::pdu::Pdu;
+#[cfg(feature = "connection-params-update")]
 use crate::prelude::{ConnectionParamsRequest, RequestedConnParams};
 #[cfg(feature = "security")]
 use crate::security_manager::SecurityEventData;
@@ -1525,23 +1529,6 @@ impl<'d, C: Controller, P: PacketPool> RxRunner<'d, C, P> {
                                         },
                                     );
                                 }
-                                LeEventKind::LeFrameSpaceUpdateComplete => {
-                                    let event =
-                                        unwrap!(LeFrameSpaceUpdateComplete::from_hci_bytes_complete(event.data));
-                                    if let Err(e) = event.status.to_result() {
-                                        warn!("[host] error updating frame space for {:?}: {:?}", event.handle, e);
-                                    } else {
-                                        let _ = host.state.connections.post_handle_event(
-                                            event.handle,
-                                            ConnectionEvent::FrameSpaceUpdated {
-                                                frame_space: Duration::from_micros(event.frame_space.as_micros()),
-                                                initiator: event.initiator,
-                                                phys: event.phys,
-                                                spacing_types: event.spacing_types,
-                                            },
-                                        );
-                                    }
-                                }
                                 #[cfg(feature = "subrating")]
                                 LeEventKind::LeSubrateChange => {
                                     let event = unwrap!(LeSubrateChange::from_hci_bytes_complete(event.data));
@@ -1561,6 +1548,7 @@ impl<'d, C: Controller, P: PacketPool> RxRunner<'d, C, P> {
                                         );
                                     }
                                 }
+                                #[cfg(feature = "shorter-connection-intervals")]
                                 LeEventKind::LeConnectionRateChange => {
                                     let event = unwrap!(LeConnectionRateChange::from_hci_bytes_complete(event.data));
                                     if let Err(e) = event.status.to_result() {
@@ -1580,6 +1568,7 @@ impl<'d, C: Controller, P: PacketPool> RxRunner<'d, C, P> {
                                         );
                                     }
                                 }
+                                #[cfg(feature = "connection-params-update")]
                                 LeEventKind::LeRemoteConnectionParameterRequest => {
                                     let event = unwrap!(LeRemoteConnectionParameterRequest::from_hci_bytes_complete(
                                         event.data

@@ -111,6 +111,13 @@ without the `central` feature, 6 KB the image has no room for
 - `src/packet_pool.rs`: a buffer of the pool is marked taken rather than
   free, so that a new pool is all zeros and the default pool's static needs
   no initial value in flash: 4 024 B of flash less, the same RAM.
+- `src/host.rs`: the receive loop handles only the LE events the host
+  unmasks (Bluetooth Core Vol 4 Part E §7.8.1), which are all a controller
+  sends: LE Connection Rate Change only with `shorter-connection-intervals`
+  and LE Remote Connection Parameter Request only with
+  `connection-params-update`, the features that unmask them, and LE Frame
+  Space Update Complete, which no feature unmasks, not at all. 1 096 B of
+  flash less.
 - The unit tests of `pairing` and `pairing::peripheral` pair against the
   central's side, so they run only with `central`.
 
