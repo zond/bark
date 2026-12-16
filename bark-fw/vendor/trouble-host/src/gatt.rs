@@ -956,7 +956,7 @@ pub(crate) fn assemble<'stack, P: PacketPool>(
     let mut tx = P::allocate().ok_or(Error::OutOfMemory)?;
     let mut w = WriteCursor::new(tx.as_mut());
     let (mut header, mut data) = w.split(4)?;
-    data.write(Att::Server(att))?;
+    data.write(att)?;
 
     let mtu = conn.get_att_mtu();
     data.truncate(mtu as usize);

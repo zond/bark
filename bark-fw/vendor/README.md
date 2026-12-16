@@ -137,6 +137,11 @@ without the `central` feature, 6 KB the image has no room for
   table by a function apart from the value's type
   (`ServiceBuilder::push_characteristic`), which the table builder of each
   type had inlined: 1 104 B of flash less for the firmware's table.
+- `src/att.rs`, `src/gatt.rs` and `src/host.rs`: what a server sends, its
+  own PDUs and the confirmation of an indication, is encoded as those
+  types (`AttServer`, `AttCfm`) rather than through `Att`, whose encoding
+  holds the client's requests too, which then only a GATT client links
+  in. The bytes sent are the same: 536 B of flash less.
 - The unit tests of `pairing` and `pairing::peripheral` pair against the
   central's side, so they run only with `central`.
 

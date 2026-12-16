@@ -486,7 +486,7 @@ impl<'d> FindInformationIter<'d> {
 }
 
 impl<'d> AttServer<'d> {
-    fn size(&self) -> usize {
+    pub(crate) fn size(&self) -> usize {
         match self {
             Self::Response(rsp) => rsp.size(),
             Self::Unsolicited(uns) => uns.size(),
@@ -937,7 +937,7 @@ impl<'d> AttCmd<'d> {
 }
 
 impl AttCfm {
-    fn size(&self) -> usize {
+    pub(crate) fn size(&self) -> usize {
         1
     }
 
@@ -1007,6 +1007,32 @@ impl codec::Type for Att<'_> {
 }
 
 impl codec::Encode for Att<'_> {
+    fn encode(&self, dest: &mut [u8]) -> Result<(), codec::Error> {
+        Self::encode(self, dest)
+    }
+}
+
+// A server sends only its own PDUs and the client's confirmation, so
+// that encoding the client's requests is left out where no client runs.
+impl codec::Type for AttServer<'_> {
+    fn size(&self) -> usize {
+        Self::size(self)
+    }
+}
+
+impl codec::Encode for AttServer<'_> {
+    fn encode(&self, dest: &mut [u8]) -> Result<(), codec::Error> {
+        Self::encode(self, dest)
+    }
+}
+
+impl codec::Type for AttCfm {
+    fn size(&self) -> usize {
+        Self::size(self)
+    }
+}
+
+impl codec::Encode for AttCfm {
     fn encode(&self, dest: &mut [u8]) -> Result<(), codec::Error> {
         Self::encode(self, dest)
     }

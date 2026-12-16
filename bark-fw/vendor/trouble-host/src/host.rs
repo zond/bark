@@ -904,7 +904,7 @@ where
                 if let Ok(att::Att::Client(AttClient::Request(att::AttReq::ExchangeMtu { mtu }))) = a {
                     let mtu = self.state.connections.exchange_att_mtu(acl.handle(), mtu);
 
-                    let rsp = att::Att::Server(AttServer::Response(att::AttRsp::ExchangeMtu { mtu }));
+                    let rsp = AttServer::Response(att::AttRsp::ExchangeMtu { mtu });
                     let l2cap = L2capHeader {
                         channel: L2CAP_CID_ATT,
                         length: 3,
@@ -937,7 +937,7 @@ where
                         Ok(att::Att::Server(AttServer::Unsolicited(att::AttUns::Indicate { .. }))) => {
                             // Per BLE spec, ATT_HANDLE_VALUE_CFM must always be sent in response
                             // to an indication, regardless of whether a GATT client task is running.
-                            let cfm = att::Att::Client(AttClient::Confirmation(crate::att::AttCfm::ConfirmIndication));
+                            let cfm = crate::att::AttCfm::ConfirmIndication;
                             let l2cap = L2capHeader {
                                 channel: L2CAP_CID_ATT,
                                 length: cfm.size() as u16,
@@ -962,11 +962,11 @@ where
                             let opcode = pdu.as_ref()[0];
                             // Bit 6 = Command Flag. Only send error responses for requests (flag=0)
                             if opcode & 0x40 == 0 {
-                                let rsp = att::Att::Server(AttServer::Response(att::AttRsp::Error {
+                                let rsp = AttServer::Response(att::AttRsp::Error {
                                     request: opcode,
                                     handle: 0,
                                     code: att::AttErrorCode::REQUEST_NOT_SUPPORTED,
-                                }));
+                                });
                                 let l2cap = L2capHeader {
                                     channel: L2CAP_CID_ATT,
                                     length: rsp.size() as u16,
