@@ -217,7 +217,10 @@ mod tests {
             let (ours, theirs) = (super::cos_latitude(x), libm::cos(x));
             assert!((ours - theirs).abs() < 1e-14, "{lat}: {ours} {theirs}");
             let (a, b) = ((UNIT_M * ours) as f32, (UNIT_M * theirs) as f32);
-            assert!(lat.abs() == end || a.to_bits().abs_diff(b.to_bits()) <= 1, "{lat}: {a} {b}");
+            assert!(
+                lat.abs() == end || a.to_bits().abs_diff(b.to_bits()) <= 1,
+                "{lat}: {a} {b}"
+            );
         }
     }
 
