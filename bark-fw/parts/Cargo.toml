@@ -22,11 +22,6 @@ bark-image = { path = "../../bark-image", features = ["lfclk"] }
 bark-node = { path = "../../bark-node" }
 # The reset's causes and the watchdog's arithmetic, tested on the host.
 bark-fw-logic = { path = "../logic" }
-# SX1262 driver: a copy of lora-phy at lora-rs revision 7a9c2ec (2026-10-06),
-# newer than crates.io 3.0.1 (roadmap D4, D20). That revision reports payload
-# and header CRC failures as errors instead of handing the buffer up as a
-# packet. ../vendor/README.md says how the copy is kept.
-lora-phy = { path = "../vendor/lora-phy" }
 # `gpiote`: the radio's BUSY and DIO1 lines are waited on. `unstable-pac`:
 # the ID is read from FICR (`id`), the reset's causes from POWER (`fault`).
 embassy-nrf = { version = "=0.11.0", features = ["nrf52840", "gpiote", "unstable-pac"] }
@@ -41,9 +36,6 @@ cortex-m = "=0.7.9"
 cortex-m-rt = "=0.7.7"
 # The internal flash behind one lock (`update`).
 static_cell = "=2.1.1"
-# The SpiDevice trait lora-phy takes, implemented over the SPIM bus
-# driven blocking (`radio`).
-embedded-hal-async = "=1.0.0"
 # The flash traits the external flash is staged through (`ext_flash`).
 embedded-storage = "=0.3.2"
 embedded-storage-async = "=0.4.2"

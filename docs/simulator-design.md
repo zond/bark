@@ -150,7 +150,7 @@ bark-sim (std)
 
 Each part below `sim` keeps its state in one field of the simulator and its code in its own module; the engine calls it at named points, and no other part writes its state.
 
-The core's interface is `core-interface.md`. Firmware maps its actions onto `lora-phy` calls and one embassy timer; the simulator maps them onto heap events.
+The core's interface is `core-interface.md`. Firmware maps its actions onto the radio's commands and one embassy timer; the simulator maps them onto heap events.
 
 ### Core tables
 
