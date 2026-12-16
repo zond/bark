@@ -352,7 +352,7 @@ staged by a phone, or into the image it runs at a phone's ask, keeps
 more, in the external flash: what the node holds, a page for each
 message, and its tables, with each paired phone's tag and its give-back
 not yet read, a relay's slots, and the clock chip's reading as it took
-them with its rate, behind a header of layout 3
+them with its rate, behind a header of layout 4
 ([updates over the mesh](protocol.md#updates-over-the-mesh), the install). Any
 other reset, by the watchdog, a fault, the reset button or the power,
 comes unannounced and keeps only the store above, the mailbox and the

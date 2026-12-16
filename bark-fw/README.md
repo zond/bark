@@ -1880,7 +1880,7 @@ writes its nine connections' storage, 10 KB, where it lies, and the
 attribute server is built in its static (`vendor/README.md`). What the
 link's start-up still puts on the stack, the host's state and the
 clients' tables, passes through functions called once and returned from
-(`ble::start`, `ble::host`, `ble::server`), not through the frame of the
+(`ble::start`, `ble::host`, `ble::gatt::server`), not through the frame of the
 host's loop, which each of its polls holds for as long as the node runs.
 
 The deepest call paths the disassembly shows (`llvm-objdump`; calls
@@ -1898,7 +1898,7 @@ largest frames it can reach, an upper bound), 2026-11-11:
 
 Every other task's is under 1.2 KB. The largest frames:
 `mailbox::open` 5 024 B, the main task's 4 480, `handle` 4 248,
-`sign::verify` 4 168, `ble::server` 2 504, `ble::host` 1 888, the phone
+`sign::verify` 4 168, `ble::gatt::server` 2 504, `ble::host` 1 888, the phone
 link's task 1 656.
 
 **The floor.** The stack is the RAM static memory leaves, and nothing
@@ -1914,9 +1914,9 @@ measurement above it raises the floor.
 
 The phone link keeps no copy of what the node holds: a read of
 Neighbours asks the node, which writes the page into one buffer as the
-phone reads it (`ble::NEIGHBOURS`); each link keeps the Inbox its phone
+phone reads it (`ble::state::NEIGHBOURS`); each link keeps the Inbox its phone
 last read, as each reads the ring in steps of its own, 229 B a link
-(`ble::INBOXES`); the host keeps no room for L2CAP's connection-oriented
+(`ble::state::INBOXES`); the host keeps no room for L2CAP's connection-oriented
 channels, which the node never opens; the update's header is kept once,
 not in every link's task; the mailbox keeps its index of the ring,
 2.4 KB (Mailbox, above); and it queues 6 flash ops, an arrival's two and
