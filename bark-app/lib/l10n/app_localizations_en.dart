@@ -517,6 +517,10 @@ class AppLocalizationsEn extends AppLocalizations {
       'No place yet: this node needs a GPS fix or a map point before it can send.';
 
   @override
+  String get nodeNoFlash =>
+      'Memory chip not working. No mailbox or updates on this node.';
+
+  @override
   String statusHears(int count) {
     String _temp0 = intl.Intl.pluralLogic(
       count,
@@ -2433,6 +2437,9 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get homeNeedsPower => 'A home must stay on power in one place.';
+
+  @override
+  String get homeNeedsFlash => 'A home needs a working memory chip.';
 
   @override
   String get homeKeyGone =>

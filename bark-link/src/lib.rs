@@ -15,7 +15,7 @@ use bark_proto::{Instant, MsgId, NodeId, Position, Why, WireId};
 /// The link version this crate speaks, in [`Node::version`]. Every change
 /// to the attribute table takes a new one: the node tells a bonded phone of
 /// a change by the version it last saw (spec "Versions").
-pub const VERSION: u8 = 3;
+pub const VERSION: u8 = 4;
 
 /// The oldest link version whose apps this node serves, in
 /// [`Node::oldest`] (spec "Versions").
@@ -219,14 +219,28 @@ pub struct Node {
     pub image: u32,
     /// How many more phones may pair with it (spec "Pairing").
     pub room: u8,
+    /// What is wrong with the node since it booted.
+    pub faults: Faults,
+}
+
+/// Node's faults, each holding for the node's boot (spec "Phone link",
+/// Node). A reader ignores the bits it does not know, and so this keeps
+/// none of them.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Faults {
+    /// Bit 0: the external flash did not answer at this boot, so the node
+    /// has no mailbox, takes no update and keeps nothing across its next
+    /// reset.
+    pub no_flash: bool,
 }
 
 impl Node {
     /// Bytes in the value.
-    pub const LEN: usize = 1 + 1 + ID + 4 + 1;
+    pub const LEN: usize = 1 + 1 + ID + 4 + 1 + 1;
     const AT_ID: usize = 2;
     const AT_IMAGE: usize = Self::AT_ID + ID;
     const AT_ROOM: usize = Self::AT_IMAGE + 4;
+    const AT_FAULTS: usize = Self::AT_ROOM + 1;
 
     /// The value.
     pub fn encode(&self) -> [u8; Self::LEN] {
@@ -236,6 +250,7 @@ impl Node {
         b[Self::AT_ID..Self::AT_IMAGE].copy_from_slice(&self.id.0);
         b[Self::AT_IMAGE..Self::AT_ROOM].copy_from_slice(&self.image.to_be_bytes());
         b[Self::AT_ROOM] = self.room;
+        b[Self::AT_FAULTS] = u8::from(self.faults.no_flash);
         b
     }
 
@@ -250,6 +265,9 @@ impl Node {
             id: node_id(&b[Self::AT_ID..]),
             image: u32_at(b, Self::AT_IMAGE),
             room: b[Self::AT_ROOM],
+            faults: Faults {
+                no_flash: b[Self::AT_FAULTS] & 1 != 0,
+            },
         })
     }
 }

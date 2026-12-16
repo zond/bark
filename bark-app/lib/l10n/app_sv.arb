@@ -143,6 +143,7 @@
   "statusNoRelay": "Inget relä inom räckhåll: meddelanden väntar i telefonen",
   "statusNoRelayNow": "Inget relä inom räckhåll",
   "statusNoPlace": "Ingen plats än: noden behöver en GPS-position eller en punkt på kartan innan den kan skicka.",
+  "nodeNoFlash": "Minneskretsen fungerar inte. Ingen brevlåda eller uppdateringar på den här noden.",
   "statusHears": "{count, plural, =1{Hör 1 nod} other{Hör {count} noder}}",
 
   "signalUnknown": "okänd signal",
@@ -684,6 +685,7 @@
   "homeNoPlace": "Den här noden har ingen plats än, så den kan inte bli ett hem.",
   "homeNoPlaceSetIt": "Den här noden har ingen plats än, så den kan inte bli ett hem. Ange platsen under Den här noden.",
   "homeNeedsPower": "Ett hem måste ha ström hela tiden och stå på ett ställe.",
+  "homeNeedsFlash": "Ett hem behöver en minneskrets som fungerar.",
   "homeKeyGone": "Ditt hem sparar inte längre din post. Gör noden till ditt hem igen eller välj ett annat.",
   "homeSilent": "Ditt hem svarade inte på din senaste hämtning.",
   "homeHoldsOtherKey": "Den här noden sparar post åt den här telefonen men är inte ditt hem.",
