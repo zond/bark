@@ -985,11 +985,15 @@ struct Pass {
 
 /// The store's flash failing: when it was last logged, and the failures
 /// since, so that one that keeps failing logs a line at most every
-/// [`bark_driver::FAULT_LOG_EVERY`], as the driver's faults do.
+/// [`bark_driver::FAULT_LOG_EVERY`], as the driver's faults do; and the
+/// failed steps since the store last came to an outcome, which space the
+/// next (`logic::store_again_s`), and when it is due.
 #[derive(Default)]
 struct Failing {
     logged: Option<Instant>,
     unlogged: u32,
+    in_a_row: u32,
+    again_at: Option<Instant>,
 }
 
 /// How often a store whose flash keeps failing is logged.
@@ -1211,27 +1215,43 @@ impl Pass {
     /// and nothing `sought` this pass, a wait for the next ask.
     async fn step_store(&mut self, sought: bool) {
         // A store that could not open is not stepped: it would fail again
-        // each pass.
-        let stepped = USABLE.load(Ordering::Relaxed).then(step).flatten();
+        // each pass. One whose flash failed waits its turn, the rest of
+        // the pass going on.
+        let now = Instant::now();
+        let waits = self.failing.again_at.is_some_and(|t| now < t);
+        let stepped = (USABLE.load(Ordering::Relaxed) && !waits)
+            .then(step)
+            .flatten();
         let polled = match stepped {
-            Some(Ok(p)) => p,
+            Some(Ok(p)) => {
+                // An outcome, past every read back before it; a step
+                // under way, `Busy` or `Again`, may be the erase or
+                // program the next failure follows.
+                if matches!(p, Poll::Decoded(_) | Poll::Failed(_) | Poll::Idle) {
+                    self.failing.in_a_row = 0;
+                }
+                self.failing.again_at = None;
+                p
+            }
             Some(Err(e)) => {
-                let now = Instant::now();
                 let f = &mut self.failing;
+                f.in_a_row = f.in_a_row.saturating_add(1);
+                let wait = logic::store_again_s(f.in_a_row);
+                f.again_at = Some(now + Duration::from_secs(wait.into()));
                 if f.logged.is_none_or(|t| now >= t + FAULT_LOG_EVERY) {
+                    let unlogged = core::mem::take(&mut f.unlogged);
+                    f.logged = Some(now);
+                    embassy_futures::yield_now().await;
                     log::error!(
-                        "update: the store's flash failed: {:?} ({} more since the last line)",
+                        "update: the store's flash failed: {:?} ({} more since the last line); stepped again in {} s",
                         e,
-                        f.unlogged
+                        unlogged,
+                        wait
                     );
-                    *f = Failing {
-                        logged: Some(now),
-                        unlogged: 0,
-                    };
                 } else {
                     f.unlogged = f.unlogged.saturating_add(1);
                 }
-                Timer::after_secs(1).await;
+                embassy_futures::yield_now().await;
                 return;
             }
             None => Poll::Idle,
@@ -1300,8 +1320,12 @@ impl Pass {
                     return;
                 }
                 let power_at = self.gather.as_ref().and_then(|g| g.power_at);
+                let due = match (power_at, self.failing.again_at) {
+                    (Some(p), Some(a)) => Some(p.min(a)),
+                    (p, a) => p.or(a),
+                };
                 let timer = async {
-                    match power_at {
+                    match due {
                         Some(t) => Timer::at(t).await,
                         None => core::future::pending().await,
                     }

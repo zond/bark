@@ -196,6 +196,20 @@ pub fn refused_wait_s(refused: bool) -> Option<u32> {
     refused.then_some(bark_image::kept::SPREAD_S)
 }
 
+/// The wait before the store, its flash failing, is stepped again, s,
+/// after `failures` failed steps with no outcome between: a second, then
+/// twice as long after each, up to [`bark_image::kept::SPREAD_S`],
+/// 21.3 h. A failed step costs at most one erase or program of the
+/// external flash, which its read back found wrong; so a sector that
+/// will not erase is erased some 17 times in its first day and then
+/// about once a day, some 430 times a year, against the chip's 100 000
+/// cycles (ZD25WQ16B datasheet, Features), where a try every second spent
+/// them in a day.
+pub fn store_again_s(failures: u32) -> u32 {
+    let doublings = failures.saturating_sub(1).min(31);
+    (1u64 << doublings).min(u64::from(bark_image::kept::SPREAD_S)) as u32
+}
+
 /// The table the core seeks (`Action::Seek`), as the driver keeps it
 /// beside its pieces: the image sought, whether its table proved it, and
 /// whether its seek is yet to be logged. Its pieces are kept while the
@@ -383,6 +397,23 @@ mod tests {
     fn a_refused_staging_waits_the_loaders_spacing() {
         assert_eq!(refused_wait_s(true), Some(76_800));
         assert_eq!(refused_wait_s(false), None);
+    }
+
+    #[test]
+    fn a_failing_store_is_stepped_ever_further_apart() {
+        assert_eq!(store_again_s(0), 1);
+        assert_eq!(store_again_s(1), 1);
+        assert_eq!(store_again_s(2), 2);
+        assert_eq!(store_again_s(17), 65_536);
+        assert_eq!(store_again_s(18), 76_800);
+        assert_eq!(store_again_s(u32::MAX), 76_800, "no overflow");
+        // Tries in a year of a store that never steps again.
+        let (mut t, mut n) = (0u64, 0);
+        while t < 365 * 86_400 {
+            n += 1;
+            t += u64::from(store_again_s(n));
+        }
+        assert!((400..440).contains(&n), "{n}");
     }
 
     #[test]
