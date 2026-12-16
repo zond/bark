@@ -222,7 +222,7 @@ pub fn node(n: &Node) -> Vec<String> {
         format!("oldest {}", n.oldest),
         format!("image {}", n.image),
         format!("room {}", n.room),
-        format!("faults {}", named(&[(n.faults.no_flash, "no_flash")])),
+        format!("faults {}", named(&[(n.faults.flash_fails, "flash_fails")])),
     ]
 }
 
@@ -286,8 +286,8 @@ mod tests {
             faults: bark_link::Faults::default(),
         };
         assert_eq!(node(&n).last().unwrap(), "faults none");
-        n.faults.no_flash = true;
-        assert_eq!(node(&n).last().unwrap(), "faults no_flash");
+        n.faults.flash_fails = true;
+        assert_eq!(node(&n).last().unwrap(), "faults flash_fails");
     }
 
     #[test]

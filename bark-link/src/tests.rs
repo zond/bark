@@ -19,10 +19,10 @@ fn payload() -> impl Strategy<Value = std::vec::Vec<u8>> {
 
 proptest! {
     #[test]
-    fn node_round_trips(version: u8, oldest: u8, id in id(), image: u32, room: u8, no_flash: bool) {
-        let n = Node { version, oldest, id, image, room, faults: Faults { no_flash } };
+    fn node_round_trips(version: u8, oldest: u8, id in id(), image: u32, room: u8, flash_fails: bool) {
+        let n = Node { version, oldest, id, image, room, faults: Faults { flash_fails } };
         let b = n.encode();
-        prop_assert_eq!(b[Node::LEN - 1], u8::from(no_flash));
+        prop_assert_eq!(b[Node::LEN - 1], u8::from(flash_fails));
         prop_assert_eq!(Node::decode(&b), Ok(n));
     }
 
@@ -180,13 +180,13 @@ fn vectors() {
         id: to,
         image: 7,
         room: 3,
-        faults: Faults { no_flash: true },
+        faults: Faults { flash_fails: true },
     };
     assert_eq!(node.encode(), [4, 4, 1, 2, 3, 4, 5, 6, 0, 0, 0, 7, 3, 1]);
     // The faults' other bits are for later faults, and ignored.
     let mut later = node.encode();
     later[Node::LEN - 1] = 0xfe;
-    assert!(!Node::decode(&later).unwrap().faults.no_flash);
+    assert!(!Node::decode(&later).unwrap().faults.flash_fails);
 
     // 2026-11-05 12:35:19 UTC, at UTC+01:00 and UTC−03:30.
     let clock = Clock {

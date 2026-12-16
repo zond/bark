@@ -9,21 +9,21 @@ import 'link.dart';
 /// What a guest's errand at a public node read of it, kept between
 /// errands, as the link is down meanwhile: its address once it has a
 /// place, whether it can be a home ([canBeHome]) and whether its flash
-/// is missing ([NodeInfo.noFlash]), and how many more phones may pair with
+/// fails ([NodeInfo.flashFails]), and how many more phones may pair with
 /// it, `room`, 0 on a node that would refuse a pairing (spec "Phone
 /// link", Pairing).
 typedef GuestReading = ({
   Address? address,
   bool homeable,
-  bool noFlash,
+  bool flashFails,
   int? room,
 });
 
 /// Whether a node, by its status and what it is, can be a home: one that
 /// stays on power at a fixed place, so that its address stays, and has
-/// the flash that holds its mailbox (spec "Mailbox"; "Phone link", Home).
+/// a working flash to hold its mailbox (spec "Mailbox"; "Phone link", Home).
 bool canBeHome(Status? s, NodeInfo? n) =>
-    s != null && !s.sleepy && !s.carried && !(n?.noFlash ?? false);
+    s != null && !s.sleepy && !s.carried && !(n?.flashFails ?? false);
 
 /// What an identity file carries of a node ([NodeRecord]).
 typedef MovedNode = ({String name, bool paired, int? lastKept});

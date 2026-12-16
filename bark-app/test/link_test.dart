@@ -199,18 +199,18 @@ void main() {
   });
 
   test('node', () {
-    final n = NodeInfo(to, 7, room: 3, noFlash: true);
+    final n = NodeInfo(to, 7, room: 3, flashFails: true);
     expect(n.encode(), [
       linkVersion, linkVersion, 1, 2, 3, 4, 5, 6, 0, 0, 0, 7, 3, 1, //
     ]);
-    expect(NodeInfo.decode(n.encode()).noFlash, isTrue);
+    expect(NodeInfo.decode(n.encode()).flashFails, isTrue);
     // The faults' other bits, and what a later version appends after
     // them, are ignored.
     final d = NodeInfo.decode([
       2, 1, 1, 2, 3, 4, 5, 6, 0, 0, 0, 7, 0, 0xfe, 0xaa, //
     ]);
     expect([d.version, d.oldest, d.image, d.room], [2, 1, 7, 0]);
-    expect(d.noFlash, isFalse);
+    expect(d.flashFails, isFalse);
     expect(
       () => NodeInfo.decode([1, 1, 1, 2, 3, 4, 5, 6, 0, 0, 0, 7, 0]),
       throwsA(isA<Malformed>()),

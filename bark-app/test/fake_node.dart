@@ -1083,12 +1083,16 @@ class FakeNode implements NodeLink {
   });
 
   /// Home as the node serves it; the fake has no ring, so its numbers
-  /// are 0.
+  /// are 0. A node whose flash fails is nobody's home, and refuses a key,
+  /// while its records keep theirs.
   @override
   Future<void> setHome(HomeSet? set) => _answer(() {
     final key = set?.key;
     if (key != null && key.length != mailboxKeyLen) {
       throw const AttException(AttError.invalidLength);
+    }
+    if (key != null && flashFails) {
+      throw const AttException(AttError.notReady);
     }
     if (set != null) _start(set);
     String? held(List<int>? k) => k == null ? null : hex(k);
@@ -1131,10 +1135,10 @@ class FakeNode implements NodeLink {
   @override
   Future<NodeHome> readHome() => _answer(
     () => NodeHome(
-      homeKey != null || others.any((r) => r.home),
+      !flashFails && (homeKey != null || others.any((r) => r.home)),
       0,
       0,
-      mine: homeKey != null,
+      mine: !flashFails && homeKey != null,
     ),
   );
 
@@ -1449,9 +1453,9 @@ class FakeNode implements NodeLink {
   /// The oldest link version whose apps it serves.
   int oldest = linkVersion;
 
-  /// Whether its external flash did not answer at boot, Node's faults
-  /// bit 0; a test sets it before the phone links.
-  bool noFlash = false;
+  /// Whether its external flash fails, Node's faults bit 0: at boot, set
+  /// before the phone links, or as its mailbox stops while linked.
+  bool flashFails = false;
 
   /// Node as a phone reads it.
   NodeInfo get _info => NodeInfo(
@@ -1460,7 +1464,7 @@ class FakeNode implements NodeLink {
     version: version,
     oldest: oldest,
     room: room,
-    noFlash: noFlash,
+    flashFails: flashFails,
   );
 
   /// The records of the node's other phones, each another person's phone,

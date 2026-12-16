@@ -147,30 +147,19 @@ and its place needed.
 ## Known and left
 
 - **A chip that fails while running is not shown to the phone.** Node's
-  `faults` bit 0 says the external flash did not answer at boot (D309).
-  The least change, proposed and not written: bit 0 means "the memory
-  chip does not work", set at boot as now and at the first failed write
-  too; Node is read once a connection, so a phone linked at the failure
-  learns it at its next connection.
+  `faults` bit 0 said only that the external flash did not answer at boot
+  (D309). Closed 2026-12-16: the bit now says the flash does not work, at
+  boot or from the first item not written; a phone linked as it fails
+  learns it at the next change of what Phones lists or at its next link
+  (roadmap D311; `docs/chip-fault-sign-2026-12-15.md`, "A flash that fails
+  while running").
 - **A stopped mailbox reads to the person's phones as a home removed.**
-  The node reads as nobody's home once its mailbox stops (spec "Phone
-  link", Home), while its records still hold the person's key. The app
-  (`bark-app/lib/node_admin.dart`, `keepHome` and `_phonesLoop`) does
-  this, unchanged:
-  - *One phone per person.* At its next link Home reads not theirs, and
-    no other record of the person's holds a home, so the app tells the
-    person their home no longer keeps their mail and to set it again;
-    Settings then offers to set it, and the write is refused, not ready,
-    which Settings shows as a failed setting.
-  - *A phone linked as the mailbox stops.* Nothing tells it; it reads
-    Home again only when the node's records change during the link,
-    and then says the home was removed as above, or at its next link,
-    as above or below.
-  - *Another phone of the person holding the home.* Another record of
-    the person's holds the key, so the app writes the key again, silently;
-    the write is refused, which it notes in its log only, and the person
-    is told nothing.
-  After the next boot, with the chip working, Home reads theirs again.
+  The node reads as nobody's home once its mailbox stops, while its
+  records still hold the person's key; the app told one phone the home
+  was removed and to set it again, and from another phone of the person
+  wrote the key again, refused. Closed 2026-12-16 by the same change: the
+  app writes no key to a node whose bit 0 is set and tells no removal
+  there, at a link or during one (D311).
 - The Swedish and Ukrainian manual's three new sentences want a native
   reading.
 
