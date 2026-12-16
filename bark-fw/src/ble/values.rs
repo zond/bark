@@ -210,9 +210,10 @@ fn node_now() -> [u8; Node::LEN] {
         id: crate::node_id(),
         image: crate::update::BARK_IMAGE_VERSION,
         room: crate::phones::read(|p| p.room()),
-        // Looked for once, at boot (`ext_flash::init`).
+        // No mailbox: the flash did not answer at boot, or the mailbox
+        // stopped at an item not written (`mailbox::stop`).
         faults: bark_link::Faults {
-            no_flash: !crate::ext_flash::present(),
+            flash_fails: !crate::mailbox::takes(),
         },
     }
     .encode()

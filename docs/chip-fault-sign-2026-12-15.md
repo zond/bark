@@ -1,6 +1,6 @@
 # A node tells its phone its flash chip is missing (2026-12-15)
 
-**Status:** built 2026-12-16, not yet tried on a board or a phone; roadmap D309.
+**Status:** built 2026-12-16, not yet tried on a board or a phone; roadmap D309, widened by D311 the same day (below).
 
 A node whose external flash did not answer at boot (roadmap D303) runs on
 as a relay, but has no mailbox, takes no update, and loses at its next
@@ -44,3 +44,48 @@ restarts it too; the manual's row says what that loses.
   Node section; `canBeHome` false on such a node, with its line in Home,
   for a guest's reading too; strings in three languages.
 - `site/manual.html`, `site/sv/`, `site/uk/`: the troubles row.
+
+## A flash that fails while running (2026-12-16)
+
+Roadmap D311, revising D309; cleared by the owner 2026-12-16. Found by
+`docs/inbox-keeps-2026-12-15.md`, "Known and left".
+
+A flash that answered at boot may fail a write of the mailbox's ring
+later. The mailbox then stops, the node takes no more messages and reads
+as nobody's home (D307), while Node's bit 0 stayed clear. To the person's
+phones that read as a home removed: the app told a phone that was alone
+in its person's records that the home no longer kept their mail and to
+set it again, which the node refused; it wrote the key again, silently
+and refused, from another phone of the person that held the home.
+
+| | how it is | how it will be |
+|---|---|---|
+| Node's `faults` bit 0 | the external flash did not answer at this boot | the external flash does not work: it did not answer at boot, or an item of the ring was not written since; set from `!mailbox::takes()`, which holds both |
+| the air, Node's place, the table of characteristics | | unchanged |
+| link version | 4 | 4: the table did not change ("Versions before the first deployment" in `AGENTS.md`; spec "Versions", Changes to the table). The bit's meaning widens, which the spec's rule for a field's meaning would meet with a new service UUID; before the first deployment no older app is out, and an older reader of the bit would still say what is true, that the node has no mailbox |
+| a phone linked as the ring fails | learns nothing; at a change of its records reads Home not its own and says the home was removed | learns the fault when the app reads Node again, at a change of what Phones lists or at its next link; Node is not notified (below) |
+| the app, Home not the person's on a node whose bit is set | the home called removed, or the key written again | neither: the app reads Home before Node again, and Node again after a Home that is not the person's as it links, so a flash that fails between the reads is not taken for a removal |
+| the app, Settings, Home, on the person's home whose bit is set | no word | "A home needs a working memory chip.", the reason Set home already gives on other nodes |
+
+**What carries it to a linked phone.** Nothing the node sends moves at
+the moment its ring fails. Status's `phones` moves with what Phones
+lists, which keeps the records' keys, so moving it would say a change
+that did not happen; Status has no byte to spare (D119). Notifying Node
+would change the table, and with it the link version, and is left to the
+owner. Until then a linked phone learns at the next change of the
+records or at its next link; meanwhile it does not call the home
+removed, as it says so only after reading Node again.
+
+Built 2026-12-16:
+
+- `docs/phone-link.md`: Node's `faults` and its paragraph; Settings,
+  Home; roadmap D311.
+- `bark-link`: `Faults::flash_fails`, renamed from `no_flash`.
+- `bark-fw`: Node says the fault from `mailbox::takes()`
+  (`src/ble/values.rs`, `node_now`).
+- `bark-cli`: `node` prints `flash_fails`.
+- `bark-app`: `NodeInfo.flashFails`; `NodeAdmin.keepHome` writes no key
+  to such a node and tells no removal, reading Node again after a Home
+  not the person's; `_phonesLoop` reads Home, then Node; Settings' Home
+  shows its reason on the person's home too. The fake node answers Home
+  as such a node does.
