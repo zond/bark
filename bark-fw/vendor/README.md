@@ -139,7 +139,8 @@ without the `central` feature, 6 KB the image has no room for
   type had inlined: 1 104 B of flash less for the firmware's table. So
   are a characteristic's permissions set and its last handle read
   (`AttributeTable::set_read_permission`, `set_write_permission`,
-  `last_handle`): 544 B less.
+  `last_handle`): 544 B less; and a value's storage made
+  (`AttributeData::stored`, `small`): 520 B less.
 - `src/att.rs`, `src/gatt.rs` and `src/host.rs`: what a server sends, its
   own PDUs and the confirmation of an indication, is encoded as those
   types (`AttServer`, `AttCfm`) rather than through `Att`, whose encoding

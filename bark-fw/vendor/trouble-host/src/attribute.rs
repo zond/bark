@@ -281,6 +281,31 @@ impl From<CharacteristicDeclaration> for AttributeData<'_> {
     }
 }
 
+impl<'a> AttributeData<'a> {
+    // A value's storage, made apart from the builders, which are generic
+    // over its type, so that a table of many types holds this once.
+    fn stored(bytes: &[u8], store: &'a mut [u8], variable_len: bool) -> Self {
+        store[..bytes.len()].copy_from_slice(bytes);
+        AttributeData::Data {
+            len: bytes.len() as u16,
+            value: store,
+            variable_len,
+        }
+    }
+
+    fn small(bytes: &[u8], variable_len: bool, capacity: u8) -> Self {
+        assert!(bytes.len() <= MAX_SMALL_DATA_SIZE);
+        let mut value = [0; MAX_SMALL_DATA_SIZE];
+        value[..bytes.len()].copy_from_slice(bytes);
+        AttributeData::SmallData {
+            variable_len,
+            capacity,
+            len: bytes.len() as u8,
+            value,
+        }
+    }
+}
+
 impl AttributeData<'_> {
     /// Get the byte value of the attribute data.
     pub(crate) fn value(&self) -> Option<&[u8]> {
@@ -863,20 +888,8 @@ impl<'d, M: RawMutex, const MAX: usize> ServiceBuilder<'_, 'd, M, MAX> {
     ) -> CharacteristicBuilder<'_, 'd, T, M, MAX> {
         let props: CharacteristicProps = props.into();
         let permissions = props.default_permissions();
-        let bytes = value.as_gatt();
-        store[..bytes.len()].copy_from_slice(bytes);
-        let variable_len = T::MAX_SIZE != T::MIN_SIZE;
-        let len = bytes.len() as u16;
-        self.add_characteristic_internal(
-            uuid.into(),
-            props,
-            permissions,
-            AttributeData::Data {
-                value: store,
-                variable_len,
-                len,
-            },
-        )
+        let data = AttributeData::stored(value.as_gatt(), store, T::MAX_SIZE != T::MIN_SIZE);
+        self.add_characteristic_internal(uuid.into(), props, permissions, data)
     }
 
     /// Add a characteristic to this service using inline storage. The characteristic value must be [`MAX_SMALL_DATA_SIZE`] bytes or less.
@@ -890,24 +903,9 @@ impl<'d, M: RawMutex, const MAX: usize> ServiceBuilder<'_, 'd, M, MAX> {
 
         let props: CharacteristicProps = props.into();
         let permissions = props.default_permissions();
-        let bytes = value.as_gatt();
-        assert!(bytes.len() <= MAX_SMALL_DATA_SIZE);
-        let mut value = [0; MAX_SMALL_DATA_SIZE];
-        value[..bytes.len()].copy_from_slice(bytes);
-        let variable_len = T::MAX_SIZE != T::MIN_SIZE;
         let capacity = T::MAX_SIZE.min(MAX_SMALL_DATA_SIZE) as u8;
-        let len = bytes.len() as u8;
-        self.add_characteristic_internal(
-            uuid.into(),
-            props,
-            permissions,
-            AttributeData::SmallData {
-                variable_len,
-                capacity,
-                len,
-                value,
-            },
-        )
+        let data = AttributeData::small(value.as_gatt(), T::MAX_SIZE != T::MIN_SIZE, capacity);
+        self.add_characteristic_internal(uuid.into(), props, permissions, data)
     }
 
     /// Add a characteristic to this service with a refererence to an immutable storage buffer.
