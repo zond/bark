@@ -55,7 +55,7 @@ const HASH_BLOCK_CYCLES: u64 =
 /// The loader's SHA-256 of an image of `length` bytes in the internal
 /// flash, µs, at most: its blocks with the padding, which adds a byte
 /// and the length's 8 (FIPS 180-4, 5.1.1), rounded up. 1.6 s for an
-/// image of 600 000 bytes; the bench has not timed it.
+/// image of 600 000 bytes; to be measured on a board.
 pub const fn hash_us(length: u32) -> u64 {
     ((length as u64 + 9).div_ceil(SHA_BLOCK) * HASH_BLOCK_CYCLES * 1_000_000).div_ceil(CPU_HZ)
 }
@@ -78,15 +78,22 @@ const _: () = assert!(CLOCK_START_US == crate::lfclk::START_MS as u64 * 1000);
 ///    before the swap, taken at the slot's longest;
 /// 3. the new image in the slot, after the swap;
 /// 4. after a swap back, the image back in the slot, against the header
-///    kept for it. Where that fails, the new image in the slot, then on
-///    the external flash, and the swap again: the loader counts that
-///    pass, which bounds no time away (`crate::kept::Word::Loader`).
+///    kept for it. Where that fails, the slot against the new image's
+///    header; the loader counts that pass, which bounds no time away
+///    (`crate::kept::Word::Loader`).
 ///
-/// A swap, the first three: 61.5 s to 73.8 s; the bench measured 55 s where
-/// these figures gave 59.0 s, before the loader read back what it writes
-/// to the external flash and checked the slot before and after the swap
-/// (roadmap, Phase 2, "A swap"). A swap back, its pages and the fourth,
-/// takes less.
+/// A swap, the first three: 61.5 s to 73.8 s, to be measured on a board;
+/// the bench measured 55 s where these figures gave 59.0 s, before the
+/// loader read back what it writes to the external flash and checked the
+/// slot before and after the swap (roadmap, Phase 2, "A swap"). A swap
+/// back, its pages and the fourth, takes less.
+///
+/// Not counted, some 0.5 s in all: the rail's settling and the chip's
+/// identity, 10 ms, and 24 ms more for a chip that does not answer at
+/// once (`crate::ext_flash::Chip::find`); and embassy-boot's search for
+/// its progress before each copy, which reads the state page's progress
+/// words from the first, some 10^5 word reads in a swap, about 0.5 s at
+/// 300 cycles each, an estimate.
 pub const fn swap_us(length: u32) -> u64 {
     (ACTIVE.len / PAGE) as u64 * PAGE_US
         + bus_us(length as u64)
