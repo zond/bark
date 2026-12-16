@@ -2231,6 +2231,23 @@ fn a_message_offered_goes_at_once() {
     assert_eq!(sends(&d), [0, 0]);
 }
 
+/// What the application asks before the core's first step, that it takes
+/// no messages, reaches the core with its first wakeup, before a message
+/// of its own is offered or the radio is served (spec "Receiving DATA").
+#[test]
+fn the_application_s_first_word_reaches_the_core_before_any_work() {
+    let world = World::default();
+    let mut core = Scripted::new(ch(3), &[at_ms(100)]);
+    core.accepts = true;
+    let mut d = driver(core, &world, Duration::ZERO);
+    d.app_mut().outgoing = Some((out(), vec![4, 5]));
+    d.app_mut().push_request(Request::TakesMessages(false));
+    step(&mut d, &world);
+    let told: Vec<&str> = seen(&d).into_iter().map(|(_, s)| s).collect();
+    assert_eq!(told.last(), Some(&"App(TakesMessages(false))"), "{told:?}");
+    assert!(d.app().outgoing.is_some(), "not yet offered");
+}
+
 fn out() -> Outgoing {
     Outgoing {
         dst_pos: Position::default(),

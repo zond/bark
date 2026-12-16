@@ -365,7 +365,8 @@ payload (spec "Phone link": the app owns identity and encryption).
 
 `AppCommand::TakesMessages(bool)` says whether the application takes messages. It does
 from the start; the driver says it does not when it cannot keep what it is given, and may
-say it does again. Meanwhile the core refuses on reception every DATA whose `dst_id` is
+say it does again. A driver that cannot at boot says so right after the first wakeup,
+before it hands the core anything else. Meanwhile the core refuses on reception every DATA whose `dst_id` is
 this node's, a take decided before being kept as spec "The ACK" says,
 and gives back at once, `NoWay`, the application's own message for this node and one set
 aside for the inbox (spec "Receiving DATA"). What the inbox holds stays: `inbox()`,

@@ -703,10 +703,14 @@ impl<C: WithBattery, R: Radio, K: Clock, A: Host> Driver<C, R, K, A> {
     pub async fn step(&mut self) -> Result<(), R::Error> {
         // The first event a core receives is a wakeup
         // (`docs/core-interface.md`, "Time").
+        // Then what the application asks already, before the core is
+        // offered any work: that it takes no messages, from the first
+        // (spec "Receiving DATA").
         if !self.booted {
             self.booted = true;
             self.deliver(Event::Wakeup).await?;
-            return self.report_power().await.map(drop);
+            self.report_power().await?;
+            return self.requests().await.map(drop);
         }
         self.listen_resting().await?;
         let now = self.clock.now();
