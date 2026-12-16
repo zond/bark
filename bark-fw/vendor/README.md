@@ -117,7 +117,10 @@ without the `central` feature, 6 KB the image has no room for
   and LE Remote Connection Parameter Request only with
   `connection-params-update`, the features that unmask them, and LE Frame
   Space Update Complete, which no feature unmasks, not at all. 1 096 B of
-  flash less.
+  flash less. LE Connection Complete is neither unmasked nor handled: LE
+  Enhanced Connection Complete, which is, takes its place (Vol 4 Part E
+  §7.7.65.10), and the nRF's controller sends it
+  (`nrf-sdc-sys`, `sdc_hci_cmd_le.h`). 800 B of flash less.
 - `src/channel_manager.rs`: without `central`, an L2CAP Connection
   Parameter Update Request is answered with Command Reject without looking
   up the link's role, which is never central: only a central takes the

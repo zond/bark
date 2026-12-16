@@ -43,8 +43,8 @@ use bt_hci::event::le::LeRemoteConnectionParameterRequest;
 #[cfg(feature = "subrating")]
 use bt_hci::event::le::LeSubrateChange;
 use bt_hci::event::le::{
-    LeAdvertisingSetTerminated, LeConnectionComplete, LeConnectionUpdateComplete, LeDataLengthChange,
-    LeEnhancedConnectionComplete, LeEventKind, LeEventPacket, LePhyUpdateComplete,
+    LeAdvertisingSetTerminated, LeConnectionUpdateComplete, LeDataLengthChange, LeEnhancedConnectionComplete,
+    LeEventKind, LeEventPacket, LePhyUpdateComplete,
 };
 #[cfg(feature = "iso")]
 use bt_hci::event::le::{LeCisEstablished, LeCisRequest};
@@ -1401,32 +1401,6 @@ impl<'d, C: Controller, P: PacketPool> RxRunner<'d, C, P> {
                         EventKind::Le => {
                             let event = unwrap!(LeEventPacket::from_hci_bytes_complete(event.data));
                             match event.kind {
-                                LeEventKind::LeConnectionComplete => {
-                                    let e = unwrap!(LeConnectionComplete::from_hci_bytes_complete(event.data));
-                                    if !host.handle_connection(
-                                        e.status,
-                                        e.handle,
-                                        Address::new(e.peer_addr_kind, e.peer_addr),
-                                        e.role,
-                                        ConnParams {
-                                            conn_interval: Duration::from_micros(e.conn_interval.as_micros()),
-                                            peripheral_latency: e.peripheral_latency,
-                                            supervision_timeout: Duration::from_micros(
-                                                e.supervision_timeout.as_micros(),
-                                            ),
-                                        },
-                                        #[cfg(feature = "security")]
-                                        ResolvablePrivateAddrs::none(),
-                                    ) {
-                                        let _ = host
-                                            .command(Disconnect::new(
-                                                e.handle,
-                                                DisconnectReason::RemoteDeviceTerminatedConnLowResources,
-                                            ))
-                                            .await;
-                                        host.state.connect_command_state.canceled();
-                                    }
-                                }
                                 LeEventKind::LeEnhancedConnectionComplete => {
                                     let e = unwrap!(LeEnhancedConnectionComplete::from_hci_bytes_complete(event.data));
                                     if !host.handle_connection(
@@ -1758,8 +1732,10 @@ impl<'d, C: Controller, P: PacketPool> ControlRunner<'d, C, P> {
             }
         }
 
+        // A new link is told by LE Enhanced Connection Complete alone,
+        // which a controller sends in place of LE Connection Complete
+        // (Vol 4 Part E §7.7.65.10); the nRF's does.
         let mask = LeEventMask::new()
-            .enable_le_conn_complete(true)
             .enable_le_enhanced_conn_complete_v1(true)
             .enable_le_conn_update_complete(true)
             .enable_le_adv_set_terminated(true)
