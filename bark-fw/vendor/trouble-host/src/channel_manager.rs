@@ -125,6 +125,28 @@ impl<'d, P: PacketPool> ChannelManager<'d, P> {
         }
     }
 
+    /// The channels' slots: none without `l2cap-channels`, which the
+    /// compiler then knows, so that what serves a channel is left out; a
+    /// channel a peer names is unknown and its request for one refused.
+    fn count(&self) -> usize {
+        if cfg!(feature = "l2cap-channels") {
+            self.channels.as_ptr().len()
+        } else {
+            0
+        }
+    }
+
+    // Inlined, so that where the channels are walked their count is seen.
+    #[inline(always)]
+    fn all(&self) -> Ref<'_, [ChannelStorage<P::Packet>]> {
+        Ref::map(self.channels.borrow(), |x| &x[..self.count()])
+    }
+
+    #[inline(always)]
+    fn all_mut(&self) -> RefMut<'_, [ChannelStorage<P::Packet>]> {
+        RefMut::map(self.channels.borrow_mut(), |x| &mut x[..self.count()])
+    }
+
     fn channel(&self, index: ChannelIndex) -> Ref<'_, ChannelStorage<P::Packet>> {
         Ref::map(self.channels.borrow(), |x| &x[index.0 as usize])
     }
@@ -167,7 +189,7 @@ impl<'d, P: PacketPool> ChannelManager<'d, P> {
     }
 
     pub(crate) fn disconnect_by_cid(&self, channel: u16) {
-        if channel >= BASE_ID && usize::from(channel - BASE_ID) < self.channels.as_ptr().len() {
+        if channel >= BASE_ID && usize::from(channel - BASE_ID) < self.count() {
             let index = ChannelIndex((channel - BASE_ID) as u8);
             self.channel_mut(index).disconnect();
             self.state.borrow_mut().disconnect_waker.wake();
@@ -185,7 +207,7 @@ impl<'d, P: PacketPool> ChannelManager<'d, P> {
         limit: impl FnOnce(&ChannelStorage<P::Packet>) -> u16,
         label: &str,
     ) -> Result<(), Error> {
-        if channel < BASE_ID || usize::from(channel - BASE_ID) >= self.channels.as_ptr().len() {
+        if channel < BASE_ID || usize::from(channel - BASE_ID) >= self.count() {
             return Err(Error::InvalidChannelId);
         }
         let index = ChannelIndex((channel - BASE_ID) as u8);
@@ -205,7 +227,7 @@ impl<'d, P: PacketPool> ChannelManager<'d, P> {
     }
 
     pub(crate) fn disconnected(&self, conn: ConnHandle) -> Result<(), Error> {
-        for storage in self.channels.borrow_mut().iter_mut() {
+        for storage in self.all_mut().iter_mut() {
             if Some(conn) == storage.conn {
                 let _ = storage.inbound.close();
                 #[cfg(not(feature = "l2cap-sdu-reassembly-optimization"))]
@@ -228,7 +250,7 @@ impl<'d, P: PacketPool> ChannelManager<'d, P> {
         f: F,
     ) -> Result<ChannelIndex, Error> {
         // Check that the peer CID isn't already in use on this connection.
-        let mut channels = self.channels.borrow_mut();
+        let mut channels = self.all_mut();
         if let Some(peer_cid) = peer_cid {
             let in_use = channels.iter().any(|s| {
                 s.conn == Some(conn) && s.peer_cid == peer_cid && !matches!(s.state, ChannelState::Disconnected)
@@ -269,7 +291,7 @@ impl<'d, P: PacketPool> ChannelManager<'d, P> {
             state.accept_waker.register(cx.waker());
             core::mem::drop(state);
 
-            let mut channels = self.channels.borrow_mut();
+            let mut channels = self.all_mut();
             for (idx, chan) in channels.iter_mut().enumerate() {
                 match chan.state {
                     ChannelState::PeerConnecting(_) if chan.conn == Some(conn) => {
@@ -296,7 +318,7 @@ impl<'d, P: PacketPool> ChannelManager<'d, P> {
     /// returned by `next_pending` (refcount == 0). Sends a `NoResources` rejection response
     /// for each, then closes the channel slot.
     pub(crate) fn reject_all_pending(&self, conn: ConnHandle, manager: &ConnectionManager<'_, P>) {
-        let mut channels = self.channels.borrow_mut();
+        let mut channels = self.all_mut();
         for chan in channels.iter_mut() {
             if chan.conn == Some(conn) && chan.refcount == 0 {
                 if let ChannelState::PeerConnecting(identifier) = chan.state {
@@ -518,7 +540,7 @@ impl<'d, P: PacketPool> ChannelManager<'d, P> {
     }
 
     pub(crate) fn received(&self, channel: u16, credits: u16) -> Result<(), Error> {
-        if channel < BASE_ID || usize::from(channel - BASE_ID) >= self.channels.as_ptr().len() {
+        if channel < BASE_ID || usize::from(channel - BASE_ID) >= self.count() {
             return Err(Error::InvalidChannelId);
         }
 
@@ -546,7 +568,7 @@ impl<'d, P: PacketPool> ChannelManager<'d, P> {
     }
 
     pub(crate) fn dispatch(&self, channel: u16, pdu: Pdu<P::Packet>) -> Result<(), Error> {
-        if channel < BASE_ID || usize::from(channel - BASE_ID) >= self.channels.as_ptr().len() {
+        if channel < BASE_ID || usize::from(channel - BASE_ID) >= self.count() {
             return Err(Error::InvalidChannelId);
         }
 
@@ -792,7 +814,7 @@ impl<'d, P: PacketPool> ChannelManager<'d, P> {
     }
 
     fn handle_connect_response(&self, conn: ConnHandle, identifier: u8, res: &LeCreditConnRes) -> Result<(), Error> {
-        let mut channels = self.channels.borrow_mut();
+        let mut channels = self.all_mut();
 
         // Find the channel matching this response identifier
         let matched = channels.iter_mut().find(|storage| {
@@ -839,7 +861,7 @@ impl<'d, P: PacketPool> ChannelManager<'d, P> {
     }
 
     fn handle_credit_flow(&self, conn: ConnHandle, req: &LeCreditFlowInd) -> Result<(), Error> {
-        for storage in self.channels.borrow_mut().iter_mut() {
+        for storage in self.all_mut().iter_mut() {
             match storage.state {
                 ChannelState::Connected if storage.peer_cid == req.cid && Some(conn) == storage.conn => {
                     trace!(
@@ -879,7 +901,7 @@ impl<'d, P: PacketPool> ChannelManager<'d, P> {
         cid: u16,
         manager: &ConnectionManager<'_, P>,
     ) -> Result<(), Error> {
-        for storage in self.channels.borrow_mut().iter_mut() {
+        for storage in self.all_mut().iter_mut() {
             if cid == storage.cid {
                 storage.state = ChannelState::PeerDisconnecting(identifier);
                 let _ = storage.inbound.close();
@@ -895,7 +917,7 @@ impl<'d, P: PacketPool> ChannelManager<'d, P> {
     }
 
     fn handle_disconnect_response(&self, cid: u16) -> Result<(), Error> {
-        for storage in self.channels.borrow_mut().iter_mut() {
+        for storage in self.all_mut().iter_mut() {
             if storage.state == ChannelState::Disconnecting && cid == storage.cid {
                 storage.close();
                 break;
@@ -1173,7 +1195,7 @@ impl<'d, P: PacketPool> ChannelManager<'d, P> {
         if let Some(cx) = cx {
             state.disconnect_waker.register(cx.waker());
         }
-        for (idx, storage) in self.channels.borrow().iter().enumerate() {
+        for (idx, storage) in self.all().iter().enumerate() {
             match storage.state {
                 ChannelState::Disconnecting | ChannelState::PeerDisconnecting(_) => {
                     return Poll::Ready(DisconnectRequest {
@@ -1207,7 +1229,7 @@ impl<'d, P: PacketPool> ChannelManager<'d, P> {
     }
 
     pub(crate) fn log_status(&self, verbose: bool) {
-        log_status(&self.channels.borrow(), verbose);
+        log_status(&self.all(), verbose);
     }
 
     #[cfg(feature = "defmt")]
@@ -1630,7 +1652,8 @@ impl<P> Drop for CreditGrant<'_, P> {
     }
 }
 
-#[cfg(test)]
+// The tests open channels, which take `l2cap-channels`.
+#[cfg(all(test, feature = "l2cap-channels"))]
 mod tests {
     extern crate std;
 

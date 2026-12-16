@@ -89,6 +89,7 @@ default = [
     "derive",
     "default-packet-pool",
     "extended-advertising",
+    "l2cap-channels",
 ]
 default-packet-pool = []
 default-packet-pool-mtu-1024 = ["default-packet-pool"]
@@ -136,6 +137,7 @@ gatt-client-notification-queue-size-512 = []
 gatt-client-notification-queue-size-64 = []
 gatt-client-notification-queue-size-8 = []
 iso = []
+l2cap-channels = []
 l2cap-rx-queue-size-1 = []
 l2cap-rx-queue-size-16 = []
 l2cap-rx-queue-size-2 = []

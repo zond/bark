@@ -122,13 +122,21 @@ without the `central` feature, 6 KB the image has no room for
   Parameter Update Request is answered with Command Reject without looking
   up the link's role, which is never central: only a central takes the
   request (Vol 3 Part A §4.20). 632 B of flash less.
+- `Cargo.toml` and `src/channel_manager.rs`: a feature, `l2cap-channels`,
+  among the defaults, for L2CAP's connection-oriented channels (Vol 3
+  Part A §10). Without it the host has no slot for one, whatever room its
+  resources hold, and the compiler sees that: a channel a peer names is
+  unknown and its request for one is refused, as with no room, and the
+  code that serves a channel is left out. The firmware, which has no room
+  for one, builds without it: 2 600 B of flash less. The channel manager's
+  test opens channels and runs only with the feature.
 - The unit tests of `pairing` and `pairing::peripheral` pair against the
   central's side, so they run only with `central`.
 
 The tests: `cargo test --lib --features security` runs all 65, and
 `cargo test --lib --no-default-features --features
-peripheral,gatt,derive,default-packet-pool,security` the 50 without
-`central`. The integration tests in `tests/` do not build with
+peripheral,gatt,derive,default-packet-pool,security` the 49 without
+`central` and `l2cap-channels`. The integration tests in `tests/` do not build with
 `security`, as published.
 
 To move to a newer version: replace the directory with that version's published
