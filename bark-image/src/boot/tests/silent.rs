@@ -245,7 +245,9 @@ fn everywhere(start: &Start, back: bool, a: &[u8], b: &[u8], when: When, gone: G
         // Boots with the chip back, until one ends the phase; a chip back
         // within the boot may have let it end already.
         chip.absent = false;
-        let ended = briefly.is_some() && boots[0].is_ok();
+        // A boot that started the new image again on trial, the chip
+        // failing as the swap back began, did not.
+        let ended = briefly.is_some() && matches!(boots[0], Ok(b) if b != Boot::NotBack);
         for _ in 0..3 * usize::from(!ended) {
             let (c, boot, _) = boot_on(&flash, chip, None);
             chip = c;

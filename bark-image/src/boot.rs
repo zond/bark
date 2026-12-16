@@ -123,7 +123,8 @@ pub enum Boot {
     /// Refused the staged image and boots the running one.
     Refused(Refusal),
     /// Boots the image a swap put in place, again on trial: the swap back
-    /// needs the external flash, which did not answer.
+    /// needs the external flash, which did not answer, or failed before
+    /// the swap back's first copy was marked done.
     NotBack,
 }
 
@@ -144,8 +145,9 @@ pub enum Refusal {
 /// or swap back; and start no image a swap or a swap back put in place
 /// that does not hash to its header ([`back`]). `external` is `None` if
 /// the external flash failed its presence check ([`without_chip`]); one
-/// that fails later, before the swap has touched [`ACTIVE`], is the same
-/// ([`chip_failed`]). `page` is the copy buffer.
+/// that fails in the check is the same ([`chip_failed`]), and one that
+/// fails in a swap or a swap back is taken as absent from there. `page`
+/// is the copy buffer.
 pub fn prepare<I: NorFlash, E: NorFlash>(
     internal: &Shared<I>,
     external: Option<&Shared<E>>,
@@ -186,9 +188,9 @@ fn prepare_with<I: NorFlash, E: NorFlash>(
     };
     let mut loader = BootLoader::new(config);
     if let Err(e) = loader.prepare_boot(page) {
-        return match cut() || progress_done(internal, 0)? {
+        return match cut() {
             true => Err(e.into()),
-            false => chip_failed(internal),
+            false => without_chip(internal, page),
         };
     }
     if state(internal)? == State::Revert {
@@ -264,7 +266,8 @@ fn whole<I: NorFlash>(
     }
 }
 
-/// A swap asked for, with no external flash to swap with: whatever
+/// A swap asked for, with no external flash to swap with, or one that
+/// failed in it: whatever
 /// [`ACTIVE`] holds whole boots. Before the copy has touched it, the
 /// running image does, the swap cancelled; once the swap is whole and
 /// before its swap back has touched it, the new image does, again on

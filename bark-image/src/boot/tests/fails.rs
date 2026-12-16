@@ -1,9 +1,10 @@
 //! An external flash that answers its identity and then fails, and a
 //! misread of the internal flash: a chip that fails before the swap's
 //! first copy is marked done cancels the swap and the running image
-//! boots; one that fails later stops the swap at every boot, each boot
-//! erasing at most a page of each flash; and a misread of an image swapped
-//! back passes at the next boot.
+//! boots; one that fails before the swap back's boots the new image again
+//! on trial, as without the chip; one that fails between stops the swap at
+//! every boot, each boot erasing at most a page of each flash; and a
+//! misread of an image swapped back passes at the next boot.
 
 use super::*;
 
@@ -156,6 +157,34 @@ fn a_swap_under_way_with_reads_failing_erases_a_page_a_boot() {
             assert!(erases <= 1, "boot {n}: {erases} erases on {side:?}");
         }
     }
+}
+
+/// A chip that fails for good as the swap back begins, a trial having
+/// failed: the new image, whole in the slot, boots again on trial, as a
+/// boot without the chip boots it.
+#[test]
+fn a_chip_that_fails_before_the_swap_back_boots_the_new_image_again() {
+    let (a, b) = (a(), b());
+    let board = board(&a);
+    stage(&board, &b).unwrap();
+    assert_eq!(boot(&board), Ok(Boot::Trial));
+    let Board {
+        internal,
+        external,
+        power: _power,
+    } = board;
+    let mut external = external.into_inner().into_inner();
+    for _ in 0..2 {
+        let (e, boot) = boot_failing(&internal, external, 0, false, false);
+        external = e;
+        assert_eq!(boot, Ok(Boot::NotBack));
+        let at = ACTIVE.start as usize;
+        let slot = internal.lock(|f| f.borrow().bytes[at..at + b.len()].to_vec());
+        assert!(slot == b, "not the new image");
+    }
+    // The chip whole again, the swap back runs.
+    let (_, boot) = boot_failing(&internal, external, usize::MAX, false, false);
+    assert_eq!(boot, Ok(Boot::Reverted));
 }
 
 /// Internal flash whose `flip`th read of [`ACTIVE`], counted from 0,
