@@ -336,6 +336,48 @@ class Kept(unittest.TestCase):
         self.assertEqual(scenario.kept({**rule, "unless": "^reboot$"}, log, None, None), ("pass", "1 reboots"))
 
 
+class Slots(unittest.TestCase):
+    """A relay's slots kept across its reboot (d306-held.toml)."""
+
+    def judge(self, first_up: float, **c) -> tuple[str, str]:
+        def slot(up: float, channel: int, slot_up: float) -> str:
+            us = round((slot_up + 1200.9) * 1e6)
+            return f"SlotHeartbeat {{ channel: Channel({channel}), slot: Instant({us}), start: Instant({us}), timing: None }}"
+        old = [line(1000.0 + up, up, slot(up, 3 + i, up)) for i, up in enumerate((100.0, 110.0, 120.0))]
+        new = [line(1200.0 + first_up, first_up, slot(first_up, 5, first_up))]
+        run = scenario.Run({"A": scenario.checks.parse(old + new, "A")}, {}, {}, 999.0, 1300.0)
+        return scenario.judge({"board": "A", "slots": {"within_ms": 300}, **c}, run)
+
+    def test_on_the_old_schedule_or_not(self):
+        # From host 1120 on channel 5, 13 intervals to 1250, channel 5.
+        self.assertEqual(self.judge(50.1), ("pass", "A: 1 reboots, the first slot +100 ms off the old schedule"))
+        kind, what = self.judge(50.4)
+        self.assertEqual(kind, "fail")
+        self.assertIn("+400 ms off the old schedule", what)
+        # On time, but a channel the schedule does not give.
+        self.assertEqual(self.judge(60.0)[0], "fail")
+        self.assertEqual(self.judge(50.1, after="x")[0], scenario.checks.UNCHECKED)
+
+    def test_mistakes_are_named(self):
+        self.assertIn("give line, kept or slots",
+                      bad(f'duration_s = 1\n{BOARDS}[[pass]]\nboard = "A"\nline = "x"\nslots = {{ within_ms = 1 }}\n'))
+        self.assertIn("slots takes within_ms",
+                      bad(f'duration_s = 1\n{BOARDS}[[pass]]\nboard = "A"\nslots = {{ within_ms = 0 }}\n'))
+
+
+class Most(unittest.TestCase):
+    def test_no_more_than_most(self):
+        log = scenario.checks.parse([line(1000.0 + t, 5.0 + t, "message id=0000000a") for t in (1.0, 2.0)], "T")
+        run = scenario.Run({"T": log}, {}, {}, 999.0, 1100.0)
+        rule = {"board": "T", "line": "^message id=0000000a$"}
+        self.assertEqual(scenario.judge({**rule, "most": 2}, run)[0], "pass")
+        self.assertEqual(scenario.judge({**rule, "most": 1}, run), ("fail", "T: 2 of /^message id=0000000a$/"))
+
+    def test_mistakes_are_named(self):
+        self.assertIn("most goes with a line",
+                      bad(f'duration_s = 1\n{BOARDS}[[pass]]\nboard = "A"\nline = "x"\ncount = 2\nmost = 1\n'))
+
+
 class SeenAt(unittest.TestCase):
     """Values one board logs found at others: the texts a board carried
     across its reboot, delivered (d286-install-phone.toml)."""

@@ -503,6 +503,43 @@ def heartbeats(logs: list[Log]) -> list[Finding]:
     return out
 
 
+# ---- a relay's slots across a reboot -------------------------------------------------
+
+# The core's trace of a relay's slot heartbeat (bark-proto event.rs,
+# `Trace::SlotHeartbeat`): the slot's channel and its instant on the
+# core's clock, which counts from the boot less a fixed epoch, the same in
+# every image (bark-fw/src/clock.rs), so that it cancels in a difference.
+SLOT = re.compile(r"^SlotHeartbeat \{ channel: Channel\((\d+)\), slot: Instant\((\d+)\),")
+# A slot's channel steps on by one each interval (bark-proto radio.rs,
+# CHANNELS; spec "Heartbeat").
+CHANNELS = 13
+
+
+def slot_kept(prev: Boot, boot: Boot) -> tuple[float, int, int] | None:
+    """How a relay's first slot heartbeat in `boot` falls against the
+    schedule of its last in `prev`, stepped on by whole intervals and a
+    channel each: (seconds off it, its channel, the schedule's channel),
+    on the host's clock. The interval is the least step between two slots
+    of `prev`. None where `prev` has no two slots, `boot` none, or either
+    no host's clock."""
+    old = [(x, m) for x in prev.lines if (m := SLOT.match(x.text))]
+    new = next(((x, m) for x in boot.lines if (m := SLOT.match(x.text))), None)
+    steps = [int(b.group(2)) - int(a.group(2)) for (_, a), (_, b) in zip(old, old[1:])]
+    steps = [s for s in steps if s > 0]
+    a, b = HostClock(prev), HostClock(boot)
+    if not steps or new is None or not a or not b:
+        return None
+
+    def at(clock: HostClock, x: Line, m: re.Match) -> float:
+        return int(m.group(2)) / 1e6 + clock.host(x.board) - x.board
+
+    interval = min(steps) / 1e6
+    (x0, m0), (x1, m1) = old[-1], new
+    gone = at(b, x1, m1) - at(a, x0, m0)
+    k = round(gone / interval)
+    return gone - k * interval, int(m1.group(1)), (int(m0.group(1)) + k) % CHANNELS
+
+
 # ---- a sleepy node's watch of its anchor -------------------------------------------
 
 # The core's trace of each window in which a sleepy node woke for its

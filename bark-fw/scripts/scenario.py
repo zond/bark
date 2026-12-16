@@ -66,6 +66,7 @@ without a package (tomllib):
                                 # which within_s counts from
     within_s = 6.3              # for so long; else to the run's end
     count = 1                   # at least so many lines
+    most = 1                    # and no more
     distinct = false            # count values of the line's (?P<v>...),
                                 # not lines
     absent = false              # no such line instead
@@ -80,6 +81,11 @@ without a package (tomllib):
     #     first `after` of the new one, "same" or "not_less"; with
     #     unless = '...', not at a reboot whose old boot logged that;
     #     it fails if no reboot is so compared
+    # or: slots = { within_ms = 300 }
+    #     at each reboot, the relay's first slot heartbeat of the new boot
+    #     on the last schedule of the old one, stepped on by whole
+    #     intervals and a channel each, within so many ms on the host's
+    #     clock (checks.slot_kept); it fails if no reboot is so compared
 
     [checks]
     skip = { heartbeat = "why" }  # a standing check the scenario defeats by design
@@ -90,7 +96,8 @@ its flash on: what came before is its old image's, and its forgetting.
 
 Variables are written ${name} in a command, a board or a line: for each
 board <label>.id (twelve hex digits), <label>.id_dec (as the firmware's
-NodeId prints, `186, 230, ...`), <label>.version, and <label>.lat and
+NodeId prints, `186, 230, ...`), <label>.id_hex (as its bytes print in
+hex, `ba, e6, ...`), <label>.version, and <label>.lat and
 <label>.lon in degrees, the desk's where no place is built in; nowhere.lat
 and nowhere.lon, a place 2 km east of the desk where no board stands; for each named action
 its expect's groups, <name>.<group>; and in an action ${n}, how many
@@ -200,8 +207,8 @@ RUNNER_SETS = ("BARK_IMAGE_VERSION", "BARK_IGNORE", "BARK_LAT", "BARK_LON", "BAR
 # How long after a command is typed a reboot under way shows its first
 # line, at most: the bootloader's and the loader's time, about 3 s.
 ECHO_S = 5.0
-CONDITION_KEYS = {"board", "boards", "line", "after", "from", "within_s", "count", "distinct", "absent", "last_boot", "any",
-                  "kept", "seen_at", "why"}
+CONDITION_KEYS = {"board", "boards", "line", "after", "from", "within_s", "count", "most", "distinct", "absent", "last_boot",
+                  "any", "kept", "slots", "seen_at", "why"}
 
 
 def check_condition(c: dict, boards: set[str], actions: set[str], what: str) -> None:
@@ -218,8 +225,14 @@ def check_condition(c: dict, boards: set[str], actions: set[str], what: str) -> 
     for b in named:
         if b not in boards:
             raise Bad(f"{what}: no board {b}")
-    if ("line" in c) == ("kept" in c):
-        raise Bad(f"{what}: give line or kept")
+    if sum(k in c for k in ("line", "kept", "slots")) != 1:
+        raise Bad(f"{what}: give line, kept or slots")
+    if "slots" in c:
+        take(c["slots"], {"within_ms"}, f"{what}, slots")
+        if not isinstance(c["slots"].get("within_ms"), (int, float)) or c["slots"]["within_ms"] <= 0:
+            raise Bad(f"{what}: slots takes within_ms, above 0")
+    if "most" in c and ("line" not in c or c.get("absent") or c["most"] < c.get("count", 1)):
+        raise Bad(f"{what}: most goes with a line, not absent, and no fewer than count")
     if "kept" in c:
         take(c["kept"], {"before", "after", "compare", "unless"}, f"{what}, kept")
         if c["kept"].get("compare", "same") not in ("same", "not_less"):
@@ -229,7 +242,7 @@ def check_condition(c: dict, boards: set[str], actions: set[str], what: str) -> 
                 raise Bad(f"{what}: kept's {k} needs a group (?P<v>...)")
     if c.get("after") not in (None, *actions):
         raise Bad(f"{what}: after names no action")
-    if "from" in c and "kept" in c:
+    if "from" in c and "line" not in c:
         raise Bad(f"{what}: from goes with line")
     if c.get("distinct") and ("(?P<v>" not in c.get("line", "") or c.get("absent")):
         raise Bad(f"{what}: distinct needs a line with a group (?P<v>...), not absent")
@@ -358,6 +371,7 @@ def board_vars(ids: dict[str, str], versions: dict[str, int], boards: list[Board
     for label, node in ids.items():
         out[f"{label}.id"] = node
         out[f"{label}.id_dec"] = id_dec(node)
+        out[f"{label}.id_hex"] = ", ".join(node[i : i + 2] for i in range(0, 12, 2))
         if label in versions:
             out[f"{label}.version"] = str(versions[label])
     return out
@@ -426,8 +440,8 @@ def judge(c: dict, run: Run) -> tuple[str, str]:
             return checks.UNCHECKED, f"no log for {b}"
         if (lo is not None or hi is not None) and not log.host_time:
             return checks.UNCHECKED, f"{b}: a time window, and a log without the host's clock"
-        if "kept" in c:
-            kind, what = kept(c["kept"], log, lo, hi)
+        if "kept" in c or "slots" in c:
+            kind, what = kept(c["kept"], log, lo, hi) if "kept" in c else slots(c["slots"], log, lo, hi)
             if kind != "pass":
                 return kind, f"{b}: {what}"
             seen.append(f"{b}: {what}")
@@ -459,7 +473,7 @@ def judge(c: dict, run: Run) -> tuple[str, str]:
             if found:
                 return checks.FAIL, f"{b} line {found[0].n}: {found[0].text[:100]}"
             seen.append(f"{b}: none")
-        elif n < c.get("count", 1):
+        elif n < c.get("count", 1) or n > c.get("most", n):
             return checks.FAIL, f"{b}: {n} of /{c['line']}/" + (" distinct" if c.get("distinct") else "")
         elif "seen_at" in c:
             kind, what = seen_at(c["seen_at"], [r.search(x.text).group("v") for x in found], run, lo)
@@ -517,6 +531,27 @@ def kept(k: dict, log: checks.Log, lo: float | None, hi: float | None) -> tuple[
         # Kept across no reboot is not shown kept.
         return checks.FAIL, f"no reboot after /{k['before']}/"
     return "pass", f"{checked} reboots"
+
+
+def slots(k: dict, log: checks.Log, lo: float | None, hi: float | None) -> tuple[str, str]:
+    within = k["within_ms"] / 1000
+    seen = []
+    for prev, boot in zip(log.boots, log.boots[1:]):
+        t = boot.first_host()
+        if (lo is not None or hi is not None) and (t is None or (lo is not None and t < lo) or (hi is not None and t > hi)):
+            continue
+        got = checks.slot_kept(prev, boot)
+        if got is None:
+            continue
+        off, channel, want = got
+        if abs(off) > within or channel != want:
+            return checks.FAIL, (f"line {boot.lines[0].n}: the first slot {off * 1000:+.0f} ms off the old schedule,"
+                                 f" on channel {channel} where it gives {want}")
+        seen.append(f"{off * 1000:+.0f} ms")
+    if not seen:
+        # Kept across no reboot is not shown kept.
+        return checks.FAIL, "no reboot between two boots with slot heartbeats"
+    return "pass", f"{len(seen)} reboots, the first slot {', '.join(seen)} off the old schedule"
 
 
 def evaluate(s: Scenario | None, run: Run, rooms: dict[str, int], asked: dict[str, list[float]] | None,
