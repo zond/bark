@@ -39,6 +39,20 @@ place_m = 0.0
 deaf_to = "D"
 env = { BARK_ON_BATTERY = "1" }
 
+# The desk's other boards, kept in their bootloaders, so that no other
+# image is on the air.
+[[boards]]
+name = "X"
+silent = true
+
+[[boards]]
+name = "Y"
+silent = true
+
+[[boards]]
+name = "Z"
+silent = true
+
 [[actions]]
 at_s = 60.0
 board = "T"

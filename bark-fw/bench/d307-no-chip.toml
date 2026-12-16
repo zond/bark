@@ -41,6 +41,20 @@ name = "C"
 place_m = 150.0
 deaf_to = "A"
 
+# The desk's other boards, kept in their bootloaders, so that no other
+# image is on the air.
+[[boards]]
+name = "X"
+silent = true
+
+[[boards]]
+name = "Y"
+silent = true
+
+[[boards]]
+name = "Z"
+silent = true
+
 # A text counts as sent once the core has taken it and not given it back;
 # it is taken once the node has heard a relay, within its first rotation,
 # 195 s (spec "Channel at boot").
