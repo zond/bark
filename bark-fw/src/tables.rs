@@ -225,6 +225,14 @@ impl Back {
                     longer.as_millis(),
                     if c2.is_some() { " measured" } else { "" }
                 );
+                // As `rebooted` decides, for the bench to tell the slots
+                // kept from slots drawn afresh.
+                if h.slot.is_some() {
+                    match away.keeps_slots() {
+                        true => log::info!("tables: the relay's slots kept"),
+                        false => log::info!("tables: the relay's slots drawn afresh"),
+                    }
+                }
             }
         }
         erase().await;
