@@ -234,11 +234,9 @@ impl Screen {
         self.reset.set_high();
         Timer::after(RESET_PULSE).await;
         match self.panel.show(picture).await {
-            Ok(()) => {
-                let ms = t0.elapsed().as_millis() as u32;
-                log::info!("display: shown in {} ms, asleep", ms);
-                Outcome::Shown { ms }
-            }
+            Ok(()) => Outcome::Shown {
+                ms: t0.elapsed().as_millis() as u32,
+            },
             Err(Error::Busy(step)) => {
                 log::warn!(
                     "display: busy past {} s at {}; no picture",

@@ -108,7 +108,6 @@ pub fn controller(
         .peripheral_count(LINKS as u8)?
         .buffer_cfg(LL_PAYLOAD, LL_PAYLOAD, LL_BUFFERS, LL_BUFFERS)?;
     let need = builder.required_memory()?;
-    log::info!("ble: controller memory {} of {} bytes", need, SDC_MEM);
     crate::boot::note(|f| f.controller = Some((need, SDC_MEM)));
     // Bias correction makes the generator's bits uniform (nRF52840 Product
     // Specification, RNG); it is off at reset. The host's keys and nonces
@@ -160,9 +159,9 @@ pub(super) fn trouble_host_random(dest: &mut [u8]) {
 
 /// The controller's resolving list, which holds each bonded phone's
 /// identity key so that the controller knows the phone's changing address
-/// (Bluetooth Core Vol 6 Part B §4.7): logged at boot against the
-/// records, for the bench, as the controller's documentation does not
-/// give its size.
+/// (Bluetooth Core Vol 6 Part B §4.7): checked at boot against the
+/// records, as the controller's documentation does not give its size, and
+/// logged if it is short.
 pub(super) fn resolving_list() {
     let mut out = sdc::raw::sdc_hci_cmd_le_read_resolving_list_size_return_t {
         resolving_list_size: 0,
@@ -173,12 +172,7 @@ pub(super) fn resolving_list() {
     let status = unsafe { sdc::raw::sdc_hci_cmd_le_read_resolving_list_size(&mut out) };
     let size = out.resolving_list_size;
     match (status, usize::from(size) >= RECORDS) {
-        (0, true) => log::info!(
-            "ble: resolving list holds {} keys, the {} records need {}",
-            size,
-            RECORDS,
-            RECORDS
-        ),
+        (0, true) => {}
         (0, false) => log::error!(
             "ble: resolving list holds {} keys, the {} records need {}: phones past it are not known by their address",
             size,

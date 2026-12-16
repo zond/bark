@@ -418,10 +418,7 @@ impl App for LinkApp<'_> {
                 log::info!("boot relays={} first_rotation_left_s={:?}", relays, left);
                 crate::ble::booting(*ends);
             }
-            AppEvent::Heard => {
-                log::info!("heard a node");
-                crate::update::heard();
-            }
+            AppEvent::Heard => crate::update::heard(),
             AppEvent::ScanRefused(why) => {
                 log::info!("scan refused: {:?}", why);
                 // The bench's scan is no link's request.

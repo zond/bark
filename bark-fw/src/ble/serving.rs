@@ -228,8 +228,7 @@ impl Serving<'_, '_, '_> {
                 }
                 settle(self.stack, conn, SecurityLevel::NoEncryption, None);
             }
-            GattConnectionEvent::Encrypted { security_level, .. } => {
-                log::info!("ble: encrypted {:?}", security_level);
+            GattConnectionEvent::Encrypted { .. } => {
                 LINK.lock(|l| l.borrow_mut().phones[slot].record = record_of(conn));
                 phones_moved();
                 linked(conn);
@@ -250,17 +249,7 @@ impl Serving<'_, '_, '_> {
                     supervision_timeout.as_millis()
                 );
             }
-            GattConnectionEvent::PhyUpdated { tx_phy, rx_phy } => {
-                log::info!("ble: phy tx={:?} rx={:?}", tx_phy, rx_phy);
-            }
-            GattConnectionEvent::DataLengthUpdated {
-                max_tx_octets,
-                max_rx_octets,
-                ..
-            } => {
-                log::info!("ble: data length tx={} rx={}", max_tx_octets, max_rx_octets);
-            }
-            _ => log::info!("ble: other connection event"),
+            _ => {}
         }
         false
     }

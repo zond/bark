@@ -248,7 +248,6 @@ async fn work(mut p: Parts) {
                         out.copy_from_slice(OUTPUT);
                         told = tx.write_from_ram(&out).await.is_ok();
                     }
-                    let mut first = None;
                     for part in buf[..n].chunks(PARSED_AT_ONCE) {
                         // A fix comes at an RMC, once a second, and a part
                         // is less than a second's sentences: one at most.
@@ -256,25 +255,8 @@ async fn work(mut p: Parts) {
                         nmea.feed(part, &mut |f| heard = Some(f));
                         embassy_futures::yield_now().await;
                         if let Some(f) = heard {
-                            let was = state;
                             state = fixed(f, state, read).await;
-                            if was != State::Fixed && state == State::Fixed {
-                                first = Some(f);
-                            }
                         }
-                    }
-                    // A first fix with satellites but none of their C/N0
-                    // found: the kinds of sentence sent, once a search.
-                    if let Some(f) = first.filter(|f| f.satellites > 0 && f.cn0.count == 0) {
-                        log::warn!(
-                            "gps: no c/n0 for {} sats, {} listed, {} in view, bad_sentences={}, told={}; sentences{}",
-                            f.satellites,
-                            f.cn0.listed,
-                            f.cn0.in_view,
-                            nmea.bad,
-                            told,
-                            Lines(nmea.addresses())
-                        );
                     }
                 }
                 // A framing or overrun error loses a sentence, which the
@@ -305,18 +287,6 @@ fn lose(state: State) {
     if state == State::Fixed && HANDS_FIXES {
         news(|n| n.lost = true);
         crate::node::WAKE.gps_has_news();
-    }
-}
-
-/// Lines of text, each after a space.
-struct Lines<I>(I);
-
-impl<'a, I: Iterator<Item = &'a [u8]> + Clone> core::fmt::Display for Lines<I> {
-    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
-        for line in self.0.clone() {
-            write!(f, " {}", core::str::from_utf8(line).unwrap_or("?"))?;
-        }
-        Ok(())
     }
 }
 

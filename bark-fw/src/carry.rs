@@ -121,7 +121,6 @@ impl Carry {
                     ..CARRY
                 };
                 ext_flash::erase_region(written, "carry").await;
-                log::info!("carry: nothing to keep; {} slots erased", self.written);
                 self.written = 0;
                 return;
             }
@@ -130,14 +129,13 @@ impl Carry {
         // The whole region, as slots may lie past the first erased one
         // after a reset cut an erase short.
         ext_flash::erase_region(CARRY, "carry").await;
-        let (mut slot, mut kept) = (0, 0);
+        let mut slot = 0;
         for s in slots {
             let id = decode(&s).map_or(0, |m| m.msg_id().wire().0);
             let at = CARRY.start + (slot * SLOT_LEN) as u32;
             let wrote = match ext_flash::program(at, &s).await {
                 Ok(()) => {
                     log::info!("carry: id={:08x} kept {}", id, why);
-                    kept += 1;
                     true
                 }
                 Err(e) => {
@@ -151,6 +149,5 @@ impl Carry {
             slot = after(slot, wrote, || read(slot, &mut back).then_some(back));
         }
         self.written = slot;
-        log::info!("carry: {} messages kept {}", kept, why);
     }
 }

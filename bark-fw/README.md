@@ -1241,7 +1241,6 @@ B: update: version 9 heard no node within 585 s; resetting so that the loader sw
 B: reboot
 B: update: the new image did not confirm itself, or the swap did not copy it whole; version 8 is back
 B: update: version 9 given up: never gathered again
-B: heard a node
 B: update: offered version=9 blocks=31 key=255: not taken, given up
 ```
 
@@ -1587,9 +1586,9 @@ holds the records' bonds and no other (`hold_records`). Each paired
 phone has a link of its own, and the node takes one more for a phone
 that pairs or a guest: nine at most, advertising while one is free.
 The controller is built with LE privacy, as the host puts each bonded
-phone in its resolving list; at boot the log says `ble: resolving list
-holds N keys, the 8 records need 8`, an error if N is less, as the
-controller's documentation does not give it.
+phone in its resolving list; the node checks the list's size at boot,
+as the controller's documentation does not give it, and logs an error
+if it holds fewer keys than the 8 records need.
 
 The log says `ble: pairing, the code shown: 123456`, so that a host on
 the node's cable pairs without its screen being read; then `ble: paired,
