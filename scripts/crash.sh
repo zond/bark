@@ -28,4 +28,6 @@ if [ ! -f "$elf" ]; then
         env RUSTC_BOOTSTRAP=1 BARK_IMAGE_VERSION="${tag#v}" \
         cargo build --release
 fi
-addr2line -C -f -i -p -e "$elf" "$pc"
+# Asked twice, the second answer taken: GNU addr2line 2.42 finds no line for
+# one address in five on its first question, and finds it on the second.
+addr2line -a -C -f -i -p -e "$elf" "$pc" "$pc" | awk '/^0x/ { n++ } n == 2'
