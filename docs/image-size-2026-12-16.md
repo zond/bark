@@ -34,8 +34,10 @@ weight in libraries and text gave more than shorter code would.
 - **The image compressed for the air.** LZMA with a 16 KB window and a filter for
   Thumb branches brought the image of 509 592 B to 335 081 B, 22 blocks for 33;
   deflate with 8 KB, to 385 462 B, 25 blocks. The unpacker's own size is not
-  counted. It changes the update's form, which is easiest before the first
-  deployment.
+  counted. It saves time on the air, a third of it, and room in the external
+  flash, not in the processor's. It changes the update's form. Left out of the first
+  deployment by the owner, 2026-12-17: 33 blocks are under the budget of 40. Wanted
+  after it, it takes two releases, one that reads the new form and one that sends it.
 - **The difference from the version a node runs.** Today's image with v53's at hand
   compressed to 104 546 B, 7 blocks. It serves only nodes of that version, so the
   whole image is sent too.
