@@ -33,6 +33,12 @@ pub fn write(word: Word, value: u32) {
     }
 }
 
+/// Clear `word`'s check, so that the next reader finds no word.
+pub fn clear(word: Word) {
+    // SAFETY: as in `read`.
+    unsafe { at(word).add(1).write_volatile(0) };
+}
+
 /// What the region kept, at a boot of `cause` (`bark_fw_logic::kept::at_boot`).
 pub fn at_boot(cause: Cause) -> Kept {
     let mut region = [0; WORDS];

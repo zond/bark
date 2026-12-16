@@ -112,6 +112,9 @@ async fn main(spawner: Spawner) {
     let previous_panic = panic_persist::get_panic_message_utf8();
     let previous_fault = fault::previous();
     let reset = fault::read_cause();
+    // The loader counts its passes since an image last ran, and spaces its
+    // tries by the count (`bark_image::kept::acts`): this one runs.
+    bark_parts::kept::clear(bark_fw_logic::kept::Word::Loader);
     // USBD needs the 32 MHz crystal oscillator running (nRF52840 Product
     // Specification, USBD chapter), and the stopwatch counts it
     // (`clock.rs`): started here, for good. A survey's runs only while on
