@@ -157,12 +157,16 @@ without the `central` feature, 6 KB the image has no room for
 - `src/attribute.rs`: `Characteristic::notify` returns `notify_raw`'s
   future rather than an async function's of its own around it, one for
   each value type: 264 B of flash less for the firmware's three.
+- `src/att.rs`: a list response (Find By Type Value, Find Information,
+  Read By Type, Read By Group Type), which only decoding makes, is
+  encoded as the bytes it was decoded from rather than item by item; a
+  test in `att.rs` checks both give the same bytes. 816 B of flash less.
 - The unit tests of `pairing` and `pairing::peripheral` pair against the
   central's side, so they run only with `central`.
 
-The tests: `cargo test --lib --features security` runs all 65, and
+The tests: `cargo test --lib --features security` runs all 66, and
 `cargo test --lib --no-default-features --features
-peripheral,gatt,derive,default-packet-pool,security` the 49 without
+peripheral,gatt,derive,default-packet-pool,security` the 50 without
 `central` and `l2cap-channels`. The integration tests in `tests/` do not build with
 `security`, as published.
 
