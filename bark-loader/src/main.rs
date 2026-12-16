@@ -57,7 +57,7 @@ use bark_image::kept::{acts, one_more, Word};
 use bark_image::layout::{Region, ACTIVE, KEPT, PAGE, PROTECT_HIGH, PROTECT_LOW};
 use bark_image::lfclk;
 use cortex_m::peripheral::SCB;
-use cortex_m_rt::entry;
+use cortex_m_rt::{entry, exception, ExceptionFrame};
 use embassy_boot_nrf::WatchdogFlash;
 use embassy_nrf::gpio::{Level, Output, OutputDrive};
 use embassy_nrf::nvmc::Nvmc;
@@ -200,9 +200,13 @@ fn main() -> ! {
     if matches!(done, Err(_) | Ok(Boot::BackNotWhole)) {
         reset();
     }
-    if matches!(done, Ok(Boot::KeptNew)) {
+    // Passes whose hashes and copies the firmware's mark does not bound:
+    // its next boot takes the time away as not known, and learns of a
+    // refusal (`bark_image::boot::start`).
+    if matches!(done, Ok(Boot::KeptNew | Boot::Refused(_) | Boot::NotBack)) {
         count_pass();
     }
+    feed();
     protect(0, PROTECT_LOW);
     protect(1, PROTECT_HIGH);
     // SAFETY: ACTIVE holds an image linked to run from its start, whose
@@ -334,6 +338,30 @@ fn protect(n: usize, region: Region) {
 #[panic_handler]
 fn panic(_: &core::panic::PanicInfo) -> ! {
     reset()
+}
+
+/// A fault is a bug here too, and ends as a panic does.
+#[exception]
+unsafe fn HardFault(_: &ExceptionFrame) -> ! {
+    reset()
+}
+
+/// Feed the watchdog, if it runs, at every reload register it enabled,
+/// before the jump: the image starts with its whole period. A trial so
+/// gets its 600 s, though a pass that wrote nothing, as `NotBack`, never
+/// fed it; any other image feeds a watchdog it finds running at its start
+/// (roadmap D253), so the feed only moves that earlier. A register written
+/// while the watchdog is stopped does nothing (Product Specification,
+/// WDT).
+fn feed() {
+    use embassy_nrf::pac::wdt::vals::Rr;
+    let wdt = embassy_nrf::pac::WDT;
+    let enabled = wdt.rren().read();
+    for n in 0..8 {
+        if enabled.rr(n) {
+            wdt.rr(n).write(|w| w.set_rr(Rr::Reload));
+        }
+    }
 }
 
 /// Reset, counted ([`count_pass`]).
