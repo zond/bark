@@ -629,7 +629,7 @@ holds, whose records are never given up (spec "Message records"); a message wait
 refuser about to turn sleepy is not among them. The heard table's 256 are the sleepy nodes whose
 beats a relay on a roof can decode at the design density (spec "Heard table"). The delivery queue's 41 places hold what
 arrives in one delivery TTL for a full heard table (spec "Delivery queue"). The whole `Node` is
-100 832 B (98.5 KiB) on a 64-bit host: the tables; in under 1 KiB around them, 1 016 B, the
+100 808 B (98.4 KiB) on a 64-bit host: the tables; in under 1 KiB around them, 1 016 B, the
 medium access, the hand-over in flight, its owed reply with the DATA it takes (roadmap D93),
 a neighbour's status asked or told, 16 B, with two marks in each neighbour's entry that fit
 its padding (roadmap D157), and what it learns of its battery's drain, 16 B (spec "Sleepy
