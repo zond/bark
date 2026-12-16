@@ -254,9 +254,11 @@ impl Node {
         b
     }
 
-    /// Read a value, ignoring what a later version appends.
+    /// Read a value, ignoring what a later version appends. An older
+    /// node's ends before the faults: it is read without them, so that its
+    /// version can be told.
     pub fn decode(b: &[u8]) -> Result<Node, Malformed> {
-        if b.len() < Self::LEN {
+        if b.len() < Self::AT_FAULTS {
             return Err(Malformed::Length);
         }
         Ok(Node {
@@ -266,7 +268,7 @@ impl Node {
             image: u32_at(b, Self::AT_IMAGE),
             room: b[Self::AT_ROOM],
             faults: Faults {
-                flash_fails: b[Self::AT_FAULTS] & 1 != 0,
+                flash_fails: b.get(Self::AT_FAULTS).is_some_and(|f| f & 1 != 0),
             },
         })
     }

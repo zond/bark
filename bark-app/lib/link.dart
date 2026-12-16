@@ -279,6 +279,9 @@ String nodeLabel(List<int> id) => shownName(nodeName(id));
 /// version appends.
 class NodeInfo {
   static const len = 1 + 1 + nodeIdLen + 4 + 1 + 1;
+
+  /// The fields every link version's Node has, up to the faults.
+  static const lenBeforeFaults = len - 1;
   final int version;
 
   /// The oldest link version whose apps the node serves
@@ -314,8 +317,11 @@ class NodeInfo {
     flashFails ? 1 : 0,
   ]);
 
+  /// An older node's value ends before the fields added since: it is read
+  /// without them, so that the person is told which side to update
+  /// ([notServedLine]).
   static NodeInfo decode(List<int> b) {
-    if (b.length < len) throw const Malformed('Node');
+    if (b.length < lenBeforeFaults) throw const Malformed('Node');
     return NodeInfo(
       b.sublist(2, 2 + nodeIdLen),
       _u32(b, 2 + nodeIdLen),
@@ -323,7 +329,7 @@ class NodeInfo {
       oldest: b[1],
       room: b[2 + nodeIdLen + 4],
       // The other bits are for later faults.
-      flashFails: b[2 + nodeIdLen + 5] & 1 != 0,
+      flashFails: b.length >= len && b[lenBeforeFaults] & 1 != 0,
     );
   }
 }
