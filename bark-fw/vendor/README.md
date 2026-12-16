@@ -150,6 +150,9 @@ without the `central` feature, 6 KB the image has no room for
   still confirmed (Vol 3 Part F §3.4.7.2), and an MTU exchange's response,
   whose MTU is still taken. The firmware builds without it: 280 B of flash
   and 1 504 B of static RAM less.
+- `src/attribute.rs`: `Characteristic::notify` returns `notify_raw`'s
+  future rather than an async function's of its own around it, one for
+  each value type: 264 B of flash less for the firmware's three.
 - The unit tests of `pairing` and `pairing::peripheral` pair against the
   central's side, so they run only with `central`.
 

@@ -1,6 +1,7 @@
 //! Attribute protocol implementation.
 use core::cell::RefCell;
 use core::fmt;
+use core::future::Future;
 use core::marker::PhantomData;
 
 use bt_hci::uuid::declarations::{CHARACTERISTIC, INCLUDE, PRIMARY_SERVICE, SECONDARY_SERVICE};
@@ -1013,13 +1014,15 @@ impl<T: AsGatt + ?Sized> Characteristic<T> {
     /// If the provided connection has not subscribed for this characteristic, it will not be notified.
     ///
     /// If the characteristic does not support notifications, an error is returned.
-    pub async fn notify<P: PacketPool>(
-        &self,
-        connection: &GattConnection<'_, '_, P>,
-        value: &T,
+    // `notify_raw`'s future, not one of its own around it, so that each
+    // value type adds no future.
+    pub fn notify<'a, 's, 'v, P: PacketPool>(
+        &'a self,
+        connection: &'a GattConnection<'s, 'v, P>,
+        value: &'a T,
         store: bool,
-    ) -> Result<(), Error> {
-        self.notify_raw(connection, value.as_gatt(), store).await
+    ) -> impl Future<Output = Result<(), Error>> + use<'a, 's, 'v, P, T> {
+        self.notify_raw(connection, value.as_gatt(), store)
     }
 
     /// Send a notification to `connection` with a new `value` for the characteristic.
