@@ -49,8 +49,9 @@ it names.
   - [x] the specification read for special cases (`docs/needless-rules-2026-12-13.md`
         and the step 1 notes above)
   - [ ] the last read
-  - [>] the image's size: 600 400 B on `main` at 17ab7215, 39 blocks, 48 B below the
-        size that needs a 40th; the budget is 40 (`docs/image-size-2026-12-14.md`); the owner's
+  - [>] the image's size: 600 696 B as GitHub builds `main` at 17ab7215, the build a
+        release is made by: 40 blocks, the budget (`docs/image-size-2026-12-14.md`);
+        a checkout with a shorter path builds a few hundred bytes less. The owner's
         reviewer goes through it once more before the release
 - [>] 4. First deployment: the release goes to neighbours in Sweden first (the user,
       2026-12-15)
