@@ -5,9 +5,11 @@
 # at boot and runs the path a dead chip takes. A and C, deaf to each
 # other, reach each other only through B.
 #
-# B refuses a text for itself from the first, and C offers it again about
-# once a ban; B gives its own text to itself back at once, no way; it
-# relays C's text to A and A's to C, and answers a status ask from each.
+# B relays C's text to A and A's to C, gives its own text to itself back
+# at once, no way, and answers a status ask from each; then it refuses
+# C's text for it from the first, and C offers it again about once a ban.
+# The run ends with C's application waiting on that text: B is C's only
+# neighbour, so C's next text is never taken.
 #
 # The phone's side, by hand with the Pixel and an app built from the same
 # commit (link version 4), while B still runs this image after the run:
@@ -22,7 +24,7 @@
 #      again: neither line, and Set home can be tapped.
 
 about = "a node without its external flash refuses messages for itself and relays as any"
-# The relays' first rotation, then the texts and the asks; ten minutes of
+# The relays' first rotation, then the texts and the asks; eight minutes of
 # C offering its text to B again.
 duration_s = 900.0
 
@@ -57,26 +59,12 @@ silent = true
 
 # A text counts as sent once the core has taken it and not given it back;
 # it is taken once the node has heard a relay, within its first rotation,
-# 195 s (spec "Channel at boot").
+# 195 s (spec "Channel at boot"). C's text for B comes last: C, deaf to
+# A, has B for its only neighbour, and B refuses that text for as long as
+# it runs, so C's application never has another taken after it (the
+# known cost of such a node, `docs/inbox-keeps-2026-12-15.md`).
 [[actions]]
 at_s = 240.0
-board = "C"
-do = "say"
-command = "text ${B.id} ${B.lat} ${B.lon} for B, whose application takes no messages"
-name = "cb"
-expect = '^bench: send id=(?P<id>[0-9a-f]{8}) len=\d+ taken$'
-expect_s = 120.0
-
-[[actions]]
-at_s = 270.0
-board = "B"
-do = "say"
-command = "text ${B.id} ${B.lat} ${B.lon} B to itself"
-name = "bb"
-expect = '^bench: message id=(?P<id>[0-9a-f]{8}) given back why=no-way '
-
-[[actions]]
-at_s = 300.0
 board = "C"
 do = "say"
 command = "text ${A.id} ${A.lat} ${A.lon} from C through B"
@@ -85,7 +73,7 @@ expect = '^bench: send id=(?P<id>[0-9a-f]{8}) len=\d+ taken$'
 expect_s = 120.0
 
 [[actions]]
-at_s = 330.0
+at_s = 270.0
 board = "A"
 do = "say"
 command = "text ${C.id} ${C.lat} ${C.lon} from A through B"
@@ -93,25 +81,49 @@ name = "ac"
 expect = '^bench: send id=(?P<id>[0-9a-f]{8}) len=\d+ taken$'
 expect_s = 120.0
 
-# An answer comes within a few seconds unless its frame finds the channel
-# busy, which a second ask then covers.
 [[actions]]
-at_s = 400.0
+at_s = 300.0
+board = "B"
+do = "say"
+command = "text ${B.id} ${B.lat} ${B.lon} B to itself"
+name = "bb"
+expect = '^bench: message id=(?P<id>[0-9a-f]{8}) given back why=no-way '
+
+# An ask is one frame, neither answered nor sent again, and is lost when
+# B is sending then (2026-12-16, B forwarding A's text as A's ask came):
+# each asks three times, 20 s apart.
+[[actions]]
+at_s = 330.0
+every_s = [20.0, 20.0]
+until_s = 370.0
 board = "A"
 do = "say"
 command = "ask ${B.id}"
-name = "ab"
-expect = '^status of \[${B.id_hex}\]: '
-expect_s = 30.0
 
 [[actions]]
-at_s = 440.0
+at_s = 340.0
+every_s = [20.0, 20.0]
+until_s = 380.0
 board = "C"
 do = "say"
 command = "ask ${B.id}"
-name = "cs"
-expect = '^status of \[${B.id_hex}\]: '
-expect_s = 30.0
+
+[[actions]]
+at_s = 420.0
+board = "C"
+do = "say"
+command = "text ${B.id} ${B.lat} ${B.lon} for B, whose application takes no messages"
+name = "cb"
+expect = '^bench: send id=(?P<id>[0-9a-f]{8}) len=\d+ taken$'
+expect_s = 60.0
+
+# The run's last state: C's application waits on its text for B.
+[[actions]]
+at_s = 600.0
+board = "C"
+do = "say"
+command = "text ${A.id} ${A.lat} ${A.lon} after the text for B"
+name = "waits"
 
 [[pass]]
 board = "B"
@@ -184,3 +196,16 @@ why = "through B"
 boards = ["A", "C"]
 line = '^status of \[${B.id_hex}\]: '
 why = "B answers a status ask"
+
+[[pass]]
+board = "C"
+line = '^bench: message held until the core takes it$'
+after = "waits"
+why = "C's next text is held for its core"
+
+[[pass]]
+board = "C"
+line = '^bench: send id='
+after = "waits"
+absent = true
+why = "and never taken: the known cost of a node whose only neighbour takes no messages"

@@ -1102,10 +1102,7 @@ confirmed itself.
   across the reboot`, and at the first boot of the new image back to the
   core, aged by the time away, `tables: N of N neighbours and M of M
   records back, T ms away at most`, then the region is erased
-  (`src/tables.rs`, roadmap D180). A relay that kept its slots logs
-  next whether the time away keeps them, `tables: the relay's slots
-  kept`, or not, `tables: the relay's slots drawn afresh` (spec
-  "Updates over the mesh", the slots' allowance). The tables' header also keeps each
+  (`src/tables.rs`, roadmap D180). The tables' header also keeps each
   paired phone's tag and what it was given back and has not read
   (roadmap D293). The board has no driver for its real-time clock, so
   the time away is taken at its longest (`bark_image::boot::time`): the

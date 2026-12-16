@@ -110,19 +110,9 @@ board = "A"
 line = '^tables: \d+ of \d+ neighbours and \d+ of \d+ records back, away \d+ to \d+ ms measured$'
 why = "the tables come back aged by the time away the clock chip measured"
 
-[[pass]]
-board = "A"
-line = "^tables: the relay's slots kept$"
-most = 1
-why = "the time away within the slots' allowance: the firmware gave the core its kept slot"
-
-[[pass]]
-board = "A"
-line = "^tables: the relay's slots drawn afresh$"
-absent = true
-why = "no slots drawn afresh"
-
-# The allowance lets a kept slot fall late by twice the error, 250 ms at
+# The slot heartbeats A logs before and after its reboot
+# (`SlotHeartbeat`) show whether its slots were kept. The allowance lets a
+# kept slot fall late by twice the error, 250 ms at
 # most and about 34 ms after an install; each boot's uptime is on the
 # host's clock within about 9 ms (checks.py, CLOCK_SLACK_S). A slot drawn
 # afresh falls anywhere in A's interval of 5 to 15 s, on any of 13

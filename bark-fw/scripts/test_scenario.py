@@ -365,6 +365,17 @@ class Slots(unittest.TestCase):
                       bad(f'duration_s = 1\n{BOARDS}[[pass]]\nboard = "A"\nslots = {{ within_ms = 0 }}\n'))
 
 
+class IdHex(unittest.TestCase):
+    def test_a_status_line_matched_by_the_id_in_hex(self):
+        # As board A logged B's answer on 2026-12-16 (d307-no-chip).
+        text = ("status of [60, 3b, 30, 2f, b4, 1e]: Status { address: Some(Position { lat: 11038439, lon: 3395149 }), "
+                "sleepy: false, anchored: false, carried: false, battery: Usb }")
+        vars = scenario.board_vars({"B": "603b302fb41e"}, {})
+        pattern = scenario.fill(r"^status of \[${B.id_hex}\]: ", vars, escape=True)
+        self.assertEqual(pattern, r"^status of \[60,\ 3b,\ 30,\ 2f,\ b4,\ 1e\]: ")
+        self.assertRegex(text, pattern)
+
+
 class Most(unittest.TestCase):
     def test_no_more_than_most(self):
         log = scenario.checks.parse([line(1000.0 + t, 5.0 + t, "message id=0000000a") for t in (1.0, 2.0)], "T")
