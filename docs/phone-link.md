@@ -186,16 +186,23 @@ of its firmware image; `room`, how many more phones may pair: the records
 a pairing takes, free or holding only a removed key, or 1 on a node
 nobody is paired with that has none of these; 0 when it would refuse a
 pairing ([pairing](#pairing), Taking a record); `faults`, what is wrong
-with the node since it booted, here and not in Status, as it holds for
-the boot and Status's notification has no byte to spare within the
-default MTU's 20. Bit 0: its external flash did
-not answer at this boot, so it has no mailbox ([settings](#settings),
-Home), takes no update from the phone
-([updates from the phone](#updates-from-the-phone)) or over the mesh, and
-at its next reset loses the messages it holds and what else it would
-keep ([updates over the mesh](protocol.md#updates-over-the-mesh), the
-install). The other bits are 0, for later faults; a reader ignores those
-it does not know (roadmap D309).
+with the node, each fault holding once found until the node boots
+again. They are here and not in Status, as Status's notification has no
+byte to spare within the default MTU's 20, and Node is not notified: a
+phone linked as a fault is found learns of it when the app reads Node
+again, as it does when what Phones lists changes ([phones](#phones)), and
+at the latest at its next link. Bit 0: its external flash does not work.
+The flash did not answer at boot, or an item of the mailbox's ring was
+not written since ([receiving](#receiving)); either way the node has no
+mailbox until it boots with one that works ([settings](#settings),
+Home). One whose flash did not answer at boot also takes no update from
+the phone ([updates from the phone](#updates-from-the-phone)) or over the
+mesh, and at its next reset loses the messages it holds and what else it
+would keep ([updates over the mesh](protocol.md#updates-over-the-mesh),
+the install); on one whose ring failed since, an update is the likely
+end too, as a write that fails refuses its stage. The other bits are 0,
+for later faults; a reader ignores those it does not know (roadmap D309,
+D311).
 
 **Recipient.** The app writes it as it connects, after reading Node: the
 person's recipient tag at this node ([the payload](#the-payload)); the
@@ -372,11 +379,14 @@ A read says whether the node is anyone's home, whether it is this phone's
 person's, and the numbers of the oldest and the newest item its ring
 holds, 0 when none.
 
-A node whose external flash did not answer at boot, as Node's `faults`
-says ([the service](#the-service)), has no ring, and so no mailbox, until
-it boots with one; one that failed to write an item of its ring takes no
-more until it boots again ([receiving](#receiving)). Either is nobody's
-home, as a read says, and a write of 1 is answered 0x80, not ready.
+A node whose external flash does not work, as Node's `faults` says
+([the service](#the-service)), has no mailbox until it boots with one: a
+flash that did not answer at boot holds no ring, and a ring that failed
+to write an item takes no more ([receiving](#receiving)). The node is
+nobody's home, as a read says, while its records keep their keys; a
+write of 1 is answered 0x80, not ready. So the app, which reads Node,
+tells such a node from a home removed ([phones](#phones)): it writes no
+key to it and does not tell the person their home was removed.
 
 ### The neighbour map
 

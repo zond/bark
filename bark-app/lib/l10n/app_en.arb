@@ -329,7 +329,7 @@
   },
   "nodeNoFlash": "Memory chip not working. No mailbox or updates on this node.",
   "@nodeNoFlash": {
-    "description": "Under how the connected node fares: its memory chip did not answer when it started, so it still passes messages on but keeps no mail and takes no new firmware."
+    "description": "Under how the connected node fares: its memory chip does not work, as it did not answer when the node started or failed to store mail since, so the node still passes messages on but keeps no mail."
   },
   "statusHears": "{count, plural, =1{Hears 1 node} other{Hears {count} nodes}}",
   "@statusHears": {
@@ -2044,7 +2044,7 @@
   },
   "homeNeedsFlash": "A home needs a working memory chip.",
   "@homeNeedsFlash": {
-    "description": "Why the node the phone is on cannot be a home: its memory chip, where a home keeps its mail, did not answer when it started."
+    "description": "Why the node the phone is on cannot be a home, shown on the person's own home too: its memory chip, where a home keeps its mail, does not work."
   },
   "homeKeyGone": "Your home no longer keeps your mail. Make it your home again, or choose another.",
   "@homeKeyGone": {

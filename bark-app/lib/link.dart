@@ -291,17 +291,18 @@ class NodeInfo {
   /// a pairing (spec "Phone link", Node).
   final int room;
 
-  /// Faults bit 0: the node's external flash did not answer at this boot,
-  /// so it has no mailbox, takes no update and keeps nothing across its
-  /// next reset (spec "Phone link", Node).
-  final bool noFlash;
+  /// Faults bit 0: the node's external flash does not work, as it did not
+  /// answer at boot or failed to write an item of the mailbox since, so
+  /// the node has no mailbox until it boots with one (spec "Phone link",
+  /// Node).
+  final bool flashFails;
   NodeInfo(
     List<int> id,
     this.image, {
     this.version = linkVersion,
     this.oldest = linkVersion,
     this.room = 0,
-    this.noFlash = false,
+    this.flashFails = false,
   }) : id = Uint8List.fromList(id);
 
   Uint8List encode() => Uint8List.fromList([
@@ -310,7 +311,7 @@ class NodeInfo {
     ...id,
     ..._be32(image),
     room,
-    noFlash ? 1 : 0,
+    flashFails ? 1 : 0,
   ]);
 
   static NodeInfo decode(List<int> b) {
@@ -322,7 +323,7 @@ class NodeInfo {
       oldest: b[1],
       room: b[2 + nodeIdLen + 4],
       // The other bits are for later faults.
-      noFlash: b[2 + nodeIdLen + 5] & 1 != 0,
+      flashFails: b[2 + nodeIdLen + 5] & 1 != 0,
     );
   }
 }

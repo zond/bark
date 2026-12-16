@@ -223,15 +223,15 @@ pub struct Node {
     pub faults: Faults,
 }
 
-/// Node's faults, each holding for the node's boot (spec "Phone link",
-/// Node). A reader ignores the bits it does not know, and so this keeps
+/// Node's faults, each holding, once found, until the node boots again
+/// (spec "Phone link", Node). A reader ignores the bits it does not know, and so this keeps
 /// none of them.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct Faults {
-    /// Bit 0: the external flash did not answer at this boot, so the node
-    /// has no mailbox, takes no update and keeps nothing across its next
-    /// reset.
-    pub no_flash: bool,
+    /// Bit 0: the external flash does not work: it did not answer at boot,
+    /// or an item of the mailbox was not written since. The node has no
+    /// mailbox until it boots with one.
+    pub flash_fails: bool,
 }
 
 impl Node {
@@ -250,7 +250,7 @@ impl Node {
         b[Self::AT_ID..Self::AT_IMAGE].copy_from_slice(&self.id.0);
         b[Self::AT_IMAGE..Self::AT_ROOM].copy_from_slice(&self.image.to_be_bytes());
         b[Self::AT_ROOM] = self.room;
-        b[Self::AT_FAULTS] = u8::from(self.faults.no_flash);
+        b[Self::AT_FAULTS] = u8::from(self.faults.flash_fails);
         b
     }
 
@@ -266,7 +266,7 @@ impl Node {
             image: u32_at(b, Self::AT_IMAGE),
             room: b[Self::AT_ROOM],
             faults: Faults {
-                no_flash: b[Self::AT_FAULTS] & 1 != 0,
+                flash_fails: b[Self::AT_FAULTS] & 1 != 0,
             },
         })
     }

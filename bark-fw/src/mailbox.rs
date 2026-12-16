@@ -75,7 +75,8 @@ static WRITE: Signal<CriticalSectionRawMutex, ()> = Signal::new();
 /// flash's bus speed on the board. Without the external flash there is
 /// no mailbox this boot: the core is told that the application takes no
 /// messages and nothing is placed (`node.rs`), and no phone makes the
-/// node its home (`ble/`); so too from the first item not written.
+/// node its home, and Node's `faults` says the flash fails (`ble/`); so
+/// too from the first item not written.
 pub fn open() {
     if !ext_flash::present() {
         log::warn!("mailbox: none this boot, the external flash is absent");

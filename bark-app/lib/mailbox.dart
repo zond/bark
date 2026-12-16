@@ -371,7 +371,8 @@ class Mailbox extends ChangeNotifier {
   /// again if the node, read afresh, still holds the key, once no other
   /// leave is under way: the home was off or out of reach when the person
   /// left. A node that no longer holds the key, or is the home again, is
-  /// forgotten as left. Once a connection: a node that holds the key and
+  /// forgotten as left; one whose flash fails is not, as it reads as no
+  /// home while it keeps the key (spec "Phone link", Home). Once a connection: a node that holds the key and
   /// does not answer a leave on its own link is not asked over and over.
   void _leftHere() {
     final n = session.node;
@@ -396,8 +397,10 @@ class Mailbox extends ChangeNotifier {
   bool _takenUp = false;
 
   Future<void> _takeUp(LeftHome l) async {
+    final link = session.link;
     final h = await session.admin.readHomeAgain();
-    if (h == null || me.leaving != null) return;
+    if (h == null || link == null || me.leaving != null) return;
+    if (!h.mine && (await session.admin.readNode(link)).flashFails) return;
     final holds = h.mine && !messenger.isHome(l.home.id);
     await me.dropLeft(l.home.id);
     if (!holds) return;
@@ -545,7 +548,7 @@ class Mailbox extends ChangeNotifier {
     final a = s.address;
     if (!s.connected || s.guest || a == null) return tr.mailboxNotPaired;
     if (!canBeHome(s.status, s.node)) {
-      return s.node?.noFlash ?? false
+      return s.node?.flashFails ?? false
           ? tr.homeNeedsFlash
           : tr.mailboxNeedsPower;
     }
