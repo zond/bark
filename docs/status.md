@@ -68,14 +68,20 @@ it names.
           kept slots are shown on a board. The hand-over of that text after the
           install is not shown: a board meant to be off ran, and the sleepy node took
           it as its anchor. Runs again overnight
-  - [>] the phone test and the app's side of the memory chip's fault (D309, D311):
-        run this evening, 2026-12-16
+  - [x] the phone test, 2026-12-16: finding, pairing, sending, receiving and an
+        update from the phone pass on the Pixel. The app's side of the memory
+        chip's fault (D309) passes there too: with a build that takes the chip as
+        absent the line is shown and no home is offered, with a normal build neither
+  - [x] a node of an older link version: the app took its shorter Node for malformed
+        and tried again every 15 s; mended 2026-12-16, and shown on the Pixel with a
+        node of 52: the app says it needs newer firmware
   - [>] simulations of v53 against `main`: running, no result yet
   - [>] the roof unit, on release 52: no node of 53 or of `main` can update it, as
         block 0's layout changed on 2026-12-04 (a board of 52 refused the new block 0
         3 623 times and gave the image up after 29 h, 2026-12-12). A bridge build
         that serves a later release in 52's form is on the branch `bridge`, its note
-        `docs/bridge-2026-12-16.md` on `bridge-note`; not rehearsed
+        `docs/bridge-2026-12-16.md` on `bridge-note`; its rehearsal at the desk, on
+        the bench's sync word, began 2026-12-16
   - [ ] the tag; from it the version rules of `AGENTS.md` count (the user, 2026-12-15)
   - [ ] the first-deployment checklist and the solar unit
 
@@ -157,7 +163,8 @@ Each row is open; what is open comes first.
   before staging again and the spaced tries are tested on the host only
   (two rail soaks of 200 rounds and three installs of a 599 888 B image passed,
   2026-12-16).
-- D309, D311: the memory chip's fault shown by the app; on a phone this evening.
+- D311: the app's word on a memory chip that fails while the node runs; the fault at
+  boot is shown (D309).
 - D310: a write not taken in time answered 0x0E and a Send written again; no record
   of a phone run.
 
@@ -167,7 +174,7 @@ Each row is open; what is open comes first.
 |---|---|---|
 | `main` | the released line | green |
 | `last-trial` | the bench scenarios of the last trial, `d306-held` and `d307-no-chip` | running on boards |
-| `bridge` | a build of 52 that serves a later release in 52's form, for the roof unit | not rehearsed |
+| `bridge` | a build of 52 that serves a later release in 52's form, for the roof unit | in rehearsal |
 | `bridge-note` | `docs/bridge-2026-12-16.md`: the bridge, its risks, the rehearsal, the day | not merged |
 | `trusted-neighbours` | a change to the specification: a neighbour that has not answered is demoted after one failed hand-over | not taken (2026-12-12); kept for its text |
 
