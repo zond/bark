@@ -34,14 +34,17 @@ use bt_hci::data::IsoPacket;
 use bt_hci::data::{AclBroadcastFlag, AclPacket, AclPacketBoundary};
 #[cfg(feature = "scan")]
 use bt_hci::event::le::LeAdvertisingReport;
+#[cfg(feature = "shorter-connection-intervals")]
+use bt_hci::event::le::LeConnectionRateChange;
 #[cfg(feature = "scan")]
 use bt_hci::event::le::LeExtendedAdvertisingReport;
+#[cfg(feature = "connection-params-update")]
+use bt_hci::event::le::LeRemoteConnectionParameterRequest;
 #[cfg(feature = "subrating")]
 use bt_hci::event::le::LeSubrateChange;
 use bt_hci::event::le::{
-    LeAdvertisingSetTerminated, LeConnectionComplete, LeConnectionRateChange, LeConnectionUpdateComplete,
-    LeDataLengthChange, LeEnhancedConnectionComplete, LeEventKind, LeEventPacket, LeFrameSpaceUpdateComplete,
-    LePhyUpdateComplete, LeRemoteConnectionParameterRequest,
+    LeAdvertisingSetTerminated, LeConnectionUpdateComplete, LeDataLengthChange, LeEnhancedConnectionComplete,
+    LeEventKind, LeEventPacket, LePhyUpdateComplete,
 };
 #[cfg(feature = "iso")]
 use bt_hci::event::le::{LeCisEstablished, LeCisRequest};
@@ -78,6 +81,7 @@ use crate::connection_manager::ResolvablePrivateAddrs;
 use crate::connection_manager::{AclSendLock, ConnectionManager, ConnectionStorage};
 use crate::cursor::WriteCursor;
 use crate::pdu::Pdu;
+#[cfg(feature = "connection-params-update")]
 use crate::prelude::{ConnectionParamsRequest, RequestedConnParams};
 #[cfg(feature = "security")]
 use crate::security_manager::SecurityEventData;
@@ -900,7 +904,7 @@ where
                 if let Ok(att::Att::Client(AttClient::Request(att::AttReq::ExchangeMtu { mtu }))) = a {
                     let mtu = self.state.connections.exchange_att_mtu(acl.handle(), mtu);
 
-                    let rsp = att::Att::Server(AttServer::Response(att::AttRsp::ExchangeMtu { mtu }));
+                    let rsp = AttServer::Response(att::AttRsp::ExchangeMtu { mtu });
                     let l2cap = L2capHeader {
                         channel: L2CAP_CID_ATT,
                         length: 3,
@@ -919,7 +923,7 @@ where
                 } else if let Ok(att::Att::Server(AttServer::Response(att::AttRsp::ExchangeMtu { mtu }))) = a {
                     debug!("[host] remote agreed att MTU of {}", mtu);
                     self.state.connections.exchange_att_mtu(acl.handle(), mtu);
-                    #[cfg(feature = "gatt")]
+                    #[cfg(feature = "gatt-client")]
                     self.state.connections.post_gatt_client(acl.handle(), pdu)?;
                 } else {
                     #[cfg(feature = "gatt")]
@@ -933,7 +937,7 @@ where
                         Ok(att::Att::Server(AttServer::Unsolicited(att::AttUns::Indicate { .. }))) => {
                             // Per BLE spec, ATT_HANDLE_VALUE_CFM must always be sent in response
                             // to an indication, regardless of whether a GATT client task is running.
-                            let cfm = att::Att::Client(AttClient::Confirmation(crate::att::AttCfm::ConfirmIndication));
+                            let cfm = crate::att::AttCfm::ConfirmIndication;
                             let l2cap = L2capHeader {
                                 channel: L2CAP_CID_ATT,
                                 length: cfm.size() as u16,
@@ -946,9 +950,12 @@ where
                             self.state.connections.try_outbound(acl.handle(), Pdu::new(buf, len))?;
 
                             // Also queue the indication for the GATT client if possible
+                            #[cfg(feature = "gatt-client")]
                             let _ = self.state.connections.post_gatt_client(acl.handle(), pdu);
                         }
+                        // Without a client, no request was sent that a response answers.
                         Ok(att::Att::Server(_)) => {
+                            #[cfg(feature = "gatt-client")]
                             if let Err(e) = self.state.connections.post_gatt_client(acl.handle(), pdu) {
                                 return Err(Error::OutOfMemory);
                             }
@@ -958,11 +965,11 @@ where
                             let opcode = pdu.as_ref()[0];
                             // Bit 6 = Command Flag. Only send error responses for requests (flag=0)
                             if opcode & 0x40 == 0 {
-                                let rsp = att::Att::Server(AttServer::Response(att::AttRsp::Error {
+                                let rsp = AttServer::Response(att::AttRsp::Error {
                                     request: opcode,
                                     handle: 0,
                                     code: att::AttErrorCode::REQUEST_NOT_SUPPORTED,
-                                }));
+                                });
                                 let l2cap = L2capHeader {
                                     channel: L2CAP_CID_ATT,
                                     length: rsp.size() as u16,
@@ -1397,32 +1404,6 @@ impl<'d, C: Controller, P: PacketPool> RxRunner<'d, C, P> {
                         EventKind::Le => {
                             let event = unwrap!(LeEventPacket::from_hci_bytes_complete(event.data));
                             match event.kind {
-                                LeEventKind::LeConnectionComplete => {
-                                    let e = unwrap!(LeConnectionComplete::from_hci_bytes_complete(event.data));
-                                    if !host.handle_connection(
-                                        e.status,
-                                        e.handle,
-                                        Address::new(e.peer_addr_kind, e.peer_addr),
-                                        e.role,
-                                        ConnParams {
-                                            conn_interval: Duration::from_micros(e.conn_interval.as_micros()),
-                                            peripheral_latency: e.peripheral_latency,
-                                            supervision_timeout: Duration::from_micros(
-                                                e.supervision_timeout.as_micros(),
-                                            ),
-                                        },
-                                        #[cfg(feature = "security")]
-                                        ResolvablePrivateAddrs::none(),
-                                    ) {
-                                        let _ = host
-                                            .command(Disconnect::new(
-                                                e.handle,
-                                                DisconnectReason::RemoteDeviceTerminatedConnLowResources,
-                                            ))
-                                            .await;
-                                        host.state.connect_command_state.canceled();
-                                    }
-                                }
                                 LeEventKind::LeEnhancedConnectionComplete => {
                                     let e = unwrap!(LeEnhancedConnectionComplete::from_hci_bytes_complete(event.data));
                                     if !host.handle_connection(
@@ -1525,23 +1506,6 @@ impl<'d, C: Controller, P: PacketPool> RxRunner<'d, C, P> {
                                         },
                                     );
                                 }
-                                LeEventKind::LeFrameSpaceUpdateComplete => {
-                                    let event =
-                                        unwrap!(LeFrameSpaceUpdateComplete::from_hci_bytes_complete(event.data));
-                                    if let Err(e) = event.status.to_result() {
-                                        warn!("[host] error updating frame space for {:?}: {:?}", event.handle, e);
-                                    } else {
-                                        let _ = host.state.connections.post_handle_event(
-                                            event.handle,
-                                            ConnectionEvent::FrameSpaceUpdated {
-                                                frame_space: Duration::from_micros(event.frame_space.as_micros()),
-                                                initiator: event.initiator,
-                                                phys: event.phys,
-                                                spacing_types: event.spacing_types,
-                                            },
-                                        );
-                                    }
-                                }
                                 #[cfg(feature = "subrating")]
                                 LeEventKind::LeSubrateChange => {
                                     let event = unwrap!(LeSubrateChange::from_hci_bytes_complete(event.data));
@@ -1561,6 +1525,7 @@ impl<'d, C: Controller, P: PacketPool> RxRunner<'d, C, P> {
                                         );
                                     }
                                 }
+                                #[cfg(feature = "shorter-connection-intervals")]
                                 LeEventKind::LeConnectionRateChange => {
                                     let event = unwrap!(LeConnectionRateChange::from_hci_bytes_complete(event.data));
                                     if let Err(e) = event.status.to_result() {
@@ -1580,6 +1545,7 @@ impl<'d, C: Controller, P: PacketPool> RxRunner<'d, C, P> {
                                         );
                                     }
                                 }
+                                #[cfg(feature = "connection-params-update")]
                                 LeEventKind::LeRemoteConnectionParameterRequest => {
                                     let event = unwrap!(LeRemoteConnectionParameterRequest::from_hci_bytes_complete(
                                         event.data
@@ -1769,8 +1735,10 @@ impl<'d, C: Controller, P: PacketPool> ControlRunner<'d, C, P> {
             }
         }
 
+        // A new link is told by LE Enhanced Connection Complete alone,
+        // which a controller sends in place of LE Connection Complete
+        // (Vol 4 Part E §7.7.65.10); the nRF's does.
         let mask = LeEventMask::new()
-            .enable_le_conn_complete(true)
             .enable_le_enhanced_conn_complete_v1(true)
             .enable_le_conn_update_complete(true)
             .enable_le_adv_set_terminated(true)

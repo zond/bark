@@ -77,8 +77,8 @@ use state::{notify, Notify, Peer, ADVERTISE, INBOXES, LINK, NOTIFY};
 
 /// Links at once: one for each phone the node keeps a record for and one
 /// more, for a phone that pairs or a guest (spec "Phone link", Pairing;
-/// roadmap D168). Each costs 5.6 KB of static RAM, the controller's
-/// [`PER_LINK`], the host's 1.2 KB and its slot's task, all taken from the
+/// roadmap D168). Each costs 5.4 KB of static RAM, the controller's
+/// [`PER_LINK`], the host's 1.0 KB and its slot's task, all taken from the
 /// stack (`bark-fw/README.md`, "Tasks and the stack").
 pub const LINKS: usize = RECORDS + 1;
 /// Room for L2CAP's connection-oriented channels (Vol 3 Part A §10),

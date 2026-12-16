@@ -1,6 +1,7 @@
 //! Attribute protocol implementation.
 use core::cell::RefCell;
 use core::fmt;
+use core::future::Future;
 use core::marker::PhantomData;
 
 use bt_hci::uuid::declarations::{CHARACTERISTIC, INCLUDE, PRIMARY_SERVICE, SECONDARY_SERVICE};
@@ -280,6 +281,31 @@ impl From<CharacteristicDeclaration> for AttributeData<'_> {
     }
 }
 
+impl<'a> AttributeData<'a> {
+    // A value's storage, made apart from the builders, which are generic
+    // over its type, so that a table of many types holds this once.
+    fn stored(bytes: &[u8], store: &'a mut [u8], variable_len: bool) -> Self {
+        store[..bytes.len()].copy_from_slice(bytes);
+        AttributeData::Data {
+            len: bytes.len() as u16,
+            value: store,
+            variable_len,
+        }
+    }
+
+    fn small(bytes: &[u8], variable_len: bool, capacity: u8) -> Self {
+        assert!(bytes.len() <= MAX_SMALL_DATA_SIZE);
+        let mut value = [0; MAX_SMALL_DATA_SIZE];
+        value[..bytes.len()].copy_from_slice(bytes);
+        AttributeData::SmallData {
+            variable_len,
+            capacity,
+            len: bytes.len() as u8,
+            value,
+        }
+    }
+}
+
 impl AttributeData<'_> {
     /// Get the byte value of the attribute data.
     pub(crate) fn value(&self) -> Option<&[u8]> {
@@ -548,6 +574,20 @@ impl<'d, M: RawMutex, const MAX: usize> AttributeTable<'d, M, MAX> {
         self.with_attribute(attribute, |att| att.uuid)
     }
 
+    // Apart from the builders, which are generic over a value's type, so
+    // that a table of many types holds these once.
+    fn set_read_permission(&self, attribute: u16, read: PermissionLevel) {
+        self.with_attribute_mut(attribute, |att| att.permissions.read = read);
+    }
+
+    fn set_write_permission(&self, attribute: u16, write: PermissionLevel) {
+        self.with_attribute_mut(attribute, |att| att.permissions.write = write);
+    }
+
+    fn last_handle(&self) -> u16 {
+        self.with_inner(|t| t.next_handle() - 1)
+    }
+
     pub(crate) fn set_ro(&self, attribute: u16, new_value: &'d [u8]) -> Result<(), Error> {
         self.with_attribute_mut(attribute, |att| match &mut att.data {
             AttributeData::ReadOnlyData { value, .. } => {
@@ -778,9 +818,33 @@ impl<'d, M: RawMutex, const MAX: usize> ServiceBuilder<'_, 'd, M, MAX> {
         permissions: AttPermissions,
         data: AttributeData<'d>,
     ) -> CharacteristicBuilder<'_, 'd, T, M, MAX> {
-        let chrc_uuid = uuid;
+        let (handle, cccd_handle) = self.push_characteristic(uuid, props, permissions, data);
+        CharacteristicBuilder {
+            handle: Characteristic {
+                handle,
+                cccd_handle,
+                // Temporarily set to value handle; updated in build() after descriptors are added
+                end_handle: cccd_handle.unwrap_or(handle),
+                props,
+                uuid,
+                phantom: PhantomData,
+            },
+            table: self.table,
+        }
+    }
+
+    /// Push a characteristic's attributes: its declaration, its value and,
+    /// if it notifies or indicates, its CCCD. Apart from the value's type, so
+    /// that a table of many types holds this once.
+    fn push_characteristic(
+        &mut self,
+        uuid: Uuid,
+        props: CharacteristicProps,
+        permissions: AttPermissions,
+        data: AttributeData<'d>,
+    ) -> (u16, Option<u16>) {
         // First the characteristic declaration
-        let (handle, cccd_handle) = self.table.with_inner_mut(|table| {
+        self.table.with_inner_mut(|table| {
             let value_handle = table.next_handle() + 1;
             let declaration = CharacteristicDeclaration::new(props, value_handle, uuid);
             table.push(Attribute::new(CHARACTERISTIC, AttPermissions::read_only(), declaration));
@@ -811,20 +875,7 @@ impl<'d, M: RawMutex, const MAX: usize> ServiceBuilder<'_, 'd, M, MAX> {
             };
 
             (value_handle, cccd_handle)
-        });
-
-        CharacteristicBuilder {
-            handle: Characteristic {
-                handle,
-                cccd_handle,
-                // Temporarily set to value handle; updated in build() after descriptors are added
-                end_handle: cccd_handle.unwrap_or(handle),
-                props,
-                uuid: chrc_uuid,
-                phantom: PhantomData,
-            },
-            table: self.table,
-        }
+        })
     }
 
     /// Add a characteristic to this service with a refererence to a mutable storage buffer.
@@ -837,20 +888,8 @@ impl<'d, M: RawMutex, const MAX: usize> ServiceBuilder<'_, 'd, M, MAX> {
     ) -> CharacteristicBuilder<'_, 'd, T, M, MAX> {
         let props: CharacteristicProps = props.into();
         let permissions = props.default_permissions();
-        let bytes = value.as_gatt();
-        store[..bytes.len()].copy_from_slice(bytes);
-        let variable_len = T::MAX_SIZE != T::MIN_SIZE;
-        let len = bytes.len() as u16;
-        self.add_characteristic_internal(
-            uuid.into(),
-            props,
-            permissions,
-            AttributeData::Data {
-                value: store,
-                variable_len,
-                len,
-            },
-        )
+        let data = AttributeData::stored(value.as_gatt(), store, T::MAX_SIZE != T::MIN_SIZE);
+        self.add_characteristic_internal(uuid.into(), props, permissions, data)
     }
 
     /// Add a characteristic to this service using inline storage. The characteristic value must be [`MAX_SMALL_DATA_SIZE`] bytes or less.
@@ -864,24 +903,9 @@ impl<'d, M: RawMutex, const MAX: usize> ServiceBuilder<'_, 'd, M, MAX> {
 
         let props: CharacteristicProps = props.into();
         let permissions = props.default_permissions();
-        let bytes = value.as_gatt();
-        assert!(bytes.len() <= MAX_SMALL_DATA_SIZE);
-        let mut value = [0; MAX_SMALL_DATA_SIZE];
-        value[..bytes.len()].copy_from_slice(bytes);
-        let variable_len = T::MAX_SIZE != T::MIN_SIZE;
         let capacity = T::MAX_SIZE.min(MAX_SMALL_DATA_SIZE) as u8;
-        let len = bytes.len() as u8;
-        self.add_characteristic_internal(
-            uuid.into(),
-            props,
-            permissions,
-            AttributeData::SmallData {
-                variable_len,
-                capacity,
-                len,
-                value,
-            },
-        )
+        let data = AttributeData::small(value.as_gatt(), T::MAX_SIZE != T::MIN_SIZE, capacity);
+        self.add_characteristic_internal(uuid.into(), props, permissions, data)
     }
 
     /// Add a characteristic to this service with a refererence to an immutable storage buffer.
@@ -1002,13 +1026,15 @@ impl<T: AsGatt + ?Sized> Characteristic<T> {
     /// If the provided connection has not subscribed for this characteristic, it will not be notified.
     ///
     /// If the characteristic does not support notifications, an error is returned.
-    pub async fn notify<P: PacketPool>(
-        &self,
-        connection: &GattConnection<'_, '_, P>,
-        value: &T,
+    // `notify_raw`'s future, not one of its own around it, so that each
+    // value type adds no future.
+    pub fn notify<'a, 's, 'v, P: PacketPool>(
+        &'a self,
+        connection: &'a GattConnection<'s, 'v, P>,
+        value: &'a T,
         store: bool,
-    ) -> Result<(), Error> {
-        self.notify_raw(connection, value.as_gatt(), store).await
+    ) -> impl Future<Output = Result<(), Error>> + use<'a, 's, 'v, P, T> {
+        self.notify_raw(connection, value.as_gatt(), store)
     }
 
     /// Send a notification to `connection` with a new `value` for the characteristic.
@@ -1346,15 +1372,13 @@ impl<'r, 'd, T: AsGatt + ?Sized, M: RawMutex, const MAX: usize> CharacteristicBu
 
     /// Set the read permission for this characteristic
     pub fn read_permission(self, read: PermissionLevel) -> Self {
-        self.table
-            .with_attribute_mut(self.handle.handle, |att| att.permissions.read = read);
+        self.table.set_read_permission(self.handle.handle, read);
         self
     }
 
     /// Set the write permission for this characteristic
     pub fn write_permission(self, write: PermissionLevel) -> Self {
-        self.table
-            .with_attribute_mut(self.handle.handle, |att| att.permissions.write = write);
+        self.table.set_write_permission(self.handle.handle, write);
         self
     }
 
@@ -1366,8 +1390,7 @@ impl<'r, 'd, T: AsGatt + ?Sized, M: RawMutex, const MAX: usize> CharacteristicBu
             panic!("Can't set CCCD permission on characteristics without notify or indicate properties.");
         };
 
-        self.table
-            .with_attribute_mut(handle, |att| att.permissions.write = write);
+        self.table.set_write_permission(handle, write);
         self
     }
 
@@ -1388,7 +1411,7 @@ impl<'r, 'd, T: AsGatt + ?Sized, M: RawMutex, const MAX: usize> CharacteristicBu
     }
     /// Return the built characteristic.
     pub fn build(mut self) -> Characteristic<T> {
-        self.handle.end_handle = self.table.with_inner(|t| t.next_handle() - 1);
+        self.handle.end_handle = self.table.last_handle();
         self.handle
     }
 }
