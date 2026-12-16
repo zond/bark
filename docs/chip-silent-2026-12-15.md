@@ -365,14 +365,15 @@ cycle and the flash's 2 wait states at most (nRF52840 Product
 Specification, CPU, WFLASH), each load a cycle more, and the block's 16
 words read from the slot, that is at most 10 746 cycles, 168 µs a block
 at 64 MHz: 1.6 s for an image of 600 000 bytes, 2.4 s for one that fills
-the slot (`bark_image::boot::time::hash_us`), to be measured on a board.
+the slot (`bark_image::boot::time::hash_us`), not timed alone on a board.
 An install pays it three times, in order: the staged image read over
 the bus, the running image in the slot, counted at the slot's longest,
 both before the swap, and the new image after it. A full slot's swap is
 then 73.8 s by the datasheets' typical times, where it was 59.0 s before
 this change, and the bound on the time away after an install 81.4 s at
 the slot's longest, where it was 66.7 s (spec "Updates over the mesh",
-the install); both are to be measured on a board. Not counted, some
+the install); a board's install measures the whole against them (On the
+boards, below). Not counted, some
 0.5 s: the rail's settling and the chip's ID, 10 ms, 24 ms more for a
 chip that does not answer at once, and embassy-boot's search for its
 progress before each copy, which reads the state page's progress words
@@ -532,12 +533,48 @@ page 39), and the running slot matching neither image.
 The console's `railfall` (`bark-fw/README.md`, Console) measures how
 long the rail must be down for the chip to meet a power-up: its latch
 set, the rail dropped, the latch read again. On board 3112, 2026-12-15,
-no try of five cleared it at any time from 300 µs to 10 s, with the
+no try of five cleared it at any time from 300 µs to 10 s, nor a
+later run at any time up to 60 s, with the
 chip's pins low or left as a dip leaves them: the chip's supply does
 not fall when the rail's enables do, on a board with its cell. So on
 the boards the rail bench does not starve the chip: it soaks real
 swaps and swaps back through the new driver, and the host's tests carry
 the proof for a chip that loses its supply.
+
+## On the boards
+
+The first run went through the night of 2026-12-15, the others on
+2026-12-16:
+
+| what | board, loader | result |
+|---|---|---|
+| `swapbench.py --rail`, 200 rounds, a console image of about 193 KB | 9654, the bench loader of an earlier build (`chip-silent` 9d60e99e) | 200 of 200 ok, 300 drops fired; up rounds 62.2 / 62.8 / 64.6 s from `reboot` to the port back (min / median / max), panic rounds 123.5 / 124.3 / 127.1 s |
+| the same | 3112, the bench loader of this change as frozen | 200 of 200 ok, none cancelled, 300 drops fired; up 62.1 / 62.6 / 64.7 s, panic 123.0 / 123.8 / 126.1 s |
+| a node image of 599 888 B, bench-signed, staged over USB with `image.py stage --reboot`, three times | 9654, the plain loader of this change, the console image running | from `reboot` to the port back 65.11, 65.10, 65.08 s |
+| `railfall` | 3112 | the chip's supply did not fall at any time off up to 60 s (above) |
+
+The model (`bark_image::boot::time`) gives a swap of 599 888 bytes,
+with its three hashes and the clock's start, 69.4 s at the datasheets'
+typical times and 76.0 s at their maxima. The board took 65.1 s for
+that and more: the board's bootloader, the console's drain before the
+reset, and the firmware's start to the port. So the board is at least
+4.3 s faster than the typical figure, outside the model's range. Before
+the reads back and the hashes the same model gave 55.4 s for an image
+of 471 064 bytes, where the bench measured 55 s (roadmap D180): the
+excess lies in what this change added, 7.4 s of reads back and 5.6 s
+of hashes by the model for this image, where the board shows about
+8.7 s for both. The hash is taken at its most cycles, every
+instruction fetched alone; it has not been timed alone, so which of the
+two the model overstates is not known. The model is left as it is: it
+bounds the time away from above (spec "Updates over the mesh", the
+install), and the app waits that bound, 82 s (`bark-app/lib/node_link.dart`,
+`swapAway`).
+
+Not shown on a board: no board has met a real fault of its chip, so the
+swap cancelled for the chip, the firmware's day before it stages again,
+the tries spaced and the store's slower retries are tested on the host
+only. The rail soak on 3112 cancelled no round, as the chip's supply
+held through every drop.
 
 ## What is not covered
 
