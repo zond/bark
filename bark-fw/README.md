@@ -287,7 +287,7 @@ Unverified, in the order they will fail if wrong:
   that never confirms, or hangs, after 600 s.
 - The watchdog of a boot without a trial, and the fault handler: a
   board told `spin`, or `stall`, is reset by the watchdog within 600 s
-  and logs `reset: watchdog`; told `fault`, it resets at once and logs `previous
+  and its `boot:` line says `reset=watchdog`; told `fault`, it resets at once and logs `previous
   boot faulted: ...` (Hangs and faults, below; `bench/d253-hang.toml`).
   That a loader takes the firmware's running watchdog as its own, so
   that an update's swap starts without a wait.
@@ -546,10 +546,11 @@ build does not rebuild by itself: `cargo clean` first.
    it is harmless.)
 4. Expected: the green LED blinks, 500 ms on and 500 ms off. A serial port
    appears on the host, and once it is opened the log shows a banner
-   with the image, its version and the board's node ID (`id=`), its
-   `protection=` line (Read-out protection, below), then
-   `radio up in N us`, then `node id=... at ... usb=true`, or
-   `console ready: id=...` from a console build.
+   with the image, its version and the board's node ID (`id=`), then
+   `radio up in N us`, then `node id=... at ... usb=true`, and 10 s
+   after the start the `boot:` line with `protection=` (Read-out
+   protection, below); a console build logs its `protection=` line after
+   the banner, then `console ready: id=...`.
 
 If the LED does not blink, double-tap reset again: the bootloader is intact
 and will accept another image.
@@ -602,7 +603,7 @@ not touch; it loses only the pads, which the bench has no probe for. One
 built with `BARK_OPEN=1` wrote `HwDisabled` on build code F, which opens
 nothing by itself now.
 
-The log's line after the banner, and the `boot:` line, say
+The `boot:` line, and a console build's line after the banner, say
 `protection=on` or `off`, the build code and what UICR.APPROTECT holds.
 On build code F, `off` means UICR holds `HwDisabled` and `APPROTECT.DISABLE`
 reads `SwDisable` with `APPROTECT.FORCEPROTECT` unset (`parts/src/protect.rs`).
@@ -819,19 +820,18 @@ RC oscillator; on a held clock that moves it there, and on every board
 that had had a trial it stayed there until a power cut (roadmap D229).
 So the firmware's probe moves a held clock back to the crystal the same
 way, and falls back to the RC oscillator if the crystal does not start
-within 1 s. One line of the boot log says where the clock runs and how it
-got there:
+within 1 s. The first report's `boot:` line says where the clock runs
+and how it got there:
 
-| Line | Meaning |
+| Field | Meaning |
 |---|---|
-| `lfclk: crystal, started in N ms` | no watchdog runs; the crystal started |
-| `lfclk: crystal, started in N ms, moved from the RC oscillator the watchdog held` | the watchdog runs; the clock was moved to the crystal |
-| `lfclk: crystal, already running under the watchdog` | the watchdog runs and the clock was already on the crystal: the boot of a trial, the loader having started it |
-| `lfclk: no crystal started; RC oscillator, calibrated` | no watchdog runs, and the crystal did not start |
-| `lfclk: no crystal started under the watchdog; RC oscillator, calibrated` | the watchdog runs, and the crystal did not start |
+| `lfclk=crystal in N ms` | no watchdog runs; the crystal started |
+| `lfclk=crystal in N ms held=rc` | the watchdog runs; the clock was moved to the crystal from the RC oscillator the watchdog held |
+| `lfclk=crystal held=crystal` | the watchdog runs and the clock was already on the crystal: the boot of a trial, the loader having started it |
+| `lfclk=rc` | no watchdog runs, and the crystal did not start: the RC oscillator, calibrated |
+| `lfclk=rc held=...` | the watchdog runs, and the crystal did not start |
 
-The first report's `boot:` line says the same in short: `lfclk=crystal in
-N ms held=rc`, `lfclk=crystal held=crystal`, `lfclk=rc`. The crystal
+The crystal
 starts in 39 to 110 ms on the four bench boards; a move logged at 0 ms
 would mean the start event did not wait for the crystal, and the clock
 check of a long run (`docs/bench-suite-2026-11-13.md`) tells which

@@ -1,7 +1,7 @@
 //! What every program on the board starts with: the chip's configuration
 //! and the first lines of its log.
 
-use bark_fw_logic::reset::{Cause, Fault};
+use bark_fw_logic::reset::Fault;
 use bark_image::lfclk;
 use embassy_nrf::config::{Config, HfclkSource, LfclkSource};
 
@@ -38,8 +38,9 @@ pub fn chip_config(hfclk: HfclkSource) -> Config {
     config
 }
 
-/// The banner and the read-out protection, which it returns. `image` says
-/// which program this is, `serial` is the ID in hex.
+/// The banner; returns the read-out protection, which the node's `boot:`
+/// line gives (`bark-fw/src/boot.rs`). `image` says which program this
+/// is, `serial` is the ID in hex.
 pub fn banner(image: &str, serial: &str) -> crate::protect::State {
     log::info!(
         "bark-fw {} on LILYGO T-Echo, {} image version {}, id={}",
@@ -48,15 +49,11 @@ pub fn banner(image: &str, serial: &str) -> crate::protect::State {
         crate::update::BARK_IMAGE_VERSION,
         serial
     );
-    let protection = crate::protect::read();
-    log::info!("{}", protection);
-    protection
+    crate::protect::read()
 }
 
-/// The last reset's causes, and the previous boot's fault, a panic among
-/// them.
-pub fn causes(reset: Cause, previous_fault: Option<Fault>) {
-    log::info!("reset: {}", reset);
+/// The previous boot's fault, a panic among them.
+pub fn fault(previous_fault: Option<Fault>) {
     if let Some(fault) = previous_fault {
         log::error!("previous boot faulted: {}", fault);
     }
