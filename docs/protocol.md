@@ -1320,20 +1320,12 @@ mail for others and answers status asks, pings and an update's pieces as
 before. What its inbox holds stays there, delivered, until the
 application confirms it or the node resets.
 
-Its senders treat the refusal as any ([bans](#bans)), which costs, for as
-long as the node lasts, with a ban of 1.581 s, a 5-byte text in a
-34-byte DATA of 25.92 ms, 260.16 ms with the long preamble, and an ACK of
-17.0 ms ([physical layer](#physical-layer)):
-
-| who holds the message | how it goes |
-|---|---|
-| a neighbour of a relay so | each offer refused goes round the node to the next candidate ([next hop](#next-hop), Refusers), whose search, finding no owner, either passes the wrong-hop cap and is dropped, nobody told, or comes back to a relay where the node is the one candidate left; there it waits each ban and is offered again, its search never ending while the node is in its table. The node's line spaces its refusals a ban apart, so it is offered at most 3600 / 1.581 = 2 277 times an hour, 59.0 s of airtime, 16.7 % of a relay's 354 s an hour, and refuses in 38.7 s, 10.9 % of its own |
-| the holder of a sleepy node so | the delivery waits the told wait and goes again, outside the window with the long preamble while the holder spares the long frame ([delivery](#delivery)): measured in the core, 803 long and 28 short frames an hour, 209.6 s, 59 % of the holder's budget; the message stays until stale and its place is needed |
-| a neighbour of a node in anchorless mode so | as for a relay, each offer with the long preamble: 2 277 × 260.16 ms is more than a bucket fills, so the offers take what the sender's bucket has to spare |
-| a sleepy node anchored on such a node, its phone sending to it | given back busy each ban ([a sleepy node's own message](#a-sleepy-nodes-own-message)), and offered again by the app after each wait ([sending](phone-link.md#sending)): up to 2 277 short frames an hour, about 0.5 mA more on the sleepy node's radio, until the person cancels the message |
-
-This is accepted until such a node is seen in the field and measured
-(roadmap D307).
+Its senders treat the refusal as any ([bans](#bans)): a message for it
+is offered again about once a ban for as long as the node lasts, at most
+3600 / 1.581 = 2 277 times an hour, which with the long preamble a sleepy
+node needs can take most of a holder's airtime. No rule bounds this; one
+is made when such a node has been measured in the field (roadmap D307;
+`docs/inbox-keeps-2026-12-15.md`, "The cost of a node that takes no messages").
 
 #### Return to parent
 
