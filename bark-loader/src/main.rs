@@ -7,11 +7,9 @@
 //! (`bark_image::boot`). It starts an image a swap or a swap back put in
 //! place only once it hashes to its header: a swap that copied the new
 //! image wrongly is swapped back at once, and an image a swap back copied
-//! wrongly is never started; the new image, which the swap back left
-//! whole on the external flash, is swapped in again and kept. Where
-//! neither is whole, the loader resets at every boot until a person loads
-//! an image through the board's bootloader (roadmap D308). While a new
-//! image is on trial the watchdog runs, so that one that hangs is reset
+//! wrongly is never started: the loader resets and hashes it again, until
+//! a person loads an image through the board's bootloader (roadmap D308).
+//! While a new image is on trial the watchdog runs, so that one that hangs is reset
 //! and swapped back too; it holds the 32.768 kHz clock on its source until
 //! a reset, so the loader first starts the clock as the firmware would
 //! (`bark_image::lfclk`). Then it write-protects itself and everything
@@ -26,6 +24,12 @@
 //! swaps nothing: the image the internal flash holds whole boots, and only
 //! a swap stopped half way, which leaves none whole, or an image back not
 //! whole, resets to try again (`bark_image::boot`, `without_chip`).
+//!
+//! It counts those resets in RAM (`bark_image::kept::Word::Loader`) and
+//! tries again only after 1, 2, 4, ... of them, up to a day apart
+//! (`bark_image::kept::acts`); at the passes between, it touches no flash
+//! and sleeps until the watchdog resets it, so that a flash that keeps
+//! failing wears neither flash.
 //!
 //! Built with `BARK_LOADER_BENCH=reset`, it resets the chip once in each
 //! swap and once in each swap back, at a moment drawn from the RNG at the
@@ -49,7 +53,7 @@ use bark_image::boot::cut::{
 };
 use bark_image::boot::{prepare, swap_pending, Boot, FlashError, Shared};
 use bark_image::ext_flash::{Bus, Chip, RAIL_SETTLE_US};
-use bark_image::kept::{one_more, Word};
+use bark_image::kept::{acts, one_more, Word};
 use bark_image::layout::{Region, ACTIVE, KEPT, PAGE, PROTECT_HIGH, PROTECT_LOW};
 use bark_image::lfclk;
 use cortex_m::peripheral::SCB;
@@ -134,6 +138,10 @@ fn main() -> ! {
             trial.action_during_debug_halt = w.halt;
             let nvmc = flash.into_inner().into_inner();
             let watched = WatchdogFlash::start(nvmc, p.WDT, trial);
+            if !acts(count()) {
+                count_pass();
+                wait();
+            }
             let board = bark_board::take_board!(p);
             let (power, flash) = (board.power, board.flash);
             let on = |rail, pins| {
@@ -187,7 +195,8 @@ fn main() -> ! {
     // A flash that fails half way through a swap, or an external flash
     // gone before it ends, leaves no image to run; the swap goes on from
     // where it stopped at the next boot. A bench loader's cut returns here
-    // too. An image a swap back did not copy whole is not started.
+    // too. An image a swap back did not copy whole is not started, and is
+    // hashed again at the next boot.
     if matches!(done, Err(_) | Ok(Boot::BackNotWhole)) {
         reset();
     }
@@ -333,20 +342,47 @@ fn reset() -> ! {
     SCB::sys_reset()
 }
 
-/// Count one more of the loader's passes beyond the one swap or swap back
-/// the firmware bounds: a reset, or a new image swapped in again after a
-/// swap back (`bark_image::kept::Word::Loader`). The firmware's next boot
-/// then takes the time away as not known. The count lives in RAM, which
-/// a soft reset keeps; a power cut loses it, and is itself a cause of
-/// reset that bounds nothing.
-fn count_pass() {
+/// Wait for the watchdog's reset, touching nothing. It runs at every pass
+/// that waits, started or taken up at its start, and resets within its
+/// 600 s (`bark_image::TRIAL_SECONDS`). The rail is down, its enables
+/// left at reset, and the processor sleeps, no interrupt enabled to wake
+/// it: some 3 µA (nRF52840 Product Specification, System ON with RAM kept
+/// and the 32.768 kHz clock running), not measured with the board's other
+/// draws. A double tap still reaches the board's bootloader, which runs
+/// first at every reset.
+fn wait() -> ! {
+    loop {
+        cortex_m::asm::wfe();
+    }
+}
+
+/// The loader's count's two words in RAM (`bark_image::kept::Word::Loader`).
+/// The count lives in RAM, which a soft reset and the watchdog's keep; a
+/// power cut loses it, and the next pass counts from 1.
+fn words() -> *mut u32 {
     // SAFETY: KEPT is RAM below every section of the loader and of the
     // firmware (`bark_image::layout`), word-aligned, and the word and its
-    // check lie within it; nothing else runs.
+    // check lie within it.
+    unsafe { (KEPT.start as *mut u32).add(Word::Loader.at()) }
+}
+
+/// The loader's count as RAM holds it.
+fn count() -> [u32; 2] {
+    let at = words();
+    // SAFETY: as in `words`; nothing else runs.
+    unsafe { [at.read_volatile(), at.add(1).read_volatile()] }
+}
+
+/// Count one more of the loader's passes beyond the one swap or swap back
+/// the firmware bounds: one that ends in a reset, or that keeps the new
+/// image after a swap back (`bark_image::kept::Word::Loader`). The
+/// firmware's next boot then takes the time away as not known.
+fn count_pass() {
+    let at = words();
+    let next = one_more(count());
+    // SAFETY: as in `words`; nothing else runs.
     unsafe {
-        let at = (KEPT.start as *mut u32).add(Word::Loader.at());
-        let words = one_more([at.read_volatile(), at.add(1).read_volatile()]);
-        at.write_volatile(words[0]);
-        at.add(1).write_volatile(words[1]);
+        at.write_volatile(next[0]);
+        at.add(1).write_volatile(next[1]);
     }
 }

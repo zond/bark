@@ -19,11 +19,11 @@ pub enum Word {
     /// reset, written last before a reset the node asks for and cleared
     /// as the next boot reads it.
     Mark,
-    /// The loader's work since the firmware last ran beyond the one swap
-    /// or swap back the firmware can bound: each reset the loader made,
-    /// and a new image swapped in again after a swap back
-    /// (`crate::boot::Boot::KeptNew`), counted. Written by the loader,
-    /// cleared as the firmware's next boot reads it.
+    /// The loader's passes since an image last ran beyond the one swap or
+    /// swap back the firmware can bound: each that ended in a reset, its
+    /// own or the watchdog's it waited for ([`acts`]), and one that kept
+    /// the new image after a swap back (`crate::boot::Boot::KeptNew`).
+    /// Written by the loader, cleared as the next image's boot reads it.
     Loader,
 }
 
@@ -70,15 +70,40 @@ const _: () = assert!(
         && WORDS * 4 == crate::layout::KEPT.len as usize
 );
 
-/// The loader's count with one more of its passes: a reset it makes, or a
-/// new image swapped in again ([`Word::Loader`]), from the words as they
-/// are.
+/// The loader's count with one more of its passes ([`Word::Loader`]),
+/// from the words as they are: from 1 if they fail their check, as after
+/// a power-up, and held at the most a word holds.
 pub const fn one_more(words: [u32; 2]) -> [u32; 2] {
     let n = match Word::Loader.open(words) {
         Some(n) => n.saturating_add(1),
         None => 1,
     };
     Word::Loader.seal(n)
+}
+
+/// The passes after which the loader's tries come no further apart: the
+/// largest power of two of [`crate::TRIAL_SECONDS`], the watchdog's time,
+/// within a day, 128 passes, 21.3 h. A chip that answers again, or one a
+/// person mends, is taken up within that; and the one page of the slot a
+/// try may erase ([`acts`]) meets some 420 erases a year, its 10 000
+/// cycles (nRF52840 Product Specification, NVMC, endurance) in 24 years.
+pub const SPREAD: u32 = 1 << (DAY_SECONDS / crate::TRIAL_SECONDS).ilog2();
+
+const DAY_SECONDS: u32 = 24 * 60 * 60;
+
+/// Whether the loader tries its work at a pass that finds `words` as its
+/// count ([`Word::Loader`]): at the first pass, then after 1, 2, 4, ...
+/// passes up to [`SPREAD`], then after every [`SPREAD`]. At the others it
+/// touches no flash and waits for the watchdog's reset, so that a flash
+/// that keeps failing is tried after waits that double, each costing at
+/// most one erase of a page of the slot, where embassy-boot begins a copy
+/// again, and of a sector of the external flash.
+pub const fn acts(words: [u32; 2]) -> bool {
+    match Word::Loader.open(words) {
+        None | Some(0) => true,
+        Some(n) if n < SPREAD => n.is_power_of_two(),
+        Some(n) => n.is_multiple_of(SPREAD),
+    }
 }
 
 #[cfg(test)]
@@ -94,5 +119,20 @@ mod tests {
         assert_eq!(Word::Loader.open(one_more(Word::Loader.seal(1))), Some(2));
         let full = Word::Loader.seal(u32::MAX);
         assert_eq!(Word::Loader.open(one_more(full)), Some(u32::MAX));
+    }
+
+    /// The loader tries at the first pass and after 1, 2, 4, ..., 128
+    /// passes, then every 128; some 420 tries in a year of passes ended by
+    /// the watchdog.
+    #[test]
+    fn the_loader_tries_ever_further_apart() {
+        assert_eq!(SPREAD, 128);
+        assert!(acts([0, 0]));
+        let tries = |to: u32| (1..to).filter(|&n| acts(Word::Loader.seal(n))).count();
+        assert_eq!(tries(SPREAD + 1), 8);
+        assert!(acts(Word::Loader.seal(3 * SPREAD)));
+        assert!(!acts(Word::Loader.seal(3 * SPREAD + 64)));
+        let year = 365 * DAY_SECONDS / crate::TRIAL_SECONDS;
+        assert_eq!(1 + tries(year), 418);
     }
 }

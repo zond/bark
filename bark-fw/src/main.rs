@@ -540,8 +540,8 @@ struct NodeRadio {
     /// The duty bucket's level kept, µs, negative for a debt, if the
     /// reset kept it.
     bucket: Option<i32>,
-    /// The loader's resets and new images swapped in again since this
-    /// image last ran, if any.
+    /// The loader's passes beyond the one swap or swap back since an
+    /// image last ran, if any (`bark_image::kept::Word::Loader`).
     loader: Option<u32>,
 }
 
@@ -592,7 +592,7 @@ async fn node_radio(n: NodeRadio) {
             let mark = n.mark.filter(|_| !boot.back);
             if let Some(passes) = n.loader {
                 log::warn!(
-                    "boot: the loader reset, or swapped the new image in again, {} times; the time away is known only from the clock chip",
+                    "boot: the loader passed {} more times; the time away is known only from the clock chip",
                     passes
                 );
             }

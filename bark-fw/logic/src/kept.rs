@@ -48,7 +48,7 @@ pub struct Kept {
     pub mark: Option<u32>,
     /// The duty bucket's level kept, µs, negative for a debt.
     pub bucket: Option<i32>,
-    /// The loader's resets and new images swapped in again since this
+    /// The loader's passes beyond the one swap or swap back since an
     /// image last ran, if any ([`Word::Loader`]).
     pub loader: Option<u32>,
 }
@@ -97,8 +97,9 @@ pub fn handle(
 /// - After a power-on, a brown-out or the reset button nothing bounds it
 ///   ([`Cause::untimed`]), mark or not.
 /// - Nor after the loader reset, as a flash fault in a swap or a swap back
-///   has it do, or swapped a new image in again after a swap back: each
-///   adds a bootloader and copies that no count bounds ([`Word::Loader`]).
+///   has it do, waited for the watchdog, or kept the new image after a
+///   swap back: each adds a bootloader, waits or hashes that no count
+///   bounds ([`Word::Loader`]).
 /// - Without a swap, only the reboot the node asked for, which left its
 ///   mark: its bootloader and the clock's start follow.
 /// - With a swap, the mark, or else the watchdog's period after a swap
@@ -356,7 +357,7 @@ mod tests {
         );
     }
 
-    /// A boot after the loader reset, or swapped a new image in again,
+    /// A boot after the loader reset, waited or kept the new image,
     /// bounds no time away, mark, swap or not; the clock chip still
     /// measures it.
     #[test]
