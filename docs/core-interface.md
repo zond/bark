@@ -161,8 +161,8 @@ The modulation is fixed (SF5, 125 kHz, CR 4/5, `bark-fw/parts/src/radio.rs`) and
 Every node has the same interface above the radio, in three parts by who speaks.
 The application: the readiness query `accepts_send`, the inbox's `inbox`,
 `inbox_len` and `confirm`, the commands `AppCommand::Send`,
-`AppCommand::SetPosition`, `AppCommand::ClearMapPoint`, `AppCommand::Ask` and
-`AppCommand::Scan`, and the events `AppEvent::Message`, `AppEvent::GivenBack`,
+`AppCommand::SetPosition`, `AppCommand::ClearMapPoint`, `AppCommand::Ask`,
+`AppCommand::Scan` and `AppCommand::TakesMessages`, and the events `AppEvent::Message`, `AppEvent::GivenBack`,
 `AppEvent::Boot`, `AppEvent::Heard`, `AppEvent::Status` and
 `AppEvent::ScanRefused`. The board:
 `Platform::Fix`, `Platform::NoFix`, `Platform::Signal`, `Platform::Power`,
@@ -189,8 +189,8 @@ acknowledgement (spec "Addresses"), so whether the message arrived is for the ap
 out inside its payload. A message the node drops is reported only as `Trace::Dropped`
 (§3 rule 9).
 
-A node holds one message of its application's at a time, until its first hop takes it or it
-goes to wait for a refuser about to turn sleepy (spec "Delivery queue").
+A node holds one message of its application's at a time, until its first hop takes it, it
+takes its place here, or it goes to wait for a refuser about to turn sleepy (spec "Delivery queue").
 It accepts a message while it has a live neighbour that is a way on, which a sleepy node
 heard without an anchor only in its burst is not (spec "Neighbour table"), in its first
 rotation a relay among them (spec "Channel at boot"), for a delivery TTL after it turns anchorless none (spec
@@ -204,8 +204,10 @@ every neighbour is banned, or for a sleepy node with a live anchor, the anchor (
 event, and the first rotation's end a wakeup, after which the driver asks again; while the
 node is ready, `next_wakeup()` includes the moment its last such neighbour's entry expires,
 when it is ready no more. A message the node holds waits for bans as spec "Bans" says;
-one for a sleepy node it holds for that finds the delivery queue full waits for a place
-(spec "Receiving DATA").
+one that ends here and finds no place in the delivery queue by its rule, or for this node
+the inbox full, is set aside until it takes the first place that comes (spec "Receiving DATA", "Delivery queue"):
+`next_wakeup()` includes when the delivery queue's oldest turns stale, and a place in the
+inbox comes only by a confirmation (below).
 
 The node gives its application's message back (spec "Addresses") as
 `AppEvent::GivenBack` with the message's long ID, its `tag`, `why`, and `retry_at`, with
@@ -216,7 +218,7 @@ codes are those of the phone link's Given back (spec "Sending"):
 |---|---|---|
 | `Busy` | the node's own gate refuses it when it is offered (spec "Receiving DATA"), or a sleepy node's first hop refuses it (spec "A sleepy node's own message") | the end of the wait the refusal asked for; `accepts_send` stays false until then, and `next_wakeup()` includes it |
 | `NoNeighbour` | it never left the node: it still holds it when its last way on is gone, by its entry's expiry, which `next_wakeup()` includes, or by its burst without an anchor, and `accepts_send` is false until a neighbour is heard; or its search ended with no candidate left and no node had taken it or answered it seen (spec "Return to parent"), as when its only neighbour is silent, and the node is ready again once that neighbour's ban ends | now |
-| `NoWay` | its search came back to the node with no candidate left after a node had taken it (spec "Return to parent"); a sleepy node's own whenever it is returned to it, in its window from its anchor; or the application sent a message this node has a record of, which it does not search again | now |
+| `NoWay` | its search came back to the node with no candidate left after a node had taken it (spec "Return to parent"); a sleepy node's own whenever it is returned to it, in its window from its anchor; or the application sent a message this node has a record of, which it does not search again; or it is for this node while the application takes no messages (below) | now |
 
 The driver hands the event to the sender the tag names, which may offer the message again
 or give it up. Busy or for no neighbour the core forgets the origin's record, so the same
@@ -352,13 +354,27 @@ application confirms it (spec "Phone link"; roadmap D122). The core announces ea
 `inbox_len()` how many wait, and `confirm(msg_id)` forgets the oldest if it is `msg_id`,
 and answers whether it was. What the driver hands a phone or the mailbox is the
 message's ID, `msg_id.wire()` (§7). The driver reads them between `handle` calls; confirming needs no
-`handle` call and changes nothing else. A full inbox follows the delivery queue's rule
-(spec "Delivery queue"): a stale message makes way, and while every one is fresh a
-message for the application is refused with a wait, so the simulator's driver and the
-tests', which confirm each message at once, never fill it. The firmware's driver takes
-the application's confirmations, and its map point set and clear, as
+`handle` call. A confirmation that frees the place a set-aside message waits for makes
+`next_wakeup()` now; the driver asks `next_wakeup()` again after each confirmation, as
+after a `handle`. None makes way for another: a
+message for the application that finds the inbox full is refused (spec "Delivery
+queue"). The simulator's driver and the tests', which confirm each message at once,
+never fill it. The firmware's driver takes the application's confirmations, and its map point set and clear, as
 `bark_driver::Request`s when the application is ready. The core never inspects a
 payload (spec "Phone link": the app owns identity and encryption).
+
+`AppCommand::TakesMessages(bool)` says whether the application takes messages. It does
+from the start; the driver says it does not when it cannot keep what it is given, and may
+say it does again. A driver that cannot at boot says so right after the first wakeup,
+before it hands the core anything else. Meanwhile the core refuses on reception every DATA whose `dst_id` is
+this node's, a take decided before being kept as spec "The ACK" says,
+and gives back at once, `NoWay`, the application's own message for this node and one set
+aside for the inbox (spec "Receiving DATA"). What the inbox holds stays: `inbox()`,
+`inbox_len()` and `confirm` work as ever. Saying true again ends the refusals; what the
+inbox holds is still there. `accepts_send` does not depend on it: the application may still
+send. The firmware says false when its external flash did not answer at boot, and at the
+first write of a mailbox item that fails (`bark-fw/README.md`, Mailbox, "Without the
+external flash").
 
 **The update** (spec "Updates over the mesh"). The core carries an image's pieces
 and decides what to send and when; their bytes, the code that makes them, the flash
@@ -600,10 +616,10 @@ simulator keeps the last one across a `restart` and drops it at a `wipe`.
 | Delivery queue (spec "Delivery queue") | 41 × 280 B | 11 496 B |
 | Message records (spec "Message records") | 649 × 48 B | 31 160 B |
 | Send queue (spec "Send queue") | (39 + 64) × 304 B | 31 336 B |
-| Inbox (spec "Delivery queue", "Phone link") | 23 × 280 B | 6 456 B |
+| Inbox (spec "Delivery queue", "Phone link") | 23 × 280 B | 6 448 B |
 | Delivered window (spec "Delivery queue") | 41 × 16 B | 664 B |
 | Duty budget (spec "Duty cycle cap") and busy estimate (spec "Busy estimate"), a histogram of readings for each channel | 16 B + 1 976 B | 1 992 B |
-| **All** | | **97 584 B (95.3 KiB)** |
+| **All** | | **97 576 B (95.3 KiB)** |
 
 The send queue's 39 regular places follow from the duty bucket, and its 254 hop places,
 numbered in a byte and taken at min(count, 254), keep overload from dropping messages
@@ -614,7 +630,7 @@ holds, whose records are never given up (spec "Message records"); a message wait
 refuser about to turn sleepy is not among them. The heard table's 256 are the sleepy nodes whose
 beats a relay on a roof can decode at the design density (spec "Heard table"). The delivery queue's 41 places hold what
 arrives in one delivery TTL for a full heard table (spec "Delivery queue"). The whole `Node` is
-100 832 B (98.5 KiB) on a 64-bit host: the tables; in under 1 KiB around them, 1 016 B, the
+100 808 B (98.4 KiB) on a 64-bit host: the tables; in under 1 KiB around them, 1 016 B, the
 medium access, the hand-over in flight, its owed reply with the DATA it takes (roadmap D93),
 a neighbour's status asked or told, 16 B, with two marks in each neighbour's entry that fit
 its padding (roadmap D157), and what it learns of its battery's drain, 16 B (spec "Sleepy

@@ -242,7 +242,7 @@ skriver.</p>
 är upptaget, skickar igen om …" och försöker igen av sig själv.</p>
 <p>Om din nod inte hör någon annan nod lämnar den tillbaka meddelandet. Appen visar då "Noden hör ingen annan, skickar när den gör det" och skickar det av sig själv så fort noden hör en annan.</p>
 <p>Om nätet inte hittar någon väg till personens adress kommer meddelandet tillbaka, ibland flera minuter senare, och appen visar "Hittade ingen väg
-dit". Personens nod kan vara avstängd, adressen inaktuell, eller noderna nära dig avskurna från resten. Appen
+dit". Personens nod kan vara avstängd, adressen inaktuell, eller noderna nära dig avskurna från resten. Ett meddelande till din egen nod kommer tillbaka så när dess minneskrets inte fungerar. Appen
 försöker inte igen av sig själv: tryck på <strong>Skicka igen</strong>
 för att skicka det en gång till, som ett nytt meddelande, eller
 <strong>Avbryt</strong> för att ta bort det.</p>
@@ -373,7 +373,7 @@ omkring sig kan göra det.</li>
 </tr>
 <tr>
 <td>"Minneskretsen fungerar inte" under <strong>Inställningar</strong>, <strong>Nod</strong></td>
-<td>Noden skickar fortfarande vidare meddelanden, men sparar ingen post och tar inga uppdateringar. En omstart kan få kretsen att fungera igen, men då försvinner meddelandena som noden skickar vidare. Står raden kvar är noden trasig.</td>
+<td>Noden skickar fortfarande vidare meddelanden, men sparar ingen post och tar inga uppdateringar. Meddelanden till den kommer inte fram, och avsändarna får inte veta det. En omstart kan få kretsen att fungera igen, men då försvinner meddelandena som noden skickar vidare. Står raden kvar är noden trasig.</td>
 </tr>
 <tr>
 <td>Ett skickat meddelande visar fortfarande klockan</td>
@@ -381,7 +381,7 @@ omkring sig kan göra det.</li>
 </tr>
 <tr>
 <td>"Hittade ingen väg dit" under ett skickat meddelande</td>
-<td>Personens nod är avstängd eller flyttad, eller så är noderna nära dig avskurna från resten. Tryck på <strong>Skicka igen</strong> senare, eller be om deras nya kort.</td>
+<td>Personens nod är avstängd eller flyttad, eller så är noderna nära dig avskurna från resten. Till din egen nod: dess minneskrets fungerar inte. Tryck på <strong>Skicka igen</strong> senare, eller be om deras nya kort.</td>
 </tr>
 <tr>
 <td>"Ditt hem svarade inte på din senaste hämtning"</td>

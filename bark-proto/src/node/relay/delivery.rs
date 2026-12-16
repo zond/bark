@@ -344,9 +344,10 @@ impl Node {
 
     /// When the send queue's feed, which `schedule` runs on every event,
     /// may next have a message to take by time alone: the bucket fits
-    /// one, or a message of its own finds a place (`release_held`). None
-    /// while the node closes for a reboot, as then the feed does not run
-    /// (`schedule`).
+    /// one, or the application's message set aside finds its place
+    /// (`release_held`). A place in the inbox comes free only by a
+    /// confirmation, after which the driver asks again. None while the
+    /// node closes for a reboot, as then the feed does not run (`schedule`).
     pub(super) fn feed_wakeup(&self) -> Option<Instant> {
         if self.reboot() == Reboot::Closing {
             return None;
@@ -354,9 +355,8 @@ impl Node {
         let held = self
             .queue
             .iter()
-            .any(Outgoing::held)
-            .then(|| earlier(self.delivery.stale_from(), self.inbox.stale_from()))
-            .flatten();
+            .find(|o| o.held())
+            .and_then(|h| self.room_for(h.message.dst_id()));
         earlier(self.forwarding.feed_at, held)
     }
 }

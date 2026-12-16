@@ -226,7 +226,7 @@ fn home_now(record: Option<usize>) -> bark_link::home::Home {
         .is_some_and(|i| crate::phones::read(|p| p.get(i).is_some_and(|r| r.key.home().is_some())));
     crate::mailbox::with(|m| bark_link::home::Home {
         set: m.is_home(),
-        mine,
+        mine: mine && m.takes(),
         oldest: m.oldest(),
         newest: m.newest(),
     })

@@ -97,9 +97,9 @@ impl Kind {
 pub enum State {
     /// Waiting its turn, due at `not_before`.
     Queued,
-    /// The application's message for a node this one holds for, set aside
-    /// until the delivery queue has a place (spec "Return to parent"); it
-    /// keeps its place and its airtime in admission.
+    /// The application's message that ends here, set aside until the
+    /// delivery queue, or for this node the inbox, has a place (spec
+    /// "Receiving DATA"); it keeps its place and its airtime in admission.
     Held,
     /// Addressed, and waiting for this until the instant the hand-over in
     /// flight keeps.
@@ -352,7 +352,7 @@ impl Outgoing {
         self.avoid &= banned;
     }
 
-    /// Whether it is set aside for the delivery queue.
+    /// Whether it is set aside for the delivery queue or the inbox.
     pub fn held(&self) -> bool {
         self.state == State::Held
     }

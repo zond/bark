@@ -148,6 +148,12 @@ pub enum AppCommand<'a> {
     /// the node has no place, its bucket cannot pay for a burst now, or it
     /// flushes to turn sleepy (spec "Heartbeat", "The neighbour map").
     Scan,
+    /// Whether the application takes the messages that come for this
+    /// node; it does from the start. While it does not, the node refuses
+    /// every DATA whose `dst_id` is its own and gives back, no way, the
+    /// application's own message for itself; what the inbox holds stays
+    /// (spec "Receiving DATA", An application that takes no messages).
+    TakesMessages(bool),
 }
 
 /// What the board tells of itself: its power, its battery, its GPS and its
@@ -343,8 +349,12 @@ pub enum Refused {
     /// The queue for its next hop would make it wait too long (spec
     /// "Receiving DATA", "Send queue").
     SameHop,
-    /// The delivery queue had no room for it (spec "Delivery queue").
+    /// The delivery queue, or for this node's application the inbox, had
+    /// no room for it (spec "Delivery queue").
     DeliveryFull,
+    /// It is for this node, whose application takes no messages
+    /// (spec "Receiving DATA").
+    TakesNoMessages,
     /// Received, and the ACK that takes it could not go out
     /// (spec "The ACK").
     Unanswered,

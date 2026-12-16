@@ -431,7 +431,7 @@ needs the chip.
 |---|---|
 | an image over the mesh | none taken, `no store this boot` (Updates, below) |
 | an image from a phone | a begin refused, 7, flash (spec "Updates from the phone") |
-| the mailbox | none: no phone makes the node its home, a write of one answered 0x80, not ready; what arrives for the node stays in the core's inbox, and once that is full the core refuses what else comes for it (spec "Receiving DATA"); what the inbox holds is lost if the node reboots |
+| the mailbox | none: no phone makes the node its home, a write of one answered 0x80, not ready. The core is told that the application takes no messages (`docs/core-interface.md`, the inbox), so it refuses every DATA whose `dst_id` is the node's, and a phone's message to the node itself comes back no way (spec "Receiving DATA", An application that takes no messages). A message for the node is offered to it again about once a ban by its holder, or by a relay that has no other candidate, until it is dropped there as any message may be, stale at a holder when its place is needed or at the wrong-hop cap |
 | carried and tables | at a reboot what the core holds and its tables are lost, each message logged by its ID |
 | the discharge log | no samples kept |
 | the phone | told by Node's `faults`, bit 0 (spec "Phone link", The service) |
@@ -1776,6 +1776,17 @@ confirmation keeps marks queued, the next message the core delivers is
 confirmed to the core only once the queue is empty, a delay of a
 program's time, 1.3 to 3 ms, for each mark, so some seconds for a
 confirmation past the whole ring; the core keeps the message meanwhile.
+The core's inbox, 23 messages, so fills only while the writes fall
+behind. With the chip's datasheet times, an item costs at most 7.2 ms:
+256 bytes over the bus at 8 µs a byte, 2.05 ms, a page program of at
+most 3 ms (ZD25WQ16B) and its read back, 2.1 ms; a sector erase before a
+sector's first slot at most 12 ms (tSE) and its check 33 ms, at most
+twice in 23 slots. With one confirmation past the whole ring queued
+ahead, 1 024 marks of 3 ms and a 67 µs read back each, 3.14 s, a place
+comes again within 3.14 s + 45 ms + 7.2 ms, about 3.2 s, and a full
+inbox empties within 3.14 s + 2 × 45 ms + 23 × 7.2 ms, about 3.4 s. More
+confirmations queued at once, or a chip slower than its datasheet, make
+it longer (spec "Delivery queue").
 A record claims
 nothing from before it was made. The keys and what each record has read
 and fetched are kept with the records (Phone link, above). A fetch's
@@ -1802,26 +1813,30 @@ RAM of each slot, 2.4 KB: whether it holds the whole item of its place
 in the ring's current lap, and of one with a recipient tag the tag and
 the mark; and which slots hold neither an item nor erased bytes, as a
 cut write or a ring of another size leaves them, which are passed over
-until their page is erased (`bark_app_layer::mailbox`, `Index`). The
+until their sector is erased (`bark_app_layer::mailbox`, `Index`). The
 index changes as each op is queued, as reads see through the queue.
 
 The task that writes reads back each op it did (`flash_ring::took`): an
-item's slot exactly as written, an erased page all erased, a mark's bits
-cleared; it costs the bus a slot's 2.1 ms an item, a page's 33 ms an
+item's slot exactly as written, an erased sector all erased, a mark's bits
+cleared; it costs the bus a slot's 2.1 ms an item, a sector's 33 ms an
 erase, 67 µs a mark, in parts with the executor free. An op the flash
 did not take, or refused, leaves the index true to the flash again
 (`Mailbox::op_done`): an item's slot that failed holds no item, its
 number is passed over, and the node's loop does not confirm the message
-to the core but places it again, as the core keeps an unconfirmed
-message in its inbox (`docs/core-interface.md`, the inbox); a page whose
-erase failed is read again from the flash, a slot a step, about 34 ms
+to the core. At that first failed item the mailbox stops: the node tells
+the core that its application takes no messages, until the next boot,
+places nothing more, and is nobody's home (spec "Phone link", Home); the
+messages the core's inbox holds stay there, unconfirmed, as below
+(`docs/core-interface.md`, the inbox; spec "Receiving DATA"); a
+sector whose erase failed is read again from the flash, a slot a step, about 34 ms
 of the bus in 16 steps, while no item arrives and the counts last
 published stand, and the item to begin it is not written over what the
-erase left; a mark that failed is read again, and a confirmation under
+erase left, which stops the mailbox as a failed item does; a mark that failed is read again, and a confirmation under
 way looks through its items again. A message the core delivered is
 confirmed to the core only once its slot is written and read back, so
-that a reboot or a failed write loses none: the core keeps it and
-delivers it again. The host tests cut every write of a run at every
+that until then the core keeps it: a reboot into a new image keeps it
+with what the core holds and the node places it after the boot (Updates,
+below); any other reset loses it, as it loses all the core holds. The host tests cut every write of a run at every
 eighth byte and every erase at every 1 024th, and check every answer of
 the index against reading every item (`bark-app-layer`, `flash_ring`
 tests), and a property test checks the running index against one built
@@ -1829,7 +1844,7 @@ afresh from the same flash after every random step, with ops the flash
 fails at (`bark-app-layer`, `drift.rs`).
 The index answers what the node's loop asks at every step and what a
 fetch's round counts: each record's count of unread items, kept as items
-come, go with an erased page and are confirmed, and counted again from
+come, go with an erased sector and are confirmed, and counted again from
 the index when the record changes, one record a step, the counts last
 published standing until all are counted; which items a round sends, in
 one walk of the index; the oldest. A record's bit counts only on an item

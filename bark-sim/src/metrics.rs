@@ -724,6 +724,10 @@ drop_counts! {
     queue_expired,
     /// The delivery queue was full (spec "Delivery queue").
     delivery_full,
+    /// For a node whose application takes no messages (spec "Receiving
+    /// DATA"); left out where none was.
+    #[serde(skip_serializing_if = "is_zero")]
+    takes_no_messages,
     /// The payload was too long (spec "Packet formats").
     payload_too_long,
     /// The application's message given back to it, for the why the
@@ -769,6 +773,7 @@ impl DropCounts {
             Refused::Banned => &mut self.banned,
             Refused::SameHop => &mut self.same_hop,
             Refused::DeliveryFull => &mut self.delivery_full,
+            Refused::TakesNoMessages => &mut self.takes_no_messages,
             Refused::Unanswered => &mut self.unanswered,
         };
         *c += 1;

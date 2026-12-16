@@ -3018,9 +3018,10 @@ mod flash_ring {
     }
 
     /// A slot's write the flash did not take: the item is not held, so
-    /// that the node places it again rather than confirm it to the core;
-    /// its slot is passed over until its page is erased; the counts never
-    /// had it.
+    /// that the node does not confirm it to the core, and stops the
+    /// mailbox (`bark_node::app`); its slot is passed over until its page
+    /// is erased; the counts never had it. The mailbox itself takes the
+    /// item again, as the next boot's may.
     #[test]
     fn a_failed_write_is_no_item_and_its_slot_is_passed_over() {
         let view = RefCell::new(Ram::erased(PAGES));
@@ -3035,8 +3036,8 @@ mod flash_ring {
         m.op_done(false);
         assert!(!m.holds(2));
         assert_eq!((m.newest(), m.unread_count(0)), (1, 1));
-        // Placed again, it takes the next slot, and the mailbox agrees with
-        // one built from the flash.
+        // Arriving again, it takes the next slot, and the mailbox agrees
+        // with one built from the flash.
         assert_eq!(m.arrive(WireId(2), &item(2)), Arrival::Kept(3));
         done(&mut m, &view);
         assert!(m.holds(3));
@@ -3044,6 +3045,28 @@ mod flash_ring {
         assert_eq!((again.newest(), again.oldest()), (3, 1));
         assert!(!again.holds(2));
         assert_eq!(m.unread_count(0), 2);
+    }
+
+    /// A mailbox stopped for a failed write takes no more for the boot
+    /// and is nobody's home, though a person's key stays and its ring is
+    /// read as before; the next boot's takes again (spec "Phone link",
+    /// Home; "Receiving DATA").
+    #[test]
+    fn a_stopped_mailbox_takes_none_and_is_nobodys_home() {
+        let view = RefCell::new(Ram::erased(PAGES));
+        let mut m = Mailbox::new(FlashRing::open(&view), fixture().home.node);
+        m.set_person(0, Some(alice()));
+        m.arrive(WireId(1), &item(1));
+        done(&mut m, &view);
+        assert!(m.takes() && m.is_home());
+        m.stop();
+        assert!(!m.takes() && !m.is_home());
+        assert!(m.person(0).is_some_and(|p| p.key.home().is_some()));
+        assert!(m.holds(1));
+        assert_eq!(m.unread_count(0), 1);
+        let mut again = Mailbox::new(FlashRing::open(&view), fixture().home.node);
+        again.set_person(0, Some(alice()));
+        assert!(again.takes() && again.is_home());
     }
 
     /// A page whose erase failed is read again from the flash: its items

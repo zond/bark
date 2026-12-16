@@ -148,11 +148,7 @@ pub(crate) mod sizes {
                 size_of::<delivery::DeliveryQueue>(),
                 delivery::DELIVERY_QUEUE * 280,
             ),
-            (
-                "inbox",
-                size_of::<delivery::DeliveryQueue<{ delivery::INBOX }>>(),
-                delivery::INBOX * 280,
-            ),
+            ("inbox", size_of::<delivery::Inbox>(), delivery::INBOX * 280),
             (
                 "records",
                 size_of::<records::Records>(),

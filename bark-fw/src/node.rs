@@ -235,9 +235,7 @@ impl Parts for OnBoard {
     fn arrive(&mut self, msg_id: MsgId, payload: &[u8]) -> Placed {
         use bark_app_layer::mailbox::Arrival;
         let placed = match crate::mailbox::arrive(msg_id.wire(), payload) {
-            // With no mailbox this boot the core keeps it, and once its
-            // inbox is full refuses what else comes for the node (spec
-            // "Receiving DATA").
+            // Asked only while the mailbox takes messages (`takes`).
             None | Some(Arrival::Busy) => return Placed::Busy,
             Some(Arrival::Kept(n)) => Placed::Kept(n),
             _ => Placed::Taken,
@@ -258,8 +256,16 @@ impl Parts for OnBoard {
         crate::mailbox::holds(item)
     }
 
+    fn takes(&mut self) -> bool {
+        crate::mailbox::takes()
+    }
+
     fn not_written(&mut self, msg_id: MsgId) {
-        log::warn!("ring: id={:08x} not written; placed again", msg_id.wire().0);
+        log::error!(
+            "ring: id={:08x} not written; the node takes no messages until it boots again",
+            msg_id.wire().0
+        );
+        crate::mailbox::stop();
     }
 }
 
@@ -271,6 +277,10 @@ impl Host for LinkApp<'_> {
     async fn ready(&mut self, offer: bool) -> Ready {
         use embassy_futures::select::{select6, Either6};
         loop {
+            // The core is told as soon as the mailbox takes none.
+            if self.takes_none() {
+                return Ready::Driver;
+            }
             let w = &WAKE;
             let fix = w.gps.wait();
             let new = match select6(
@@ -354,6 +364,11 @@ impl Board for LinkApp<'_> {
 impl App for LinkApp<'_> {
     fn request(&mut self) -> Option<Request> {
         use crate::ble::Request as Link;
+        if self.takes_none() {
+            self.kept.app.none_told();
+            log::warn!("core: told the application takes no messages this boot");
+            return Some(Request::TakesMessages(false));
+        }
         // What is placed for good, confirmed to the core.
         if let Some(id) = self.placed() {
             self.kept.app.confirmed();
@@ -371,8 +386,8 @@ impl App for LinkApp<'_> {
                         log::info!("ble: scan");
                         *scanning = true;
                     }
-                    // The node's own, above: no link asks it.
-                    Request::Confirm(_) => {}
+                    // The node's own, above: no link asks them.
+                    Request::Confirm(_) | Request::TakesMessages(_) => {}
                 }
                 Some((request, true))
             }
@@ -501,6 +516,13 @@ impl LinkApp<'_> {
         }
         crate::ble::answer(false);
         self.placed().map(|_| Ready::Driver)
+    }
+
+    /// Whether the core is still to be told that the application takes
+    /// no messages.
+    fn takes_none(&mut self) -> bool {
+        let now = bark_driver::Clock::now(&self.clock);
+        self.kept.app.takes_none(&mut OnBoard { now })
     }
 
     /// The message placed, once the ring has it written, to confirm to

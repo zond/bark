@@ -23,7 +23,7 @@ use crate::wire::{ACK_LEN, DATA_HEADER_LEN};
 pub const DRAIN: Duration = BAN.mul((SEND_QUEUE + HOP_SLOTS) as u64);
 
 /// The most messages a relay holds at once: one per place in its send
-/// queue, which a message set aside for the delivery queue keeps.
+/// queue, which a message set aside keeps.
 pub const HELD: usize = SEND_QUEUE + HOP_SLOTS;
 
 /// The most messages a relay can touch in `span`: its most airtime over

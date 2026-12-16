@@ -240,13 +240,13 @@ fn way<N, P>(
 /// What became of a forward when it was addressed. Short-lived, so the
 /// frame it carries by value costs nothing.
 #[allow(clippy::large_enum_variant)]
-enum Routed {
+pub(super) enum Routed {
     /// Addressed: send this frame.
     To(Outgoing),
     /// Dropped or delivered here; it leaves the queue.
     Done,
-    /// The application's message, for a node this one holds for, waits
-    /// set aside for a place in the delivery queue.
+    /// The application's message, which ends here, waits set aside for a
+    /// place in the delivery queue or the inbox.
     Hold,
     /// It waits in its place until then, for a neighbour to be heard.
     Wait(Instant),
@@ -354,11 +354,15 @@ impl Forwarding {
     };
 }
 
-/// The application's own message, from when it is taken until its first
-/// hop takes it, it arrives here, or it is dropped.
+/// What the node keeps of its application: its own message, from when it
+/// is taken until its first hop takes it, it takes its place here, or it
+/// is dropped; and whether the application takes messages.
 #[derive(Clone, Copy, Debug)]
 pub(super) struct OwnMessage {
     pub(super) id: Option<MsgId>,
+    /// Whether the application takes the messages for this node
+    /// (`AppCommand::TakesMessages`); in what the alignment left free.
+    pub(super) takes: bool,
     /// While the node is anchorless, the whole second it turned so.
     pub(super) alone_from: Option<Mark>,
     /// Before this the application is not offered a send
@@ -373,6 +377,7 @@ pub(super) struct OwnMessage {
 impl OwnMessage {
     pub(super) const NONE: OwnMessage = OwnMessage {
         id: None,
+        takes: true,
         alone_from: None,
         retry_at: Instant::ZERO,
         app_ready_at: None,
@@ -729,8 +734,7 @@ impl Node {
         }
     }
 
-    /// Entries in the regular room, one set aside for the delivery queue
-    /// counting as one.
+    /// Entries in the regular room, one set aside counting as one.
     fn regular(&self) -> usize {
         self.queue.regular()
     }
@@ -1227,7 +1231,17 @@ impl Node {
             return Err(Refused::SameHop);
         }
         if a.owner {
-            if !self.has_room_for(d.dst_id, now) {
+            // Decided on reception only: a take decided before is kept
+            // as "The ACK" says.
+            let offered = taking != Taking::Taken;
+            if offered && d.dst_id == self.id && !self.own.takes {
+                return Err(Refused::TakesNoMessages);
+            }
+            // A DATA offered is taken only for a place beyond the one a
+            // message set aside waits for, which it would otherwise fill
+            // once the ACK had gone (spec "Delivery queue").
+            let set_aside = offered && self.set_aside_for(d.dst_id);
+            if self.places_for(d.dst_id, now) <= usize::from(set_aside) {
                 return Err(Refused::DeliveryFull);
             }
             if matches!(taking, Taking::Offered(spend) if !self.affordable(spend, now)) {
@@ -1449,14 +1463,8 @@ impl Node {
         q.wrong = record.map_or(d.wrong, Record::highest_wrong);
         if node == self.id {
             self.delivered.insert(id, now);
-            // The inbox keeps it until the application confirms it, by the
-            // delivery queue's rule (spec "Delivery queue").
-            if let Some(gone) = self.inbox.make_room(now) {
-                emit(Action::Trace(Trace::Dropped {
-                    msg_id: gone.msg_id,
-                    reason: DropReason::QueueExpired,
-                }));
-            }
+            // The inbox keeps it until the application confirms it, and
+            // gives no place away (spec "Delivery queue").
             match self.inbox.push(q) {
                 Pushed::Queued => emit(Action::App(AppEvent::Message { msg_id: id })),
                 Pushed::Duplicate => {}
@@ -1815,7 +1823,9 @@ impl Node {
         Some(self.own.alone_from?.at() + self.config.numbers.delivery_ttl)
     }
 
-    /// Deliver the message set aside once the delivery queue has a place.
+    /// Deliver the message set aside once the delivery queue, or for this
+    /// node's application the inbox, has a place: the first that comes.
+    /// A DATA from the air is taken only for a place beyond it (`room`).
     pub(super) fn release_held(&mut self, now: Instant, emit: &mut dyn FnMut(Action)) {
         let Some(i) = self.queue.iter().position(Outgoing::held) else {
             return;
@@ -1836,10 +1846,75 @@ impl Node {
     /// Whether a message for `node` that ends here at `now` finds a place
     /// (spec "Delivery queue").
     pub(super) fn has_room_for(&self, node: NodeId, now: Instant) -> bool {
+        self.places_for(node, now) > 0
+    }
+
+    /// How many messages for `node` that end here at `now` find a place,
+    /// one after another (spec "Delivery queue").
+    fn places_for(&self, node: NodeId, now: Instant) -> usize {
+        match node == self.id {
+            true => self.inbox.free(),
+            false => self.delivery.places(now),
+        }
+    }
+
+    /// Whether a message set aside waits for the place a message for
+    /// `node` would take: in the inbox for this node, else in the
+    /// delivery queue.
+    fn set_aside_for(&self, node: NodeId) -> bool {
+        let inbox = node == self.id;
+        self.queue
+            .iter()
+            .any(|o| o.held() && (o.message.dst_id() == self.id) == inbox)
+    }
+
+    /// `AppCommand::TakesMessages`: whether the application takes the
+    /// messages for this node (spec "Receiving DATA", An application that
+    /// takes no messages). Once it takes none, the message set aside for
+    /// the inbox goes back to it, no way, as one sent now would.
+    pub(super) fn takes_messages(
+        &mut self,
+        takes: bool,
+        now: Instant,
+        emit: &mut dyn FnMut(Action),
+    ) {
+        self.own.takes = takes;
+        if takes {
+            return;
+        }
+        let me = self.id;
+        let Some(i) = self
+            .queue
+            .iter()
+            .position(|o| o.held() && o.message.dst_id() == me)
+        else {
+            return;
+        };
+        let Some(h) = self.queue.remove(i) else {
+            return;
+        };
+        self.forwarding.feed_due = true;
+        let id = h.msg_id();
+        let tag = self.records.get(id).and_then(Record::tag);
+        debug_assert!(tag.is_some(), "the application's own keeps its tag");
+        // Its record goes, as one sent now makes none (`originate`): it
+        // never reached the inbox, and offered again once the application
+        // takes messages it is delivered.
+        self.records.forget(id);
+        self.give_back(id, tag.unwrap_or(0), Why::NoWay, now, emit);
+    }
+
+    /// When a message for `node` that ends here finds a place: in the
+    /// delivery queue by [`DeliveryQueue::room_at`]; in the inbox at once
+    /// while it has one free, else only once the application confirms a
+    /// message, never by time (spec "Delivery queue").
+    ///
+    /// [`DeliveryQueue::room_at`]: crate::tables::delivery::DeliveryQueue::room_at
+    pub(super) fn room_for(&self, node: NodeId) -> Option<Instant> {
         if node == self.id {
-            self.inbox.has_room(now)
+            (!self.inbox.is_full()).then_some(Instant::ZERO)
         } else {
-            self.delivery.has_room(now)
+            Some(self.delivery.room_at())
         }
     }
 
@@ -1868,6 +1943,13 @@ impl Node {
             self.give_back(id, tag, Why::NoWay, now, emit);
             return;
         }
+        if dst_id == self.id && !self.own.takes {
+            // It cannot get there (spec "Receiving DATA"); no record is
+            // made, so that offered again once the application takes
+            // messages it is delivered.
+            self.give_back(id, tag, Why::NoWay, now, emit);
+            return;
+        }
         // The table outnumbers what a relay holds (`tables/records.rs`).
         let Some(at) = self.record_place() else {
             return;
@@ -1888,9 +1970,9 @@ impl Node {
             record.set_arrived();
             self.records.put(at, record);
             if !self.has_room_for(dst_id, now) {
-                // Set aside until the delivery queue has a place
-                // (spec "Delivery queue"); admission left it a send-queue
-                // place.
+                // Set aside until the delivery queue or the inbox has a
+                // place (spec "Delivery queue"); admission left it a
+                // send-queue place.
                 let out = Outgoing {
                     state: State::Held,
                     since: now,
@@ -2056,7 +2138,12 @@ impl Node {
     /// is kept: a neighbour that refused or failed it is chosen again while
     /// it ranks first. Ownership is checked again: a closer neighbour may
     /// have been demoted since.
-    fn route(&mut self, mut out: Outgoing, now: Instant, emit: &mut dyn FnMut(Action)) -> Routed {
+    pub(super) fn route(
+        &mut self,
+        mut out: Outgoing,
+        now: Instant,
+        emit: &mut dyn FnMut(Action),
+    ) -> Routed {
         let id = out.msg_id();
         let dst = (out.message.dst_id(), out.message.dst_pos());
         // One held for delivery may have outlived its record, which only
@@ -3159,7 +3246,7 @@ mod tests {
                 Way::EndsHere,
             ),
             (
-                "spec \"Receiving DATA\": kept aside",
+                "spec \"Receiving DATA\": set aside",
                 true,
                 false,
                 None,

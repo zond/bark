@@ -1404,16 +1404,7 @@ impl Sim {
             });
         self.handover_after(node);
         let relays = self.relays();
-        let c = &mut self.relays[node as usize];
-        let wake = c.next_wakeup().map(|t| clock.true_time(t));
-        // A core stuck at the instant it was woken at, for the guard's test.
-        #[cfg(test)]
-        let wake = if self.stuck_at_now == Some(node) {
-            Some(now)
-        } else {
-            wake
-        };
-        if node >= relays || c.sleepy() {
+        if node >= relays || self.relays[node as usize].sleepy() {
             self.anchors_after(node);
             self.checks_after(node);
             self.power_after(node);
@@ -1421,6 +1412,19 @@ impl Sim {
         for a in buf.drain(..) {
             self.apply(node, a, false);
         }
+        // Read after the actions: the application confirms what arrives
+        // as it is told of it, and a confirmation may make the wakeup now
+        // (docs/core-interface.md, the inbox).
+        let wake = self.relays[node as usize]
+            .next_wakeup()
+            .map(|t| clock.true_time(t));
+        // A core stuck at the instant it was woken at, for the guard's test.
+        #[cfg(test)]
+        let wake = if self.stuck_at_now == Some(node) {
+            Some(now)
+        } else {
+            wake
+        };
         self.actions = buf;
         self.sleepy_clock(node);
         self.card_due(node);

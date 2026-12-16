@@ -260,6 +260,9 @@ pub enum Request {
     /// Ask who is in reach: begin a burst, which the relays in reach
     /// answer (`AppCommand::Scan`).
     Scan,
+    /// Whether the application takes the messages for the node
+    /// (`AppCommand::TakesMessages`).
+    TakesMessages(bool),
 }
 
 /// What the board reports besides its power and its battery
@@ -700,10 +703,14 @@ impl<C: WithBattery, R: Radio, K: Clock, A: Host> Driver<C, R, K, A> {
     pub async fn step(&mut self) -> Result<(), R::Error> {
         // The first event a core receives is a wakeup
         // (`docs/core-interface.md`, "Time").
+        // Then what the application asks already, before the core is
+        // offered any work: that it takes no messages, from the first
+        // (spec "Receiving DATA").
         if !self.booted {
             self.booted = true;
             self.deliver(Event::Wakeup).await?;
-            return self.report_power().await.map(drop);
+            self.report_power().await?;
+            return self.requests().await.map(drop);
         }
         self.listen_resting().await?;
         let now = self.clock.now();
@@ -1006,6 +1013,8 @@ impl<C: WithBattery, R: Radio, K: Clock, A: Host> Driver<C, R, K, A> {
                 self.deliver(Event::UpdateStore(told)).await?;
             } else if let Some(request) = self.app.request() {
                 match request {
+                    // The next step reads `next_wakeup` again, which the
+                    // place a confirmation frees may make now.
                     Request::Confirm(msg_id) => {
                         self.core.confirm(msg_id);
                     }
@@ -1021,6 +1030,10 @@ impl<C: WithBattery, R: Radio, K: Clock, A: Host> Driver<C, R, K, A> {
                             .await?
                     }
                     Request::Scan => self.deliver(Event::App(AppCommand::Scan)).await?,
+                    Request::TakesMessages(takes) => {
+                        self.deliver(Event::App(AppCommand::TakesMessages(takes)))
+                            .await?
+                    }
                 }
             } else {
                 return Ok(any);
