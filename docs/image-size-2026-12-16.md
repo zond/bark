@@ -15,7 +15,7 @@ the table.
 | a panic a trap where it happens, kept by its address | 530 488 | 65 648 |
 | the radio's commands encoded in `parts/src/radio.rs`, without `lora-phy` | 517 576 | 12 912 |
 | the Bluetooth host without what a node never uses | 509 592 | 7 984 |
-| the log without lines nothing reads, its large `Debug` lines in the bench build only | about 498 000 | about 12 000 |
+| the log without lines nothing reads, its large `Debug` lines in the bench build only | 497 264 | 12 328 |
 
 Our own code is about 7 bytes a line, so a block is some 2 000 lines: dead
 weight in libraries and text gave more than shorter code would.
