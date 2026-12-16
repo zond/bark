@@ -110,17 +110,15 @@ pub enum Boot {
     /// header: the swap copied it wrongly, and the previous image was
     /// swapped back at once, never having started it.
     BadCopy,
-    /// The image a swap back put in place does not hash to the header the
-    /// record kept for it, and the new image is whole neither in the slot
-    /// nor on the external flash, or the chip did not answer: nothing
-    /// whole is left to start. The loader starts nothing and resets, at
-    /// every boot, until the chip answers or a person loads an image
-    /// through the board's bootloader.
+    /// The image a swap back put in place hashes neither to the header
+    /// the record kept for it nor to the new image's: nothing known whole
+    /// is in the slot. The loader starts nothing and resets, and the next
+    /// boot hashes the slot again, so that a misread passes; a swap back
+    /// that copied wrongly leaves the node to a person, who loads an
+    /// image through the board's bootloader.
     BackNotWhole,
-    /// The image a swap back put in place does not hash to the header the
-    /// record kept for it, or the slot holds the new image whole: the new
-    /// image, whole in the slot or swapped in again from the external
-    /// flash, is kept ([`back`]).
+    /// The slot, swapped back, holds the new image whole, which is kept
+    /// ([`back`]).
     KeptNew,
     /// Refused the staged image and boots the running one.
     Refused(Refusal),
@@ -170,7 +168,7 @@ fn prepare_with<I: NorFlash, E: NorFlash>(
     match state(internal)? {
         State::Swap => {}
         // A swap back whose image has not started, as after a cut.
-        State::Revert => return back(internal, external, page, Boot::Normal),
+        State::Revert => return back(internal, page, Boot::Normal),
         _ => return Ok(Boot::Normal),
     }
     let external = match external {
@@ -194,7 +192,7 @@ fn prepare_with<I: NorFlash, E: NorFlash>(
         };
     }
     if state(internal)? == State::Revert {
-        return back(internal, Some(external), page, Boot::Reverted);
+        return back(internal, page, Boot::Reverted);
     }
     // The swap is whole. A header that no longer decodes cannot vouch for
     // the image either.
@@ -204,26 +202,27 @@ fn prepare_with<I: NorFlash, E: NorFlash>(
     // The swap back now, as the next boot would do it: the staged image
     // is gone from the external flash, which holds the previous one.
     loader.prepare_boot(page)?;
-    back(internal, Some(external), page, Boot::BadCopy)
+    back(internal, page, Boot::BadCopy)
 }
 
 /// After a swap back, until the image back has started: `done` if it
 /// hashes to the header the record kept for it; else the new image kept
-/// ([`Boot::KeptNew`]) if it is whole in the slot or on the external
-/// flash ([`swap_new`]); else [`Boot::BackNotWhole`]. Where the record kept
-/// no header, as when the board was flashed without one, there is nothing
-/// to check the image back against, and it is `done` unless the slot holds
-/// the new image whole.
+/// ([`keep`]) if the slot holds it whole; else [`Boot::BackNotWhole`].
+/// Where the record kept no header, as when the board was flashed without
+/// one, there is nothing to check the image back against, and it is
+/// `done` unless the slot holds the new image whole.
 ///
 /// The slot hashed to the kept header before the swap ([`check`]), so a
-/// mismatch is the swap back's: a copy gone wrong, or no copy at all.
-/// embassy-boot takes a state page whose progress was cleared but not yet
-/// erased as a swap done, and swaps back without copying, after a cut in
-/// the marking of the image as booted, by the firmware as it keeps it or
-/// by [`keep`]: the new image, whole in the slot, was being kept.
-fn back<I: NorFlash, E: NorFlash>(
+/// mismatch is the swap back's, or the hash's: a copy gone wrong, a
+/// misread, which the next boot's hash does not repeat, or no copy at
+/// all. embassy-boot takes a state page whose progress was cleared but
+/// not yet erased as a swap done, and swaps back without copying, after a
+/// cut in the marking of the image as booted, by the firmware as it keeps
+/// it or by [`keep`]: the new image, whole in the slot, was being kept.
+/// A slot cannot hash to that image's header by chance, so one hash
+/// suffices to keep it.
+fn back<I: NorFlash>(
     internal: &Shared<I>,
-    external: Option<&Shared<E>>,
     page: &mut [u8; PAGE as usize],
     done: Boot,
 ) -> Result<Boot, FlashError> {
@@ -236,54 +235,8 @@ fn back<I: NorFlash, E: NorFlash>(
     }
     match back_whole {
         None => Ok(done),
-        Some(_) => swap_new(internal, external, page),
+        Some(_) => Ok(Boot::BackNotWhole),
     }
-}
-
-/// After a swap back that copied the previous image wrongly ([`back`]):
-/// the new image swapped in again and kept, if the external flash holds
-/// it whole; else, or without the chip, [`Boot::BackNotWhole`].
-///
-/// The swap back copied each page of the slot to the external flash's
-/// same page before it copied the previous image's back, so the staged
-/// slot holds the new image as the slot held it, which hashed to its
-/// header after its swap. Asked as the firmware asks a swap, the state
-/// page erased with the swap's magic (embassy-boot's `mark_updated`), the
-/// swap runs from its first copy, and the image is started only if it
-/// hashes to its header again. It is kept, not tried: the swap puts the
-/// previous image, as the swap back left it, on the external flash, so a
-/// swap back after a failed trial would only bring that back again.
-fn swap_new<I: NorFlash, E: NorFlash>(
-    internal: &Shared<I>,
-    external: Option<&Shared<E>>,
-    page: &mut [u8; PAGE as usize],
-) -> Result<Boot, FlashError> {
-    let Some(external) = external else {
-        return Ok(Boot::BackNotWhole);
-    };
-    let mut bytes = [0u8; HEADER_LEN];
-    part(internal, RECORD)
-        .read(HEADER_AT, &mut bytes)
-        .map_err(flash_error)?;
-    let staged_whole = match Header::decode(&bytes) {
-        Ok(h) => hash(external, DFU, h.length, page)? == h.hash,
-        Err(_) => false,
-    };
-    if !staged_whole {
-        return Ok(Boot::BackNotWhole);
-    }
-    let mut word = AlignedBuffer([0u8; 4]);
-    BlockingFirmwareState::new(part(internal, STATE), &mut word.0).mark_updated()?;
-    let config = BootLoaderConfig {
-        active: part(internal, ACTIVE),
-        dfu: part(external, DFU),
-        state: part(internal, STATE),
-    };
-    BootLoader::new(config).prepare_boot(page)?;
-    if whole(internal, HEADER_AT, page)? != Some(true) {
-        return Ok(Boot::BackNotWhole);
-    }
-    keep(internal)
 }
 
 /// Keep the new image, whole in the slot after a swap back: marked

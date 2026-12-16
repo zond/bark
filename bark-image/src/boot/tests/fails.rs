@@ -1,7 +1,9 @@
-//! An external flash that answers its identity and then fails: a chip
-//! that fails before the swap's first copy is marked done cancels the
-//! swap and the running image boots; one that fails later stops the swap
-//! at every boot, each boot erasing at most a page of each flash.
+//! An external flash that answers its identity and then fails, and a
+//! misread of the internal flash: a chip that fails before the swap's
+//! first copy is marked done cancels the swap and the running image
+//! boots; one that fails later stops the swap at every boot, each boot
+//! erasing at most a page of each flash; and a misread of an image swapped
+//! back passes at the next boot.
 
 use super::*;
 
@@ -154,4 +156,97 @@ fn a_swap_under_way_with_reads_failing_erases_a_page_a_boot() {
             assert!(erases <= 1, "boot {n}: {erases} erases on {side:?}");
         }
     }
+}
+
+/// Internal flash whose `flip`th read of [`ACTIVE`], counted from 0,
+/// comes back with one bit wrong.
+struct Flaky {
+    inner: RamFlash<4>,
+    reads: usize,
+    flip: Option<usize>,
+}
+
+impl ErrorType for Flaky {
+    type Error = Cut;
+}
+
+impl ReadNorFlash for Flaky {
+    const READ_SIZE: usize = 1;
+
+    fn read(&mut self, offset: u32, bytes: &mut [u8]) -> Result<(), Cut> {
+        self.inner.read(offset, bytes)?;
+        if (ACTIVE.start..ACTIVE.end()).contains(&offset) {
+            if self.flip == Some(self.reads) {
+                bytes[0] ^= 1;
+            }
+            self.reads += 1;
+        }
+        Ok(())
+    }
+
+    fn capacity(&self) -> usize {
+        self.inner.capacity()
+    }
+}
+
+impl NorFlash for Flaky {
+    const WRITE_SIZE: usize = 4;
+    const ERASE_SIZE: usize = PAGE as usize;
+
+    fn erase(&mut self, from: u32, to: u32) -> Result<(), Cut> {
+        self.inner.erase(from, to)
+    }
+
+    fn write(&mut self, offset: u32, data: &[u8]) -> Result<(), Cut> {
+        self.inner.write(offset, data)
+    }
+}
+
+/// A swap back of an image that failed its trial, copied right, then one
+/// bit misread as the image back is hashed: that boot starts nothing,
+/// the next starts the image back, and the one that failed is given up.
+#[test]
+fn a_misread_of_the_image_back_passes_at_the_next_boot() {
+    let (a, b) = (a(), b());
+    let board = board(&a);
+    let mut record = part(&board.internal, RECORD);
+    record.write(HEADER_AT, &header_for(&a, RUNNING)).unwrap();
+    record.write(CHECKED_AT, &CHECKED.to_le_bytes()).unwrap();
+    stage(&board, &b).unwrap();
+    assert_eq!(boot(&board), Ok(Boot::Trial));
+    let Board {
+        internal,
+        external,
+        power: _power,
+    } = board;
+    // The swap back reads each page of the slot once, out to the chip;
+    // the hash after it reads the slot from its first page.
+    let flaky = Mutex::new(RefCell::new(Flaky {
+        inner: internal.into_inner().into_inner(),
+        reads: 0,
+        flip: Some((ACTIVE.len / PAGE) as usize),
+    }));
+    let mut page = [0u8; PAGE as usize];
+    assert_eq!(
+        prepare(&flaky, Some(&external), &mut page),
+        Ok(Boot::BackNotWhole)
+    );
+    let internal = Mutex::new(RefCell::new(flaky.into_inner().into_inner().inner));
+    let at = ACTIVE.start as usize;
+    let slot = internal.lock(|f| f.borrow().bytes[at..at + a.len()].to_vec());
+    assert!(slot == a, "the swap back copied wrongly");
+    assert_eq!(
+        prepare(&internal, Some(&external), &mut page),
+        Ok(Boot::Normal)
+    );
+    assert_eq!(
+        start(&internal),
+        Ok(Started::Reverted {
+            gave_up: Some(RUNNING + 1)
+        })
+    );
+    assert_eq!(
+        prepare(&internal, Some(&external), &mut page),
+        Ok(Boot::Normal)
+    );
 }

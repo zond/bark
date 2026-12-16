@@ -1,11 +1,9 @@
 //! A swap and a swap back through the driver whose chip sags without
 //! losing its supply: in one read of the copy, one bit of the page comes
-//! wrong while the chip answers throughout and keeps its write enable
-//! latch, so that no check of the driver's sees it. The loader starts no
-//! image that does not hash to its header: a swap that copied a page
-//! wrongly is swapped back at once, and an image a swap back copied
-//! wrongly is never started: the new image, which the swap back left
-//! whole on the chip, is swapped in again and kept.
+//! wrong while the chip answers throughout, so that no check of the
+//! driver's sees it. The loader starts no image that does not hash to its
+//! header: a swap that copied a page wrongly is swapped back at once, and
+//! an image a swap back copied wrongly is never started.
 
 use super::silent::{active_on, internal, Start};
 use super::*;
@@ -169,110 +167,30 @@ fn a_swap_that_copies_any_page_wrongly_never_starts_it() {
     }
 }
 
-/// The swap back copies a page wrongly: the image back is never started,
-/// and the new image, which the swap back left whole on the chip, is
-/// swapped in again and kept, at that boot, for every page.
+/// The swap back copies a page wrongly, for every page: the image back
+/// is never started, at that boot or any after, with the chip or without
+/// it. The node is left to a person.
 #[test]
-fn a_swap_back_copied_wrongly_swaps_the_new_image_in_again() {
+fn a_swap_back_copied_wrongly_starts_nothing() {
     let (a, b) = full();
     let start = before_the_swap_back(&a, &b);
+    let mut page = [0u8; PAGE as usize];
     for sag in copies(&start) {
         let what = std::format!("a sag in operation {}", sag.0);
         let flash = internal(&start.internal);
         let (chip, boot, _) = boot_sagging(&flash, start.chip.clone(), Some(sag));
-        assert_eq!(boot, Ok(Boot::KeptNew), "{what}");
-        assert!(active_on(&flash, b.len()) == b, "{what}: not the new image");
-        // Kept: no trial, and the version is not given up.
-        assert_eq!(super::start(&flash), Ok(Started::Normal), "{what}");
+        assert_eq!(boot, Ok(Boot::BackNotWhole), "{what}");
         assert_eq!(
             boot_sagging(&flash, chip, None).1,
-            Ok(Boot::Normal),
+            Ok(Boot::BackNotWhole),
+            "{what}"
+        );
+        assert_eq!(
+            prepare(&flash, None::<&External>, &mut page),
+            Ok(Boot::BackNotWhole),
             "{what}"
         );
     }
-}
-
-/// A swap that copied the new image wrongly, then a swap back that
-/// copies the previous one wrongly: the one dead end, as no whole image is
-/// left, in the slot or on the chip. No boot starts anything, with the
-/// chip or without it.
-#[test]
-fn a_bad_copy_then_a_bad_swap_back_starts_nothing() {
-    let (a, b) = full();
-    let start = before_the_swap_back(&a, &b);
-    let sag = copies(&start)[100];
-    let flash = internal(&start.internal);
-    // The new image as a copy gone wrong leaves it in the slot.
-    flip(&flash);
-    let (chip, boot, _) = boot_sagging(&flash, start.chip.clone(), Some(sag));
-    assert_eq!(boot, Ok(Boot::BackNotWhole));
-    let mut page = [0u8; PAGE as usize];
-    assert_eq!(
-        prepare(&flash, None::<&External>, &mut page),
-        Ok(Boot::BackNotWhole)
-    );
-    assert_eq!(boot_sagging(&flash, chip, None).1, Ok(Boot::BackNotWhole));
-}
-
-/// The boot that swaps back wrongly and swaps the new image in again, cut
-/// at an operation of the internal flash, then booted with the power on
-/// until a boot ends: every boot that ends starts an image that is whole,
-/// the image it names, but where the cut falls in an erase of the state
-/// page, which then reads as no swap asked for
-/// (`docs/chip-silent-2026-12-15.md`, What is not covered).
-#[test]
-fn power_cuts_through_keeping_the_new_image() {
-    let (a, b) = full();
-    let start = before_the_swap_back(&a, &b);
-    let sag = copies(&start)[100];
-    let dry = internal(&start.internal);
-    assert_eq!(
-        boot_sagging(&dry, start.chip.clone(), Some(sag)).1,
-        Ok(Boot::KeptNew)
-    );
-    let log = dry.lock(|f| f.borrow().power.borrow().log.clone());
-    let mut windows = 0;
-    for (k, done) in log.iter().enumerate() {
-        let in_state = done.side == Side::Internal && done.page == STATE.start / PAGE;
-        if !(in_state || k % 17 == 0) {
-            continue;
-        }
-        let what = std::format!("cut at internal operation {k}, {done:?}");
-        let flash = internal(&start.internal);
-        let power = flash.lock(|f| f.borrow().power.clone());
-        *power.borrow_mut() = Power {
-            budget: Some(k),
-            ..Power::default()
-        };
-        let (mut chip, boot, _) = boot_sagging(&flash, start.chip.clone(), Some(sag));
-        assert!(boot.is_err(), "{what}: not cut");
-        *power.borrow_mut() = Power::default();
-        let mut last = None;
-        for _ in 0..3 {
-            let (c, boot, _) = boot_sagging(&flash, chip, None);
-            chip = c;
-            if let Ok(boot) = boot {
-                last = Some(boot);
-                break;
-            }
-        }
-        let boot = last.unwrap_or_else(|| panic!("{what}: no boot ended"));
-        let (old, new) = (
-            active_on(&flash, a.len()) == a,
-            active_on(&flash, b.len()) == b,
-        );
-        let whole = match boot {
-            Boot::KeptNew | Boot::Trial => new,
-            Boot::Reverted => old,
-            Boot::Normal => old || new,
-            other => panic!("{what}: {other:?}"),
-        };
-        if !whole {
-            assert!(in_state, "{what}: {boot:?} not whole");
-            windows += 1;
-        }
-    }
-    assert!(windows <= 4, "{windows} cuts started an image not whole");
 }
 
 /// A boot after the swap back, before the image back has started, as
@@ -292,10 +210,13 @@ fn an_image_swapped_back_is_checked_until_it_starts() {
         prepare(&flash, None::<&External>, &mut page),
         Ok(Boot::BackNotWhole)
     );
-    // The new image, whole on the chip since the swap back, goes in again.
+    let (chip, boot, _) = boot_sagging(&flash, chip, None);
+    assert_eq!(boot, Ok(Boot::BackNotWhole));
+    // A misread, not the slot's bytes: the next boot starts it.
+    flip(&flash);
     let (_, boot, _) = boot_sagging(&flash, chip, None);
-    assert_eq!(boot, Ok(Boot::KeptNew));
-    assert!(active_on(&flash, b.len()) == b);
+    assert_eq!(boot, Ok(Boot::Normal));
+    assert!(active_on(&flash, a.len()) == a);
 }
 
 /// A swap made whole by a boot cut before its check, the copy wrong: a
