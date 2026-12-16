@@ -33,10 +33,13 @@ pub fn write(word: Word, value: u32) {
     }
 }
 
-/// Clear `word`'s check, so that the next reader finds no word.
-pub fn clear(word: Word) {
+/// `word`'s value, if it passes its check; then the check cleared, so
+/// that the next reader finds no word.
+pub fn take(word: Word) -> Option<u32> {
+    let value = word.open(read(word));
     // SAFETY: as in `read`.
     unsafe { at(word).add(1).write_volatile(0) };
+    value
 }
 
 /// What the region kept, at a boot of `cause` (`bark_fw_logic::kept::at_boot`).

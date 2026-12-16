@@ -114,7 +114,10 @@ fn a_chip_that_fails_before_the_first_copy_cancels_the_swap() {
             let slot = internal.lock(|f| f.borrow().bytes[at..at + a.len()].to_vec());
             assert!(slot == a, "{what}: the slot changed");
             assert!(
-                matches!(start(&internal), Ok(Started::Refused | Started::Normal)),
+                matches!(
+                    start(&internal, true),
+                    Ok(Started::Refused { .. } | Started::Normal)
+                ),
                 "{what}"
             );
             let (_, boot) = boot_failing(&internal, external, usize::MAX, false, false);
@@ -269,7 +272,7 @@ fn a_misread_of_the_image_back_passes_at_the_next_boot() {
         Ok(Boot::Normal)
     );
     assert_eq!(
-        start(&internal),
+        start(&internal, true),
         Ok(Started::Reverted {
             gave_up: Some(RUNNING + 1)
         })
@@ -278,6 +281,42 @@ fn a_misread_of_the_image_back_passes_at_the_next_boot() {
         prepare(&internal, Some(&external), &mut page),
         Ok(Boot::Normal)
     );
+}
+
+/// A refusal after the check, the chip failing in the first copy, reaches
+/// the image at its start, once: the loader counted its pass.
+#[test]
+fn a_refusal_after_the_check_is_told_at_the_start() {
+    let (a, b) = (a(), b());
+    let reads = b.len().div_ceil(PAGE as usize);
+    let Board {
+        internal,
+        external,
+        power: _power,
+    } = board(&a);
+    stage_on(&internal, &external, &b).unwrap();
+    let external = external.into_inner().into_inner();
+    let (_, boot) = boot_failing(&internal, external, reads, false, false);
+    assert_eq!(boot, Ok(Boot::Refused(Refusal::Chip)));
+    assert_eq!(
+        start(&internal, true),
+        Ok(Started::Refused { checked: true })
+    );
+    assert_eq!(start(&internal, false), Ok(Started::Normal));
+}
+
+/// A staged record a reset kept from the loader is told as never offered.
+#[test]
+fn a_record_never_offered_is_told_so() {
+    let (a, b) = (a(), b());
+    let board = board(&a);
+    stage(&board, &b).unwrap();
+    // The swap's request undone, as a reset before it leaves the page.
+    board.internal.lock(|f| {
+        let at = STATE.start as usize;
+        f.borrow_mut().bytes[at..at + PAGE as usize].fill(0xff)
+    });
+    assert_eq!(start(&board.internal, false), Ok(Started::Unoffered));
 }
 
 /// A refusal after the check cut after its strike, before the state page
@@ -326,6 +365,10 @@ fn a_struck_header_under_the_check_is_refused() {
         let at = ACTIVE.start as usize;
         let slot = internal.lock(|f| f.borrow().bytes[at..at + a.len()].to_vec());
         assert!(slot == a, "{what}");
+        assert_eq!(
+            start(&internal, true),
+            Ok(Started::Refused { checked: true })
+        );
     }
     assert!(cut > 0, "no cut fell between the strike and the mark");
 }

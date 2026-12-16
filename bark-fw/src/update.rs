@@ -49,8 +49,11 @@ pub struct Boot {
 /// (`base::started`): the image is kept, if a person staged it, or waits
 /// for the node to hear another ([`trial`]), if it came over the mesh. It
 /// runs before the phone link's controller starts.
-pub fn started(flash: &Flash) -> Boot {
-    let boot = base::started(flash);
+pub fn started(flash: &Flash, loader: bool) -> Boot {
+    let boot = base::started(flash, loader);
+    if boot.refused {
+        mesh::refused();
+    }
     match boot.standing {
         Standing::Kept => kept(),
         Standing::OnTrial => TRIAL.on_trial.signal(()),

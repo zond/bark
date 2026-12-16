@@ -181,6 +181,21 @@ pub fn staging_again_s(failed: u8) -> u32 {
     STAGING_AGAIN_S << doublings
 }
 
+/// How long a gather whose staging the loader refused at this boot waits
+/// before it is staged again, s: the loader's own longest spacing of its
+/// tries, 21.3 h ([`bark_image::kept::SPREAD_S`]). A refusal for the
+/// external flash, which fails again at once, would otherwise bring a
+/// staging and a reboot every minute or so for ever: each try erases the
+/// record page once and the state page twice, the request and the
+/// refusal, so the state page's 10 000 erases (nRF52840 Product
+/// Specification, NVMC, endurance) would last days; at this spacing, 12
+/// years. A refusal for the image's header or hash is the same wait: the
+/// node does not tell them apart from a flash that misread. `None` at a
+/// boot with no refusal.
+pub fn refused_wait_s(refused: bool) -> Option<u32> {
+    refused.then_some(bark_image::kept::SPREAD_S)
+}
+
 /// The table the core seeks (`Action::Seek`), as the driver keeps it
 /// beside its pieces: the image sought, whether its table proved it, and
 /// whether its seek is yet to be logged. Its pieces are kept while the
@@ -360,6 +375,14 @@ mod tests {
         assert!(Unstaged::Image.gives_up());
         assert!(!Unstaged::Flash.gives_up());
         assert!(!Unstaged::Node.gives_up());
+    }
+
+    /// A boot the loader refused at waits a day's spacing before staging
+    /// the gather again; any other boot does not wait.
+    #[test]
+    fn a_refused_staging_waits_the_loaders_spacing() {
+        assert_eq!(refused_wait_s(true), Some(76_800));
+        assert_eq!(refused_wait_s(false), None);
     }
 
     #[test]

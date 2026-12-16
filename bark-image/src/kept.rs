@@ -91,6 +91,11 @@ pub const SPREAD: u32 = 1 << (DAY_SECONDS / crate::TRIAL_SECONDS).ilog2();
 
 const DAY_SECONDS: u32 = 24 * 60 * 60;
 
+/// The longest the loader waits between its tries, s: [`SPREAD`]
+/// watchdog periods, 76 800 s, 21.3 h. The firmware spaces what it tries
+/// again after a fault of the flash by the same.
+pub const SPREAD_S: u32 = SPREAD * crate::TRIAL_SECONDS;
+
 /// Whether the loader tries its work at a pass that finds `words` as its
 /// count ([`Word::Loader`]): at the first pass, then after 1, 2, 4, ...
 /// passes up to [`SPREAD`], then after every [`SPREAD`]. At the others it

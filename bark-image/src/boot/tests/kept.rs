@@ -52,7 +52,7 @@ fn a_header_kept_for_other_bytes_never_stops_a_swap_back() {
     assert_eq!(boot(&board), Ok(Boot::Reverted));
     assert_eq!(active(&board, a.len()), a);
     assert_eq!(
-        start(&board.internal),
+        start(&board.internal, true),
         Ok(Started::Reverted {
             gave_up: Some(RUNNING + 1)
         })
@@ -103,7 +103,7 @@ fn a_confirmed_image_then_a_trial_that_fails() {
     flashed_with_header(&board, &a, RUNNING);
     stage(&board, &b).unwrap();
     assert_eq!(boot(&board), Ok(Boot::Trial));
-    assert_eq!(start(&board.internal), Ok(Started::Confirmed));
+    assert_eq!(start(&board.internal, true), Ok(Started::Confirmed));
     stage_version(&board, &c, RUNNING + 2, RUNNING + 1);
     assert_eq!(boot(&board), Ok(Boot::Trial));
     assert_eq!(
@@ -125,7 +125,7 @@ fn two_swaps_back_in_turn() {
     assert_eq!(boot(&board), Ok(Boot::Trial));
     assert_eq!(boot(&board), Ok(Boot::Reverted));
     assert!(matches!(
-        start(&board.internal),
+        start(&board.internal, true),
         Ok(Started::Reverted { .. })
     ));
     stage_version(&board, &c, RUNNING + 2, RUNNING);
@@ -182,7 +182,7 @@ fn a_cut_in_the_keeping_keeps_the_new_image() {
         assert!(boot_without_chip(&board).is_err(), "{what}");
         assert_eq!(boot(&board), Ok(Boot::KeptNew), "{what}");
         assert_eq!(active(&board, b.len()), b, "{what}");
-        assert_eq!(start(&board.internal), Ok(Started::Normal), "{what}");
+        assert_eq!(start(&board.internal, true), Ok(Started::Normal), "{what}");
         assert_eq!(boot_without_chip(&board), Ok(Boot::Normal), "{what}");
     }
 }
@@ -200,7 +200,7 @@ fn the_swap_back_is_known_until_the_image_starts() {
     assert_eq!(boot(&board), Ok(Boot::Reverted));
     assert_eq!(swapped_back(&board.internal), Ok(true));
     assert!(matches!(
-        start(&board.internal),
+        start(&board.internal, true),
         Ok(Started::Reverted { .. })
     ));
     assert_eq!(swapped_back(&board.internal), Ok(false));

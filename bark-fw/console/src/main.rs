@@ -114,7 +114,7 @@ async fn main(spawner: Spawner) {
     let reset = fault::read_cause();
     // The loader counts its passes since an image last ran, and spaces its
     // tries by the count (`bark_image::kept::acts`): this one runs.
-    bark_parts::kept::clear(bark_fw_logic::kept::Word::Loader);
+    let loader = bark_parts::kept::take(bark_fw_logic::kept::Word::Loader);
     // USBD needs the 32 MHz crystal oscillator running (nRF52840 Product
     // Specification, USBD chapter), and the stopwatch counts it
     // (`clock.rs`): started here, for good. A survey's runs only while on
@@ -195,7 +195,7 @@ async fn main(spawner: Spawner) {
             Ok(radio) => {
                 bark_parts::radio::log_up(&radio, clock.since(t0));
                 bark_parts::ext_flash::init(flash);
-                update::started(shared);
+                update::started(shared, loader.is_some());
                 console::Console::new(radio, &clock, battery, shared, external, clock_chip, reset)
                     .run(&mut lines)
                     .await;

@@ -578,7 +578,7 @@ async fn node_radio(n: NodeRadio) {
             bark_parts::radio::log_up(&radio, clock.since(t0));
             ext_flash::init(n.flash);
             mailbox::open();
-            let boot = update::started(n.shared);
+            let boot = update::started(n.shared, n.loader.is_some());
             // Full unless kept (spec "Duty cycle cap").
             if let Some(us) = n.bucket {
                 n.core.set_bucket(i64::from(us), clock::core_now());

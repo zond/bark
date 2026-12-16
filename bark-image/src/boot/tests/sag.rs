@@ -153,7 +153,7 @@ fn a_swap_that_copies_any_page_wrongly_never_starts_it() {
             "{what}: not the previous image"
         );
         assert_eq!(
-            super::start(&flash),
+            super::start(&flash, true),
             Ok(Started::Reverted {
                 gave_up: Some(RUNNING + 1)
             }),

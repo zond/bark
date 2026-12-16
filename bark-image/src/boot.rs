@@ -458,18 +458,27 @@ pub enum Started {
         /// The version given up, if the record still names it.
         gave_up: Option<u32>,
     },
-    /// The loader refused the staged image (`Boot::Refused`), or a reset
-    /// came between its record's write and the swap's request, so that it
-    /// was never offered; its header is now struck out, and the running
-    /// image's kept.
-    Refused,
+    /// The loader refused the staged image at this boot (`Boot::Refused`);
+    /// its header is struck out, and the running image's kept.
+    Refused {
+        /// It had passed the loader's check: the external flash failed
+        /// before the swap's first copy was marked done (`chip_failed`).
+        /// Otherwise its header, its hash or the flash in the check.
+        checked: bool,
+    },
+    /// A reset came between the staged image's record and the swap's
+    /// request, so that it was never offered; its header is now struck
+    /// out, and the running image's kept.
+    Unoffered,
 }
 
 /// What the running image does at its start: keep itself if a person
 /// staged it, or wait to hear a node if it came over the mesh; after a swap
 /// back, give up the image that failed and keep the one it runs. Only the
-/// internal flash takes part.
-pub fn start<F: NorFlash>(flash: &Shared<F>) -> Result<Started, FlashError> {
+/// internal flash takes part. `loader` says whether the loader counted a
+/// pass of its own before this boot (`crate::kept::Word::Loader`), as it
+/// does at a refusal.
+pub fn start<F: NorFlash>(flash: &Shared<F>, loader: bool) -> Result<Started, FlashError> {
     let found = state(flash)?;
     let mut record = part(flash, RECORD);
     let mut bytes = [0u8; HEADER_LEN];
@@ -490,11 +499,22 @@ pub fn start<F: NorFlash>(flash: &Shared<F>) -> Result<Started, FlashError> {
         // NVMC, nWRITE: 2). A header unchecked is never the running image's,
         // which the loader checked before its swap, or `uf2.py` wrote
         // checked; the running one's is at `RUNNING_AT`.
-        if bytes[..MAGIC.len()] == MAGIC && word(&mut record, CHECKED_AT)? != CHECKED {
+        let intact = bytes[..MAGIC.len()] == MAGIC;
+        let checked = word(&mut record, CHECKED_AT)? == CHECKED;
+        if intact && !checked {
             record
                 .write(HEADER_AT, &[0; MAGIC.len()])
                 .map_err(flash_error)?;
-            return Ok(Started::Refused);
+            return Ok(match loader {
+                true => Started::Refused { checked: false },
+                false => Started::Unoffered,
+            });
+        }
+        // A record checked and struck is one the loader refused after its
+        // check (`chip_failed`): at this boot if the loader counted it,
+        // else at an earlier one.
+        if loader && checked && !intact {
+            return Ok(Started::Refused { checked: true });
         }
         return Ok(Started::Normal);
     }

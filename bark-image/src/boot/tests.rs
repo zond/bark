@@ -314,9 +314,9 @@ fn a_staged_image_is_swapped_in_and_kept_once_confirmed() {
     stage(&board, &b).unwrap();
     assert_eq!(boot(&board), Ok(Boot::Trial));
     assert_eq!(active(&board, b.len()), b);
-    assert_eq!(start(&board.internal), Ok(Started::Confirmed));
+    assert_eq!(start(&board.internal, true), Ok(Started::Confirmed));
     assert_eq!(boot(&board), Ok(Boot::Normal));
-    assert_eq!(start(&board.internal), Ok(Started::Normal));
+    assert_eq!(start(&board.internal, true), Ok(Started::Normal));
     assert_eq!(active(&board, b.len()), b);
 }
 
@@ -334,7 +334,7 @@ fn an_image_that_does_not_confirm_is_swapped_back() {
     assert_eq!(boot(&board), Ok(Boot::Reverted));
     assert_eq!(active(&board, a.len()), a);
     assert_eq!(
-        start(&board.internal),
+        start(&board.internal, true),
         Ok(Started::Reverted {
             gave_up: Some(RUNNING + 1)
         })
@@ -359,8 +359,11 @@ fn a_staged_image_that_went_bad_is_refused() {
     assert_eq!(boot(&board), Ok(Boot::Refused(Refusal::Hash)));
     assert_eq!(active(&board, a.len()), a);
     assert_eq!(boot(&board), Ok(Boot::Normal));
-    assert_eq!(start(&board.internal), Ok(Started::Refused));
-    assert_eq!(start(&board.internal), Ok(Started::Normal));
+    assert_eq!(
+        start(&board.internal, true),
+        Ok(Started::Refused { checked: false })
+    );
+    assert_eq!(start(&board.internal, false), Ok(Started::Normal));
 }
 
 #[test]
@@ -387,7 +390,10 @@ fn a_swap_with_no_external_flash_is_cancelled() {
     assert_eq!(boot_without_chip(&board), Ok(Boot::Refused(Refusal::Chip)));
     assert_eq!(active(&board, a.len()), a);
     assert_eq!(boot(&board), Ok(Boot::Normal));
-    assert_eq!(start(&board.internal), Ok(Started::Refused));
+    assert_eq!(
+        start(&board.internal, true),
+        Ok(Started::Refused { checked: false })
+    );
     assert_eq!(boot_without_chip(&board), Ok(Boot::Normal));
 }
 
@@ -432,12 +438,13 @@ fn a_cut_swap_with_no_external_flash_boots_only_a_whole_image() {
                     cancelled.set(cancelled.get() + 1);
                     assert_eq!(active(f, a.len()), a, "cut at {k}");
                     // Struck by the loader, or, unchecked, at the start.
-                    let s = start(&f.internal);
+                    let s = start(&f.internal, true);
                     assert!(
-                        matches!(s, Ok(Started::Normal | Started::Refused)),
+                        matches!(s, Ok(Started::Refused { .. })),
                         "cut at {k}: {s:?}"
                     );
-                    assert_eq!(start(&f.internal), Ok(Started::Normal), "cut at {k}");
+                    // A later boot, with no pass of the loader's.
+                    assert_eq!(start(&f.internal, false), Ok(Started::Normal), "cut at {k}");
                     assert_eq!(boot(f), Ok(Boot::Normal), "cut at {k}");
                 }
                 // ACTIVE holds part of each: nothing is touched, and a boot
@@ -669,7 +676,7 @@ fn the_record_keeps_the_header_as_signed() {
     // The key that signed it, which the node names once it runs it.
     assert_eq!(sign::verify(&signed, &keys()).map(|s| s.id), Ok(1));
     assert_eq!(boot(&board), Ok(Boot::Trial));
-    assert_eq!(start(&board.internal), Ok(Started::Confirmed));
+    assert_eq!(start(&board.internal, true), Ok(Started::Confirmed));
     assert_eq!(recorded(&board), header_for(&b, RUNNING + 1));
 }
 
@@ -711,7 +718,11 @@ fn a_power_cut_anywhere_in_a_swap_leaves_the_new_image_whole() {
         |f, k| {
             assert_eq!(boot(f), Ok(Boot::Trial), "cut at {k}");
             assert_eq!(active(f, b.len()), b, "cut at {k}");
-            assert_eq!(start(&f.internal), Ok(Started::Confirmed), "cut at {k}");
+            assert_eq!(
+                start(&f.internal, true),
+                Ok(Started::Confirmed),
+                "cut at {k}"
+            );
             assert_eq!(boot(f), Ok(Boot::Normal), "cut at {k}");
         },
     );
@@ -742,7 +753,7 @@ fn a_power_cut_anywhere_in_a_swap_back_leaves_the_old_image_whole() {
                 "cut at {k}: {again:?}"
             );
             assert_eq!(active(f, a.len()), a, "cut at {k}");
-            start(&f.internal).unwrap();
+            start(&f.internal, true).unwrap();
             assert_eq!(boot(f), Ok(Boot::Normal), "cut at {k}");
             assert_eq!(active(f, a.len()), a, "cut at {k}");
         },
@@ -788,11 +799,11 @@ fn a_power_cut_in_a_confirmation_leaves_one_image_whole() {
     cut_everywhere(
         setup,
         |f| {
-            let _ = start(&f.internal);
+            let _ = start(&f.internal, true);
         },
         |f, k| {
             boot(f).unwrap();
-            start(&f.internal).unwrap();
+            start(&f.internal, true).unwrap();
             assert_eq!(boot(f), Ok(Boot::Normal), "cut at {k}");
             let is_a = active(f, a.len()) == a;
             let is_b = active(f, b.len()) == b;
@@ -842,11 +853,11 @@ fn the_record_says_how_the_image_came() {
     stage(&board, &b).unwrap();
     assert_eq!(origin(&board), u32::MAX);
     assert_eq!(boot(&board), Ok(Boot::Trial));
-    assert_eq!(start(&board.internal), Ok(Started::Confirmed));
+    assert_eq!(start(&board.internal, true), Ok(Started::Confirmed));
     stage_gathered(&board, &a).unwrap();
     assert_eq!(origin(&board), crate::record::FROM_MESH);
     assert_eq!(boot(&board), Ok(Boot::Trial));
-    assert_eq!(start(&board.internal), Ok(Started::OnTrial));
+    assert_eq!(start(&board.internal, true), Ok(Started::OnTrial));
     assert_eq!(confirm_on(&board), Ok(true));
     // A person's staging after it forgets it with the record.
     stage(&board, &b).unwrap();
@@ -859,13 +870,13 @@ fn an_image_gathered_over_the_mesh_keeps_itself_once_it_hears_a_node() {
     let board = board(&a);
     stage_gathered(&board, &b).unwrap();
     assert_eq!(boot(&board), Ok(Boot::Trial));
-    assert_eq!(start(&board.internal), Ok(Started::OnTrial));
+    assert_eq!(start(&board.internal, true), Ok(Started::OnTrial));
     // A reset while it waits, before it has heard anyone, is no swap
     // back yet: the loader swaps back only at the boot after the trial's.
-    assert_eq!(start(&board.internal), Ok(Started::OnTrial));
+    assert_eq!(start(&board.internal, true), Ok(Started::OnTrial));
     assert_eq!(confirm_on(&board), Ok(true));
     assert_eq!(boot(&board), Ok(Boot::Normal));
-    assert_eq!(start(&board.internal), Ok(Started::Normal));
+    assert_eq!(start(&board.internal, true), Ok(Started::Normal));
     assert_eq!(active(&board, b.len()), b);
     // Nothing on trial to end.
     assert_eq!(confirm_on(&board), Ok(false));
@@ -877,20 +888,20 @@ fn an_image_gathered_over_the_mesh_that_hears_no_one_is_swapped_back_and_given_u
     let board = board(&a);
     stage_gathered(&board, &b).unwrap();
     assert_eq!(boot(&board), Ok(Boot::Trial));
-    assert_eq!(start(&board.internal), Ok(Started::OnTrial));
+    assert_eq!(start(&board.internal, true), Ok(Started::OnTrial));
     // The deadline: it resets itself without confirming.
     assert_eq!(boot(&board), Ok(Boot::Reverted));
     assert_eq!(active(&board, a.len()), a);
     assert_eq!(given_up::contains(&board.internal, RUNNING + 1), Ok(false));
     assert_eq!(
-        start(&board.internal),
+        start(&board.internal, true),
         Ok(Started::Reverted {
             gave_up: Some(RUNNING + 1)
         })
     );
     assert_eq!(given_up::contains(&board.internal, RUNNING + 1), Ok(true));
     assert_eq!(boot(&board), Ok(Boot::Normal));
-    assert_eq!(start(&board.internal), Ok(Started::Normal));
+    assert_eq!(start(&board.internal, true), Ok(Started::Normal));
     // A release after it is another version.
     assert_eq!(given_up::contains(&board.internal, RUNNING + 2), Ok(false));
 }
@@ -902,19 +913,19 @@ fn a_power_cut_after_a_swap_back_still_gives_the_image_up() {
         let board = board(&a);
         stage_gathered(&board, &b).unwrap();
         assert_eq!(boot(&board), Ok(Boot::Trial));
-        assert_eq!(start(&board.internal), Ok(Started::OnTrial));
+        assert_eq!(start(&board.internal, true), Ok(Started::OnTrial));
         assert_eq!(boot(&board), Ok(Boot::Reverted));
         board
     };
     let cuts = cut_everywhere(
         setup,
         |f| {
-            let _ = start(&f.internal);
+            let _ = start(&f.internal, true);
         },
         |f, k| {
             assert_eq!(boot(f), Ok(Boot::Normal), "cut at {k}");
-            start(&f.internal).unwrap();
-            assert_eq!(start(&f.internal), Ok(Started::Normal), "cut at {k}");
+            start(&f.internal, true).unwrap();
+            assert_eq!(start(&f.internal, true), Ok(Started::Normal), "cut at {k}");
             assert_eq!(
                 given_up::contains(&f.internal, RUNNING + 1),
                 Ok(true),

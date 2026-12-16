@@ -177,7 +177,7 @@ fn each_phase_is_stopped_once_and_ends_at_the_next_boot() {
         assert_eq!(noted[0].unwrap().fell, Some(swap));
         assert_eq!(noted[1], None);
         if i % 2 == 0 {
-            assert_eq!(start(&board.internal), Ok(Started::Confirmed));
+            assert_eq!(start(&board.internal, true), Ok(Started::Confirmed));
             assert_eq!(boot_cut(&board, draw), (Ok(Boot::Normal), None));
             assert_eq!(active(&board, b.len()), b);
             continue;
@@ -195,7 +195,7 @@ fn each_phase_is_stopped_once_and_ends_at_the_next_boot() {
             Some(back)
         );
         assert_eq!(
-            start(&board.internal),
+            start(&board.internal, true),
             Ok(Started::Reverted {
                 gave_up: Some(RUNNING + 1)
             })

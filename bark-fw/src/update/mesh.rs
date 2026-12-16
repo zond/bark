@@ -139,6 +139,16 @@ static AHEAD: Mutex<ThreadModeRawMutex, RefCell<Ahead>> = Mutex::new(RefCell::ne
 /// The pieces the core took, for the 10 s line.
 static TAKEN: AtomicU32 = AtomicU32::new(0);
 
+/// The loader refused the staged image at this boot ([`refused`]).
+static REFUSED: AtomicBool = AtomicBool::new(false);
+
+/// The loader refused the staged image at this boot: the gather is not
+/// staged again for a while (`logic::refused_wait_s`). Told before the
+/// task runs.
+pub fn refused() {
+    REFUSED.store(true, Ordering::Relaxed);
+}
+
 /// The store can work this boot: cleared when the node has no external
 /// flash, the store's head could not be read, or the task will not run
 /// ([`never_runs`]), so that the policy takes no image no store can
@@ -910,10 +920,22 @@ async fn work(flash: &'static super::Flash, internal: &'static SharedFlash) -> !
     // A gather a reset left is told before any ask is taken, so that the
     // core and the store name one image from the start. A store that
     // could not open gathers none.
-    let gather = match USABLE.load(Ordering::Relaxed) {
+    let mut gather = match USABLE.load(Ordering::Relaxed) {
         true => kept_gather(flash).await,
         false => None,
     };
+    if let (Some(s), Some(g)) = (
+        logic::refused_wait_s(REFUSED.load(Ordering::Relaxed)),
+        gather.as_mut(),
+    ) {
+        g.power_at = Some(Instant::now() + Duration::from_secs(s.into()));
+        embassy_futures::yield_now().await;
+        log::warn!(
+            "update: version {} is not staged again for {} s, as the loader refused it",
+            g.image.version,
+            s
+        );
+    }
     if let Some(g) = gather.as_ref() {
         tell(UpdateStore::Gather {
             image: g.image,
