@@ -78,6 +78,9 @@ jobs:
 
       - run: cargo test --workspace
 
+      # The driver's trace lines, which only the bench build writes.
+      - run: cargo test -p bark-driver --features bench
+
   # The firmware and the loader are each their own workspace, outside the
   # host one (DEVELOPING.md, "Building"), so nothing above checks them. Clippy
   # builds each for the board's target, set in their .cargo/config.toml,

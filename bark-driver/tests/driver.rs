@@ -1145,6 +1145,16 @@ fn line(a: Action) -> String {
     }
 }
 
+/// The journal's entries for `actions`: a trace is a line of the bench
+/// build only (`bench` feature).
+fn lines(actions: &[Action]) -> Vec<String> {
+    actions
+        .iter()
+        .filter(|a| cfg!(feature = "bench") || !matches!(a, Action::Trace(_)))
+        .map(|&a| line(a))
+        .collect()
+}
+
 /// A step that asks for a transmission writes its lines and tells the
 /// application only once the transmission is done, in the order the core
 /// emitted them, those emitted before it too (`docs/core-interface.md`,
@@ -1155,7 +1165,7 @@ fn a_transmission_goes_before_its_steps_lines() {
     let heard = Action::App(AppEvent::Heard);
     let then = [deferred(1), tx, deferred(2), heard, deferred(3)];
     let expect = [tx, deferred(1), deferred(2), heard, deferred(3), tx];
-    assert_eq!(told(&then), expect.map(line));
+    assert_eq!(told(&then), lines(&expect));
 }
 
 /// A step without a transmission writes its lines and tells the
@@ -1166,11 +1176,12 @@ fn a_step_without_a_transmission_is_told_at_once() {
     let then = [deferred(1), heard, deferred(2)];
     let tx = Action::Transmit(frame(ch(5), b"out"));
     let expect = [deferred(1), heard, deferred(2), tx];
-    assert_eq!(told(&then), expect.map(line));
+    assert_eq!(told(&then), lines(&expect));
 }
 
 /// More lines than the driver holds for a transmission are all written,
 /// in order.
+#[cfg(feature = "bench")]
 #[test]
 fn lines_beyond_what_is_held_are_not_lost() {
     let tx = Action::Transmit(frame(ch(5), b"out"));

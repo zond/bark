@@ -135,7 +135,8 @@ built with a place it does not stand at, beside others built the same,
 knows only relays at that place: its every true fix is dropped
 (`gps: fix … beyond every known relay; dropped`, once), and with them
 their time. To bench the GPS, build without a place or
-with the place the board stands at. Every protocol event (`Trace`), every message for the node, and
+with the place the board stands at. Every protocol event (`Trace`, in
+the bench build only, below), every message for the node, and
 a message given back, with why and the time left to wait
 (`given back ... why=busy retry_in_ms=`; `mailbox:` and `carry:` lines
 for the node's own), is a log line, and at
@@ -331,8 +332,8 @@ Unverified, in the order they will fail if wrong:
 - The green LED is active low; its pin, P1.01 (the board's label,
   2026-10-30), is confirmed by its blink on every board.
 - The stored state: the NVMC, through the MPSL's flash timeslots, writes each record the core asks to keep into
-  the next slot of the `STORE` page in use, and the next boot logs
-  `stored Some(..)` and comes back on the same home channel
+  the next slot of the `STORE` page in use, and the next boot of a bench
+  build logs `stored Some(..)`, and every node comes back on the same home channel
   (`src/store.rs`, roadmap D73). Not yet run on a board: the turn to the
   other page and the boot that chooses between them (roadmap D241).
 - The external flash drops from standby to deep power-down, 12 µA to
@@ -1753,8 +1754,8 @@ D157, D158). The phone's write of an ID goes to the core as
 `bark_driver::Request::Ask`; the core sends the ask, and the answer
 comes back as `AppEvent::Status`, which the node keeps as Ask's value
 and notifies to every paired phone (`told_status` in `src/ble/`). The
-log says `ble: ask [..]` for the write and `status of [..]: Status {
-.. }` for each answer. An empty write asks who is in reach: it goes to
+log says `ble: ask [..]` for the write and, in the bench build,
+`status of [..]: Status { .. }` for each answer. An empty write asks who is in reach: it goes to
 the core as `bark_driver::Request::Scan`, and the node bursts unless a
 burst runs, it has no place or it flushes to turn sleepy (spec
 "Heartbeat"; roadmap D254); the log says `ble: scan`.
@@ -2298,7 +2299,12 @@ steps 4 and 5 from the host and reads their logs
 Built with `--features bench`, which no release sets: the node image,
 which also takes commands on the serial port, for the acceptance and
 stress tests on the bench (`docs/bench-suite-2026-11-13.md`). It logs
-`bench build: commands on the serial port` as the node starts. Its
+`bench build: commands on the serial port` as the node starts. It also
+logs the lines whose `Debug` form the scenarios read and a release
+leaves out, as each costs kilobytes of flash: every protocol event
+(`Forwarded { .. }`, `Role { .. }`, ...), each record the core keeps
+(`store Stored { .. }`), the record it boots with (`stored Some(..)`)
+and each neighbour's status (`status of [..]: Status { .. }`). Its
 radio uses its own sync word, 0x21 (0x2414), so bench boards and nodes
 running a release in range of each other drop each other's frames: each
 is noise to the other, and neither takes the other as a neighbour, relays

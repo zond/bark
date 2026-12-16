@@ -348,6 +348,9 @@ impl Board for LinkApp<'_> {
     }
 
     fn store(&mut self, stored: &Stored) {
+        // In `Debug`, the form the bench's scenarios read: too large for
+        // a release, as the `status of` and `stored` lines.
+        #[cfg(feature = "bench")]
         log::info!("store {:?}", stored);
         crate::store::keep(*stored);
     }
@@ -431,6 +434,7 @@ impl App for LinkApp<'_> {
                 }
             }
             AppEvent::Status { from, status } => {
+                #[cfg(feature = "bench")]
                 log::info!("status of {:02x?}: {:?}", from.0, status);
                 crate::ble::told_status(bark_link::Answer {
                     from: *from,
@@ -718,6 +722,7 @@ const PERSON_BOOT: bool = match option_env!("BARK_PERSON_BOOT") {
 /// What the core stored before its last reboot, as this build takes it
 /// ([`bark_fw_logic::store::as_built`]).
 pub fn as_built(stored: Option<Stored>) -> Option<Stored> {
+    #[cfg(feature = "bench")]
     log::info!("stored {:?}", stored);
     bark_fw_logic::store::as_built(stored, BUILT, crate::power::ON_BATTERY)
 }
