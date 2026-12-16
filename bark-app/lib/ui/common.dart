@@ -719,7 +719,7 @@ class _FetchButtonState extends State<FetchButton> {
       return const SizedBox.shrink();
     }
     final s = app.session;
-    if (app.me.fetchQueued) {
+    if (app.mailbox.fetchQueued) {
       return IconButton(
         tooltip: tr.commonFetchQueued,
         icon: const Icon(Icons.schedule_send),

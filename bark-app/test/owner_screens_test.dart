@@ -1,7 +1,8 @@
 // The owner's and the given home's screens: Share my home node in a
 // thread's menu for the owner alone; a home given, on the first screen
 // and in its thread, with Use it; the owner's list in Settings away from
-// the home; and Use my existing home, by an address typed.
+// the home; Use my existing home, by an address typed; and both asked
+// with no node linked, said to wait until one is.
 
 import 'dart:typed_data';
 
@@ -174,6 +175,83 @@ void main() {
       await t.pump(const Duration(seconds: 1));
     }
     expect(f.homeRecords.map((r) => r.name), ['Me']);
+    await settle(t);
+    await done(t, app);
+  });
+
+  testWidgets('with no node linked, Use my existing home and the owner\'s '
+      'list say they wait, offer no second, and go once a node is', (t) async {
+    final app = await model(t);
+    await app.connectFake();
+    final f = app.fakeNode!;
+    final away = Address(Position.fromDegrees(50.5, 30.5), [9, 9, 9, 9, 9, 9]);
+    await app.session.disconnect();
+    await t.pumpWidget(MaterialApp(home: SettingsScreen(app)));
+    await t.pumpAndSettle();
+    await t.tap(find.text('Use my existing home'));
+    await t.pumpAndSettle();
+    await t.enterText(find.byKey(const Key('home address')), away.toString());
+    await t.pump();
+    await t.tap(find.text('Ask it'));
+    await t.pump();
+    await t.pump();
+    final waits =
+        'Waiting for a node to ask ${nodeLabel(away.id)} for your mail';
+    // The line, and the snack bar as it was pressed.
+    expect(find.text(waits), findsNWidgets(2));
+    expect(find.text('Use my existing home'), findsNothing);
+    await settle(t);
+    expect(find.text(waits), findsOneWidget);
+
+    await app.connectFake();
+    await t.pump();
+    expect(find.text(waits), findsNothing);
+    expect(
+      find.text('Asking ${nodeLabel(away.id)} for your mail…'),
+      findsOneWidget,
+    );
+    await t.pump(FakeNode.fetchAnswerAfter);
+    await t.pumpAndSettle();
+    expect(app.me.home.toString(), away.toString());
+    await settle(t);
+
+    // The owner's list, asked for with no node linked.
+    f.homeRecords.add(
+      FakeHomeRecord(2, List.filled(32, 2), tag: 5, name: 'Bo'),
+    );
+    await app.session.disconnect();
+    await t.pumpAndSettle();
+    await t.ensureVisible(find.text('Show them'));
+    await t.tap(find.text('Show them'));
+    await t.pump();
+    await t.pump();
+    const request = 'Your request waits for a node, then goes to your home';
+    expect(find.text(request), findsNWidgets(2));
+    expect(find.text('Show them'), findsNothing);
+    await settle(t);
+    await app.connectFake();
+    for (var i = 0; i < 40 && app.mailbox.listed == null; i++) {
+      await t.pump(const Duration(seconds: 1));
+    }
+    await t.pumpAndSettle();
+    expect(find.text(request), findsNothing);
+    expect(find.text('Bo'), findsOneWidget);
+    // From away, one command at a time.
+    await settle(t);
+    await app.session.disconnect();
+    await t.pumpAndSettle();
+    final choices = find.byTooltip('Choices');
+    await t.ensureVisible(choices);
+    await t.tap(choices);
+    await t.pumpAndSettle();
+    await t.tap(find.text('Remove'));
+    await t.pumpAndSettle();
+    await t.tap(find.widgetWithText(FilledButton, 'Remove'));
+    await t.pump();
+    await t.pump();
+    expect(find.text(request), findsNWidgets(2));
+    expect(find.byTooltip('Choices'), findsNothing);
+    expect(find.text('Ask again'), findsNothing);
     await settle(t);
     await done(t, app);
   });

@@ -1828,6 +1828,48 @@ void main() {
         expect(app.me.fetchQueued, isFalse);
       });
     });
+
+    test('a home named or a command while no node is linked waits, and '
+        'goes on the next errand, which waits until the node took it', () {
+      run((async, app, ble) {
+        final home = Address(Position.fromDegrees(50, 30), [9, 9, 9, 9, 9, 9]);
+        app.links.stopLooking();
+        async.flushMicrotasks();
+        String? told;
+        app.mailbox.tryHome(home).then((t) => told = t);
+        async.flushMicrotasks();
+        expect(
+          told,
+          'Waiting for a node to ask ${nodeLabel(home.id)} for your mail',
+        );
+        expect(app.session.file.outbox, isEmpty);
+        app.session.file.setStopped(false);
+        async.elapse(round);
+        expect(ble.connects, [strong]);
+        final f = app.session.file.outbox.single as OutFetch;
+        expect(f.dst.toString(), home.toString());
+        expect(f.command, isNull);
+        expect(f.state, OutState.taken);
+        expect(app.session.connected, isFalse);
+        expect(app.mailbox.tried!.waits, isFalse);
+
+        // A command to the home, likewise.
+        app.me.setHome(home);
+        async.flushMicrotasks();
+        app.mailbox.askList().then((t) => told = t);
+        async.flushMicrotasks();
+        expect(told, 'Your request waits for a node, then goes to your home');
+        expect(app.mailbox.commandWaits, isTrue);
+        // The ring's next read, as nothing waits in the queue meanwhile.
+        async.elapse(const Duration(minutes: 1));
+        expect(ble.connects, [strong, strong]);
+        final c = app.session.file.outbox.whereType<OutFetch>().last;
+        expect(c.command, isNotNull);
+        expect(c.state, OutState.taken);
+        expect(app.mailbox.commandWaits, isFalse);
+        expect(app.session.connected, isFalse);
+      });
+    });
   });
 
   group('the search with several paired nodes', () {

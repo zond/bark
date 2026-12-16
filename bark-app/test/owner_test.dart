@@ -281,6 +281,133 @@ void main() {
     });
   });
 
+  test('use my existing home with no node linked: it waits, said so, and '
+      'goes from the next node, whose answer makes it the home', () {
+    run((async, app) {
+      app.session.disconnect();
+      async.flushMicrotasks();
+      final fetches = app.session.file.outbox.whereType<OutFetch>();
+      final waits =
+          'Waiting for a node to ask ${nodeLabel(away.id)} for your '
+          'mail';
+      expect(said(async, app.mailbox.tryHome(away)), waits);
+      expect(fetches, isEmpty);
+      final t = app.mailbox.tried!;
+      expect(
+        (t.home.toString(), t.waits, t.over),
+        (away.toString(), true, false),
+      );
+      app.connectFake();
+      async.flushMicrotasks();
+      expect(fetches.single.dst.toString(), away.toString());
+      expect(app.mailbox.tried!.waits, isFalse);
+      async.elapse(answered);
+      expect(app.me.home.toString(), away.toString());
+      expect(app.mailbox.tried, isNull);
+      expect(news(app), '${nodeLabel(away.id)} is your home');
+    });
+  });
+
+  test('a command with no node linked waits and goes from the next node, '
+      'fetching the mail too', () {
+    run((async, app) {
+      final f = app.fakeNode!;
+      app.me.setHome(away);
+      async.flushMicrotasks();
+      said(async, app.mailbox.fetchNow());
+      async.elapse(answered);
+      expect(app.mailbox.isOwner, isTrue);
+      f.homeRecords.add(
+        FakeHomeRecord(2, List.filled(32, 2), tag: 5, name: 'Bo'),
+      );
+      app.session.disconnect();
+      async.flushMicrotasks();
+      final fetches = app.session.file.outbox.whereType<OutFetch>();
+      final before = fetches.length;
+      expect(
+        said(async, app.mailbox.askList()),
+        'Your request waits for a node, then goes to your home',
+      );
+      // Fetch my mail too waits, in the same fetch.
+      said(async, app.mailbox.fetchNow());
+      expect((app.mailbox.commandWaits, app.mailbox.fetchQueued), (true, true));
+      expect(fetches.length, before);
+      app.connectFake();
+      async.flushMicrotasks();
+      expect(fetches.length, before + 1);
+      expect(fetches.last.command, isNotNull);
+      expect(
+        (app.mailbox.commandWaits, app.mailbox.fetchQueued, app.me.fetchQueued),
+        (false, false, false),
+      );
+      async.elapse(answered);
+      expect(app.mailbox.listed!.map((r) => r.name), ['Me', 'Bo']);
+      expect(fetches.length, before + 1);
+    });
+  });
+
+  test('an ask that waits goes once it no longer means what was asked: a '
+      'home set, the home changed, the identity replaced', () {
+    run((async, app) {
+      final other = Address(Position.fromDegrees(50.7, 30.7), [
+        8,
+        8,
+        8,
+        8,
+        8,
+        8,
+      ]);
+      final fetches = app.session.file.outbox.whereType<OutFetch>();
+      void unlinked() {
+        app.session.disconnect();
+        async.flushMicrotasks();
+      }
+
+      // A home named, then one set another way.
+      unlinked();
+      said(async, app.mailbox.tryHome(away));
+      expect(app.mailbox.tried!.waits, isTrue);
+      app.me.setHome(other);
+      async.flushMicrotasks();
+      expect(app.mailbox.tried, isNull);
+      expect(app.mailbox.commandWaits, isFalse);
+      app.connectFake();
+      async.flushMicrotasks();
+      expect(fetches, isEmpty);
+      expect(
+        app.session.log.map((l) => l.text),
+        contains('Fetch: an ask dropped, as the home or identity changed'),
+      );
+
+      // A command for a home the person no longer has.
+      unlinked();
+      said(async, app.mailbox.askList());
+      expect(app.mailbox.commandWaits, isTrue);
+      app.me.setHome(away);
+      async.flushMicrotasks();
+      expect(
+        (app.mailbox.commandWaits, app.mailbox.fetchQueued),
+        (false, false),
+      );
+      app.connectFake();
+      async.flushMicrotasks();
+      expect(fetches, isEmpty);
+
+      // A home named by the identity replaced.
+      unlinked();
+      app.me.setHome(null);
+      async.flushMicrotasks();
+      said(async, app.mailbox.tryHome(away));
+      expect(app.mailbox.tried!.waits, isTrue);
+      app.me.restore(Uint8List.fromList(List.filled(16, 3)));
+      async.flushMicrotasks();
+      expect(app.mailbox.tried, isNull);
+      app.connectFake();
+      async.flushMicrotasks();
+      expect(fetches, isEmpty);
+    });
+  });
+
   test('a home that says it was removed: no home, the person told, and the '
       'card without it goes to the contacts', () {
     run((async, app) {
