@@ -89,6 +89,7 @@ default = [
     "derive",
     "default-packet-pool",
     "extended-advertising",
+    "gatt-client",
     "l2cap-channels",
 ]
 default-packet-pool = []
@@ -116,6 +117,7 @@ defmt = [
 derive = ["trouble-host-macros"]
 extended-advertising = []
 gatt = []
+gatt-client = ["gatt"]
 gatt-client-notification-max-subscribers-1 = []
 gatt-client-notification-max-subscribers-128 = []
 gatt-client-notification-max-subscribers-16 = []

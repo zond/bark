@@ -609,7 +609,7 @@ impl<'stack, P: PacketPool> Connection<'stack, P> {
         self.manager.next_gatt(self.index).await
     }
 
-    #[cfg(feature = "gatt")]
+    #[cfg(feature = "gatt-client")]
     pub(crate) async fn next_gatt_client(&self) -> Option<Pdu<P::Packet>> {
         self.manager.next_gatt_client(self.index).await
     }

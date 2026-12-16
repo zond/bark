@@ -142,6 +142,14 @@ without the `central` feature, 6 KB the image has no room for
   types (`AttServer`, `AttCfm`) rather than through `Att`, whose encoding
   holds the client's requests too, which then only a GATT client links
   in. The bytes sent are the same: 536 B of flash less.
+- `Cargo.toml`, `src/gatt.rs`, `src/connection.rs`,
+  `src/connection_manager.rs` and `src/host.rs`: a feature, `gatt-client`,
+  among the defaults, for the GATT client. Without it a link has no queue
+  for the client's PDUs, and a server PDU from the peer, which answers no
+  request the node sent, is dropped, but for an indication, which is
+  still confirmed (Vol 3 Part F §3.4.7.2), and an MTU exchange's response,
+  whose MTU is still taken. The firmware builds without it: 280 B of flash
+  and 1 504 B of static RAM less.
 - The unit tests of `pairing` and `pairing::peripheral` pair against the
   central's side, so they run only with `central`.
 

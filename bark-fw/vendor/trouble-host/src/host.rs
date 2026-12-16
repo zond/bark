@@ -923,7 +923,7 @@ where
                 } else if let Ok(att::Att::Server(AttServer::Response(att::AttRsp::ExchangeMtu { mtu }))) = a {
                     debug!("[host] remote agreed att MTU of {}", mtu);
                     self.state.connections.exchange_att_mtu(acl.handle(), mtu);
-                    #[cfg(feature = "gatt")]
+                    #[cfg(feature = "gatt-client")]
                     self.state.connections.post_gatt_client(acl.handle(), pdu)?;
                 } else {
                     #[cfg(feature = "gatt")]
@@ -950,9 +950,12 @@ where
                             self.state.connections.try_outbound(acl.handle(), Pdu::new(buf, len))?;
 
                             // Also queue the indication for the GATT client if possible
+                            #[cfg(feature = "gatt-client")]
                             let _ = self.state.connections.post_gatt_client(acl.handle(), pdu);
                         }
+                        // Without a client, no request was sent that a response answers.
                         Ok(att::Att::Server(_)) => {
+                            #[cfg(feature = "gatt-client")]
                             if let Err(e) = self.state.connections.post_gatt_client(acl.handle(), pdu) {
                                 return Err(Error::OutOfMemory);
                             }

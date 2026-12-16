@@ -263,7 +263,7 @@ impl<'d, P: PacketPool> ConnectionManager<'d, P> {
         Err(Error::NotFound)
     }
 
-    #[cfg(feature = "gatt")]
+    #[cfg(feature = "gatt-client")]
     pub(crate) fn post_gatt_client(&self, handle: ConnHandle, pdu: Pdu<P::Packet>) -> Result<(), Error> {
         for entry in self.connections.borrow().iter() {
             if matches!(entry.state, ConnectionState::Connecting | ConnectionState::Connected) && handle == entry.handle
@@ -275,7 +275,7 @@ impl<'d, P: PacketPool> ConnectionManager<'d, P> {
         Err(Error::NotFound)
     }
 
-    #[cfg(feature = "gatt")]
+    #[cfg(feature = "gatt-client")]
     pub(crate) async fn next_gatt_client(&self, index: u8) -> Option<Pdu<P::Packet>> {
         poll_fn(|cx| {
             let mut connections = self.connections.borrow_mut();
@@ -485,8 +485,11 @@ impl<'d, P: PacketPool> ConnectionManager<'d, P> {
                 #[cfg(feature = "gatt")]
                 {
                     storage.gatt.clear();
-                    storage.gatt_client.clear();
-                    storage.gatt_client_waker.wake();
+                    #[cfg(feature = "gatt-client")]
+                    {
+                        storage.gatt_client.clear();
+                        storage.gatt_client_waker.wake();
+                    }
                     storage.indication_in_flight = false;
                     storage.indication_cfm_received = false;
                     storage.indication_slot_waker.wake();
@@ -1243,9 +1246,9 @@ pub struct ConnectionStorage<P> {
     pub reassembly: PacketReassembly<P>,
     #[cfg(feature = "gatt")]
     pub gatt: GattChannel<P>,
-    #[cfg(feature = "gatt")]
+    #[cfg(feature = "gatt-client")]
     pub(crate) gatt_client: GattChannel<P>,
-    #[cfg(feature = "gatt")]
+    #[cfg(feature = "gatt-client")]
     pub(crate) gatt_client_waker: WakerRegistration,
     #[cfg(feature = "gatt")]
     pub(crate) indication_in_flight: bool,
@@ -1360,9 +1363,9 @@ impl<P> ConnectionStorage<P> {
             events: EventChannel::new(),
             #[cfg(feature = "gatt")]
             gatt: GattChannel::new(),
-            #[cfg(feature = "gatt")]
+            #[cfg(feature = "gatt-client")]
             gatt_client: GattChannel::new(),
-            #[cfg(feature = "gatt")]
+            #[cfg(feature = "gatt-client")]
             gatt_client_waker: WakerRegistration::new(),
             #[cfg(feature = "gatt")]
             indication_in_flight: false,
