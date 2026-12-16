@@ -305,7 +305,7 @@ async fn fixed(f: Fix, state: State, read: Instant) -> State {
     signal(f.signal());
     let Some(position) = f.position else {
         if state != State::Searching {
-            log::info!("gps: no fix, searching");
+            log::info!("gps: fix lost");
             note("searching");
         }
         lose(state);
@@ -316,7 +316,7 @@ async fn fixed(f: Fix, state: State, read: Instant) -> State {
     let Some(checked) = f.checked(read) else {
         if state != State::Dropped {
             log::warn!(
-                "gps: fix dropped, mean c/n0 {} dB-Hz under the floor, {}",
+                "gps: fix dropped, c/n0 {} under {}",
                 c.mean,
                 bark_driver::gnss::CN0_FLOOR
             );

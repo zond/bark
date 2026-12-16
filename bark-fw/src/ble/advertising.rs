@@ -83,11 +83,7 @@ pub(super) async fn advertise<'v, 's>(
             },
         )
         .await?;
-    log::info!(
-        "ble: advertising every {} us, public {}",
-        ADV_UNITS * 625,
-        public
-    );
+    log::info!("ble: advertising, public {}", public);
     let conn = advertiser.accept().await?;
     let p = conn.params();
     // The record whose bond's identity, by its address or its IRK, is

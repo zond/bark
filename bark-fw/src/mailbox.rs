@@ -145,7 +145,7 @@ pub fn arrive(msg_id: WireId, payload: &[u8]) -> Option<Arrival> {
             ..
         }) => {
             log::info!(
-                "mailbox: fetch id={:08x} taken for record {}, whose home was removed: told so, nothing run",
+                "mailbox: fetch id={:08x} record {}: home removed, nothing run",
                 msg_id.0,
                 person
             );
@@ -155,7 +155,7 @@ pub fn arrive(msg_id: WireId, payload: &[u8]) -> Option<Arrival> {
             person, command, ..
         }) => {
             log::info!(
-                "mailbox: fetch id={:08x} taken for record {}, command {:?}",
+                "mailbox: fetch id={:08x} record {} {:?}",
                 msg_id.0,
                 person,
                 command.map(|c| c.op())

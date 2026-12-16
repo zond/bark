@@ -174,7 +174,7 @@ pub(super) fn resolving_list() {
     match (status, usize::from(size) >= RECORDS) {
         (0, true) => {}
         (0, false) => log::error!(
-            "ble: resolving list holds {} keys, the {} records need {}: phones past it are not known by their address",
+            "ble: resolving list holds {} keys, the {} records need {}: phones past it go unknown",
             size,
             RECORDS,
             RECORDS

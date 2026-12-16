@@ -728,7 +728,7 @@ pub fn as_built(stored: Option<Stored>) -> Option<Stored> {
 pub fn config(stored: Option<Stored>, reset: bark_fw_logic::reset::Cause) -> Config {
     let built = BUILT;
     if built.is_none() {
-        log::warn!("no BARK_LAT/BARK_LON at build time: no place until a fix");
+        log::warn!("no built-in place: none until a fix");
     }
     let position = built.unwrap_or_default();
     let own_reboot = reset.own() && !PERSON_BOOT;

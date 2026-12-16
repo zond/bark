@@ -715,7 +715,7 @@ A bench build, version 0, takes any signed version.
    that copy at its next try (roadmap D308). A chip that fails before
    the swap's first copy is marked done cancels the swap, its header
    struck, and the running firmware logs `update: the loader refused the
-   staged image: the external flash failed before the swap began`.
+   staged image: flash failed before the swap`.
    The previous image ends on the external flash, ready for the swap
    back. Each of the 227 pages costs an internal erase of 85 ms and 1024
    word writes of 41 µs (nRF52840 Product Specification, NVMC), an
@@ -790,8 +790,8 @@ word `FROM_MESH` after the bench loader's, logs `update: version N on
 trial: it confirms once it hears a node, within 585 s`, and confirms
 only at the core's `AppEvent::Heard`, the first frame from another node
 that decodes, through the MPSL's flash timeslots (`update::trial`),
-logging `update: version N confirmed, a node heard S s after its
-start`; with none 585.9 s after its start
+logging `update: version N confirmed, a node heard at S s`, S
+seconds after its start; with none 585.9 s after its start
 (`bark_proto::update::heard_within`) it logs `heard no node within 585
 s` and resets itself. From the confirmation on it feeds the watchdog
 twice a period, since a started watchdog cannot be stopped before a
@@ -887,9 +887,9 @@ update: receiving version=8 length=394112 from the phone
 update: link closed with 120960 bytes of version 8 held
 update: version 8 dropped with 120960 of 394112 bytes held: no paired phone linked for 600 s
 update: staged version=8, all 394112 bytes held; commit next
-update: committed version=8 length=394112: the loader swaps it in at the next boot
+update: committed version=8 length=394112; swapped in at the next boot
 update: reboot into version 8 asked by the phone
-update: closing for the reboot: the node sends nothing but its ACKs and the attempt under way
+update: closing for the reboot: ACKs only
 ble: disconnected 0x16
 reboot
 ```
@@ -900,8 +900,7 @@ the mesh, below). The node takes no link from the answer to the reset.
 A reboot with no image committed goes the same way into the image the
 node runs, on any power. If the battery falls to the low level after
 the answer to a reboot into a swap, the node drops it, `update: the
-reboot a phone asked for dropped: no swap on battery at or below the
-low level`, and opens again; Update reads refused, battery.
+phone's reboot dropped: battery low`, and opens again; Update reads refused, battery.
 
 and a refusal as `update: begin refused=Version { running: 8, staged: 8 }`,
 `update: begin refused=Signature(Unsigned)`,
@@ -967,7 +966,7 @@ confirmed itself.
   header, nor does a swap back onto such an image, so such a node serves
   nothing until it takes an image over the mesh or the phone; nor does
   one whose header no key it holds verifies, `update: the running image's
-  header proves nothing here (...)`, but in the bench build, which serves
+  header unproven (...)`, but in the bench build, which serves
   it as a forger would (Bench build, below).
 - *What it seeks.* When the core offers a neighbour's image, the node's
   policy takes it if the version is above its own, the key the heartbeat
@@ -1081,16 +1080,15 @@ confirmed itself.
   waits, counted once from then, for an exchange with a phone half done
   at most 30 s (`install::EXCHANGE_WAIT_MS`; `ble::doing`: a write not
   yet answered or its reply not yet sent, a notification not yet sent,
-  a pairing). Then it closes, `update: closing for the reboot: the node
-  sends nothing but its ACKs and the attempt under way`, places nothing
+  a pairing). Then it closes, `update: closing for the reboot: ACKs
+  only`: it sends nothing but its ACKs and the attempt under way, places nothing
   more in the mailbox, and reboots once the core has closed
   (`Node::closed`: no attempt of its own on the air or awaiting its ACK,
   and no ACK owed) and the mailbox's write under way is done and
   confirmed, at most 72 ms from the close (`install::WRITE_WAIT_MS`: one
   confirmed late would be placed twice), at most 498.5 ms in all; an exchange a phone begins
   meanwhile is cut by the reset. Power that stops allowing the swap
-  opens it again, `update: the power allows no swap: open until it
-  does`. What the core still holds then goes into the carried region of
+  opens it again, `update: no swap on this power; open`. What the core still holds then goes into the carried region of
   the external flash, `carry: id=... kept across the reboot` for each,
   and after the reboot, once the tables are back, into the core where it
   was, with its count, its parent and its age, `carry: N messages put
@@ -1102,8 +1100,7 @@ confirmed itself.
   nothing to keep; N slots erased`, so that a later reset puts back that
   message at most (`src/carry.rs`, roadmap D201). Its neighbour table
   and its message records go last
-  into the tables region, `tables: N neighbours and M records kept
-  across the reboot`, and at the first boot of the new image back to the
+  into the tables region, `tables: N neighbours, M records kept`, and at the first boot of the new image back to the
   core, aged by the time away, `tables: N of N neighbours and M of M
   records back, T ms away at most`, then the region is erased
   (`src/tables.rs`, roadmap D180). The tables' header also keeps each
@@ -1198,9 +1195,9 @@ B: update: table of version 8 proven
 B: update: gathering version=8 blocks=31 (Started)
 B: update: block 1 of version 8 decoded and written, 2 of 31
 B: update: block 7 failed its check; gathered again
-B: update: version=8 length=471064 whole and checked: the loader swaps it in at the next boot
+B: update: version=8 length=471064 whole and checked; swapped in at the next boot
 B: update: about to reboot: the node takes no message from its application
-B: update: closing for the reboot: the node sends nothing but its ACKs and the attempt under way
+B: update: closing for the reboot: ACKs only
 B: update: rebooting into version 8: the core has closed
 B: reboot
 B: update: version 8 confirmed
@@ -1235,9 +1232,9 @@ A, given `v9.uf2`, boots with no swap and hears as any node. B gathers
 version 9 and reboots into it:
 
 ```
-B: update: version 9 on trial: it confirms once it hears a node, within 585 s
+B: update: version 9 on trial, 585 s to hear a node
 B: bench image: deaf to every frame until the next reset
-B: update: version 9 heard no node within 585 s; resetting so that the loader swaps the previous image back
+B: update: version 9 heard no node within 585 s; resetting
 B: reboot
 B: update: the new image did not confirm itself, or the swap did not copy it whole; version 8 is back
 B: update: version 9 given up: never gathered again
@@ -1593,7 +1590,7 @@ if it holds fewer keys than the 8 records need.
 The log says `ble: pairing, the code shown: 123456`, so that a host on
 the node's cable pairs without its screen being read; then `ble: paired,
 Added(2), phone ..`, `Again(..)` or `Took(..)`, `ble: pairing refused,
-every record in use; the screen says PHONES FULL` or `ble: pairing
+phones full` (the screen says `PHONES FULL`) or `ble: pairing
 failed ..`, and at boot `phones: 2 paired, 3 kept, room 5, public true`
 and `ble: record 0 number 1 table seen at version 1, ..` for each
 record with a bond; each names its phone by its identity address, kind
@@ -1661,9 +1658,8 @@ and the person's name after it, which its record keeps. Node says the
 oldest app version the node serves, its own (`bark_link::OLDEST`). An
 app and the node that do not serve each other, one's version below the
 other's oldest, get the ATT error 0x82 for Recipient's write and the
-link ends, the log saying `ble: the app in slot 1 speaks link version 3
-and serves nodes from version 3; this node speaks 2 and serves apps from
-2: they do not serve each other, closed` (spec "Phone link", Versions;
+link ends, the log saying `ble: app in slot 1 link 3 oldest 3, node link 2
+oldest 2: closed` (spec "Phone link", Versions;
 roadmap D177). Each link is
 served by a task of its own (`slot`), so that its future lies in static
 storage and the stack holds one poll at a time; one slot advertises at a

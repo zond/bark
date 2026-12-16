@@ -196,8 +196,7 @@ pub(super) fn write_recipient(
     };
     if !r.compatible() {
         log::warn!(
-            "ble: the app in slot {} speaks link version {} and serves nodes from version {}; \
-this node speaks {} and serves apps from {}: they do not serve each other, closed",
+            "ble: app in slot {} link {} oldest {}, node link {} oldest {}: closed",
             from.slot,
             r.version,
             r.oldest,
@@ -294,11 +293,7 @@ pub(super) fn write_home(
     };
     let now = crate::phones::with(|p| p.set_home(i, key, sent));
     if now != i {
-        log::info!(
-            "ble: record {} joins the home record {} left by its person's phone",
-            i,
-            now
-        );
+        log::info!("ble: record {} joins home record {}", i, now);
         LINK.lock(|l| l.borrow_mut().phones[from.slot].record = Some(now));
     }
     crate::node::WAKE.mailbox_changed();

@@ -98,7 +98,7 @@ pub fn reboot_now(asked: Asked) {
 /// The power for the swap of the reboot a phone asked for went after the
 /// answer: the ask is dropped, and the phone told when it links again.
 pub fn reboot_dropped() {
-    log::warn!("update: the reboot a phone asked for dropped: no swap on battery at or below the low level");
+    log::warn!("update: the phone's reboot dropped: battery low");
     ASKED.lock(|a| a.set(None));
     DROPPED.lock(|d| d.set(true));
     crate::ble::advertise_anew();
@@ -275,7 +275,7 @@ impl Phone {
         match super::commit(&mut self.staging, power).await {
             Ok(h) => {
                 log::info!(
-                    "update: committed version={} length={}: the loader swaps it in at the next boot",
+                    "update: committed version={} length={}; swapped in at the next boot",
                     h.version,
                     h.length
                 );
@@ -319,7 +319,7 @@ impl Phone {
             });
         }
         log::warn!(
-            "update: reboot refused=BatteryLow battery_mv={}: no swap on battery at or below the low level",
+            "update: reboot refused=BatteryLow battery_mv={}",
             power.battery_mv
         );
         Err(self.refuse(Refusal::Battery))
