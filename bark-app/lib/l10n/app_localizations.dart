@@ -892,7 +892,7 @@ abstract class AppLocalizations {
   /// **'No place yet: this node needs a GPS fix or a map point before it can send.'**
   String get statusNoPlace;
 
-  /// Under how the connected node fares: its memory chip did not answer when it started, so it still passes messages on but keeps no mail and takes no new firmware.
+  /// Under how the connected node fares: its memory chip does not work, as it did not answer when the node started or failed to store mail since, so the node still passes messages on but keeps no mail.
   ///
   /// In en, this message translates to:
   /// **'Memory chip not working. No mailbox or updates on this node.'**
@@ -4029,7 +4029,7 @@ abstract class AppLocalizations {
   /// **'A home must stay on power in one place.'**
   String get homeNeedsPower;
 
-  /// Why the node the phone is on cannot be a home: its memory chip, where a home keeps its mail, did not answer when it started.
+  /// Why the node the phone is on cannot be a home, shown on the person's own home too: its memory chip, where a home keeps its mail, does not work.
   ///
   /// In en, this message translates to:
   /// **'A home needs a working memory chip.'**

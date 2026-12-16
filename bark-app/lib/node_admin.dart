@@ -149,18 +149,22 @@ class NodeAdmin {
   /// theirs. With none, a phone paired with the node removed the home
   /// (spec "Phone link", Phones), and the person is told rather than
   /// overruled. While the records are unknown, their read having failed,
-  /// nothing is written or said.
+  /// nothing is written or said; nor on a node whose flash fails, which
+  /// is nobody's home while its records keep the key (spec "Phone link",
+  /// Home).
   Future<void> keepHome(NodeLink link, NodeInfo n, int? tag) async {
     try {
-      var key = homeKey?.call(n);
+      var key = n.flashFails ? null : homeKey?.call(n);
       final rs = phones;
       if (key != null) {
         final h = await link.readHome();
+        // The flash may have failed since Node was read.
+        final fails = !h.mine && (await _readNode(link)).flashFails;
         final kept =
             rs != null &&
             rs.any((r) => r.home && !r.mine && r.tag != null && r.tag == tag);
-        if (h.mine || !kept) key = null;
-        if (!h.mine && rs != null && !kept) _homeTaken();
+        if (h.mine || !kept || fails) key = null;
+        if (!h.mine && rs != null && !kept && !fails) _homeTaken();
       }
       if (key != null) await link.setHome(await _homeSet(key));
       nodeHome = await link.readHome();
@@ -173,6 +177,15 @@ class NodeAdmin {
       session.note('Home: $e');
     }
     session.changed();
+  }
+
+  /// Reads Node again, and keeps it while `link` is the session's.
+  Future<NodeInfo> _readNode(NodeLink link) async {
+    final n = await link.readNode();
+    if (session.link == link && listEquals(n.id, session.node?.id)) {
+      session.node = n;
+    }
+    return n;
   }
 
   void _homeTaken() {
@@ -221,15 +234,18 @@ class NodeAdmin {
           '${all.where((r) => r.home).length} homes',
         );
         if (nodeHome != null) {
-          final n = await link.readNode();
-          if (session.link == link && listEquals(n.id, session.node?.id)) {
-            session.node = n;
-          }
+          // Home before Node: a flash that fails reads as no home, and
+          // Node, read after, then says why.
           final h = await link.readHome();
+          final n = await _readNode(link);
           if (session.link == link) {
             // A phone paired with the node removed the home while this
             // one was linked.
-            final taken = nodeHome!.mine && !h.mine && homeKey?.call(n) != null;
+            final taken =
+                nodeHome!.mine &&
+                !h.mine &&
+                !n.flashFails &&
+                homeKey?.call(n) != null;
             nodeHome = h;
             if (taken) _homeTaken();
           }

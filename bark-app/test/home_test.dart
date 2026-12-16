@@ -419,6 +419,82 @@ void main() {
     });
   });
 
+  test('a home whose flash fails is not called removed, nor written, at the '
+      'next link', () {
+    // As the flash fails at boot, and as it fails between the reads of
+    // Node and Home as the phone links.
+    for (final since in [false, true]) {
+      run((async, app) {
+        final f = app.fakeNode!;
+        said(async, app.mailbox.makeHome(app.session.address!));
+        app.session.disconnect();
+        async.flushMicrotasks();
+        if (since) {
+          f.onPhonesRead = () => f.flashFails = true;
+        } else {
+          f.flashFails = true;
+        }
+        app.connectFake();
+        async.flushMicrotasks();
+        expect(app.session.node!.flashFails, isTrue);
+        expect(app.session.notice, isNull);
+        expect(app.mailbox.homeKeyGone, isFalse);
+        expect(f.homeKeyChanges, 1);
+        expect(log(app), isNot(contains(contains('Home: ATT error'))));
+      });
+    }
+  });
+
+  test('a flash that fails while the phone is linked is not called a home '
+      'removed', () {
+    run((async, app) {
+      final f = app.fakeNode!;
+      said(async, app.mailbox.makeHome(app.session.address!));
+      f.flashFails = true;
+      // Home and Node are read again as the records change.
+      f.others.add(const PhoneRecord(number: 2, paired: true, name: 'Bo'));
+      f.changed();
+      async.elapse(const Duration(seconds: 1));
+      expect(app.session.admin.nodeHome!.mine, isFalse);
+      expect(app.session.node!.flashFails, isTrue);
+      expect(app.session.notice, isNull);
+      expect(app.mailbox.homeKeyGone, isFalse);
+      app.session.disconnect();
+      async.flushMicrotasks();
+      app.connectFake();
+      async.flushMicrotasks();
+      expect(app.session.notice, isNull);
+      expect(app.mailbox.homeKeyGone, isFalse);
+      expect(f.homeKeyChanges, 1);
+    });
+  });
+
+  test('a home another phone of the person holds is not written to a node '
+      'whose flash fails', () {
+    run((async, app) {
+      final f = app.fakeNode!;
+      said(async, app.mailbox.makeHome(app.session.address!));
+      app.session.disconnect();
+      async.flushMicrotasks();
+      f.homeKey = null;
+      f.others.add(
+        PhoneRecord(
+          number: 9,
+          home: true,
+          tag: recipientTag(sodium, app.me.identity, f.nodeId),
+        ),
+      );
+      f.flashFails = true;
+      app.connectFake();
+      async.flushMicrotasks();
+      expect(f.homeKey, isNull);
+      expect(log(app), isNot(contains(contains('the key written'))));
+      expect(log(app), isNot(contains(contains('Home: ATT error'))));
+      expect(app.session.notice, isNull);
+      expect(app.mailbox.homeKeyGone, isFalse);
+    });
+  });
+
   test('another person\'s home is someone else\'s, with no key to clear', () {
     run((async, app) {
       app.fakeNode!.others.add(const PhoneRecord(number: 2, home: true));

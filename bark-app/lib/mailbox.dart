@@ -545,7 +545,7 @@ class Mailbox extends ChangeNotifier {
     final a = s.address;
     if (!s.connected || s.guest || a == null) return tr.mailboxNotPaired;
     if (!canBeHome(s.status, s.node)) {
-      return s.node?.noFlash ?? false
+      return s.node?.flashFails ?? false
           ? tr.homeNeedsFlash
           : tr.mailboxNeedsPower;
     }

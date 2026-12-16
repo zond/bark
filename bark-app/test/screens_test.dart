@@ -840,14 +840,14 @@ void main() {
     const line = 'Memory chip not working. No mailbox or updates on this node.';
     const home = 'A home needs a working memory chip.';
     final make = find.widgetWithText(FilledButton, 'Set home');
-    for (final noFlash in [true, false]) {
+    for (final flashFails in [true, false]) {
       final app = await model(t);
       app.fakeNode = FakeNode(
         now: app.now,
         sodium: sodium,
         app: app.me.identity,
         mailbox: app.me.keys.mailbox,
-      )..noFlash = noFlash;
+      )..flashFails = flashFails;
       await app.connectFake();
       app.fakeNode!.changed();
       await t.pump();
@@ -858,18 +858,48 @@ void main() {
         scrollable: find.byType(Scrollable).first,
       );
       await t.pump();
-      expect(find.text(line), noFlash ? findsOneWidget : findsNothing);
-      expect(find.text(home), noFlash ? findsOneWidget : findsNothing);
+      expect(find.text(line), flashFails ? findsOneWidget : findsNothing);
+      expect(find.text(home), flashFails ? findsOneWidget : findsNothing);
       expect(
         find.text('A home must stay on power in one place.'),
         findsNothing,
       );
-      expect(t.widget<FilledButton>(make).enabled, !noFlash);
+      expect(t.widget<FilledButton>(make).enabled, !flashFails);
       await t.pumpWidget(const SizedBox());
       await app.session.disconnect();
       await t.pump();
       app.disposeWithNode();
     }
+  });
+
+  testWidgets('the person\'s home whose memory chip fails says so, and is '
+      'not called removed', (t) async {
+    const line = 'Memory chip not working. No mailbox or updates on this node.';
+    const home = 'A home needs a working memory chip.';
+    final app = await model(t);
+    await app.connectFake();
+    final f = app.fakeNode!;
+    await t.runAsync(() => app.mailbox.makeHome(app.session.address!));
+    await app.session.disconnect();
+    f.flashFails = true;
+    await app.connectFake();
+    await t.pumpWidget(MaterialApp(home: SettingsScreen(app)));
+    await t.pump();
+    await t.scrollUntilVisible(
+      find.text(home),
+      100,
+      scrollable: find.byType(Scrollable).first,
+    );
+    await t.pump();
+    expect(find.text(line), findsOneWidget);
+    expect(find.text(home), findsOneWidget);
+    expect(find.widgetWithText(FilledButton, 'Set home'), findsNothing);
+    expect(find.textContaining('no longer keeps your mail'), findsNothing);
+    expect(app.session.notice, isNull);
+    await t.pumpWidget(const SizedBox());
+    await app.session.disconnect();
+    await t.pump();
+    app.disposeWithNode();
   });
 
   testWidgets('this node\'s place says where it comes from, a sleepy '

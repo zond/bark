@@ -36,7 +36,9 @@ class HomeSection extends StatelessWidget {
     final here = paired ? s.address : guest?.address;
     final atHome = paired ? app.mailbox.atHome : app.mailbox.guestAtHome;
     final homeable = paired ? canBeHome(st, s.node) : guest?.homeable ?? false;
-    final noFlash = paired ? s.node?.noFlash ?? false : guest?.noFlash ?? false;
+    final flashFails = paired
+        ? s.node?.flashFails ?? false
+        : guest?.flashFails ?? false;
     final full = guest?.room == 0;
     return [
       SettingsHeading(tr.homeNode, help: tr.homeHelp),
@@ -46,10 +48,12 @@ class HomeSection extends StatelessWidget {
           padding: const EdgeInsets.only(top: 8),
           child: Text(paired ? tr.homeNoPlaceSetIt : tr.homeNoPlace),
         ),
-      if (here != null && !atHome && !homeable)
+      // The person's home too, as a flash that fails keeps their mail no
+      // more.
+      if (here != null && (flashFails || !atHome && !homeable))
         Padding(
           padding: const EdgeInsets.only(top: 8),
-          child: Text(noFlash ? tr.homeNeedsFlash : tr.homeNeedsPower),
+          child: Text(flashFails ? tr.homeNeedsFlash : tr.homeNeedsPower),
         ),
       if (app.mailbox.homeKeyGone)
         Padding(
