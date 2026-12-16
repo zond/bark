@@ -2088,6 +2088,15 @@
     "description": "While the home named with homeUseExisting has not answered.",
     "placeholders": {"node": {"type": "String", "example": "ID FA4E00000001"}}
   },
+  "homeAskWaits": "Waiting for a node to ask {node} for your mail",
+  "@homeAskWaits": {
+    "description": "Use my existing home was pressed with no node linked: the home named is asked from the next node the phone links to. Told at the press and shown until then.",
+    "placeholders": {"node": {"type": "String", "example": "ID FA4E00000001"}}
+  },
+  "homeCommandWaits": "Your request waits for a node, then goes to your home",
+  "@homeCommandWaits": {
+    "description": "The owner asked something of their home (list, remove, make owner, share) with no node linked: it goes from the next node the phone links to. Told at the press and shown until then; no other request is offered meanwhile."
+  },
   "homeLeaving": "Leaving {node}: it sends you its mail, then forgets you.",
   "@homeLeaving": {
     "description": "The person's old home, being left; 'it' is that node.",
@@ -2206,7 +2215,6 @@
     "placeholders": {"node": {"type": "String", "example": "ID FA4E00000001"}}
   },
   "mailboxHasHome": "You have a home already",
-  "mailboxConnectFirst": "Connect to a node first",
   "mailboxAsking": "Asking {node} for your mail",
   "@mailboxAsking": {
     "placeholders": {"node": {"type": "String", "example": "ID FA4E00000001"}}

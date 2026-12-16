@@ -92,7 +92,10 @@ List<RecordAction> actionsOn(
   required bool home,
   required bool atNode,
 }) {
-  if (!atNode && !app.mailbox.isOwner) return const [];
+  // From away, one command waits for a node at a time.
+  if (!atNode && (!app.mailbox.isOwner || app.mailbox.commandWaits)) {
+    return const [];
+  }
   return [
     if (!r.mine && (home || atNode)) RecordAction.remove,
     if (home && !r.owner && (atNode || !r.mine)) RecordAction.makeOwner,

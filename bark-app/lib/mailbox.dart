@@ -21,6 +21,15 @@ import 'outgoing.dart';
 import 'sending.dart';
 import 'session.dart';
 
+/// A fetch the person asked for with no node linked to send it from: to
+/// `home`, with `command` or none, made by the identity `identity`.
+typedef _Ask = ({
+  String identity,
+  Address home,
+  Command? command,
+  String? about,
+});
+
 class Mailbox extends ChangeNotifier {
   final Sodium sodium;
   final Session session;
@@ -158,32 +167,111 @@ class Mailbox extends ChangeNotifier {
     if (session.sending.fetchWaiting != null) return tr.mailboxStillWaiting;
     final here = session.address;
     if (here == null) return tr.mailboxNoPlace;
-    session.sending.fetchNews = null;
-    await messenger.fetch(here);
+    await _fetch(here);
     return tr.mailboxFetching;
   }
 
-  /// Sends the queued fetch once a node is linked and has an address,
-  /// from it; at the home there is nothing to fetch, as the mail is in
-  /// its inbox here.
+  /// Fetches from the home, or `to`, to `here`; the news of the fetch
+  /// before is old then.
+  Future<void> _fetch(
+    Address here, {
+    Address? to,
+    Command? command,
+    String? about,
+  }) {
+    session.sending.fetchNews = null;
+    return messenger.fetch(here, to: to, command: command, about: about);
+  }
+
+  /// A fetch waits for a node to send it from: the person's Fetch my mail,
+  /// or a command to the home ([commandWaits]), which fetches the mail
+  /// too.
+  bool get fetchQueued => me.fetchQueued || commandWaits;
+
+  /// What the person asked of a home while no node was linked ([tryHome],
+  /// [_command]), sent from the next ([sendQueuedFetch]). Kept only in
+  /// this run of the app; one at a time, as no second is offered while it
+  /// waits.
+  _Ask? _ask;
+
+  /// [_ask] while it still means what the person asked: the identity is
+  /// the one that asked, and a home named waits while there is none, a
+  /// command while the home is the one it was for.
+  _Ask? get _waiting {
+    final a = _ask, h = me.home;
+    if (a == null || a.identity != me.key) return null;
+    if (a.command == null) return h == null ? a : null;
+    return h != null && hex(h.id) == hex(a.home.id) ? a : null;
+  }
+
+  /// A command to the home waits for a node; no other is offered
+  /// meanwhile.
+  bool get commandWaits => _waiting?.command != null;
+
+  /// Sends `a` from the node the phone is on, or, with none linked, keeps
+  /// it for the next ([sendQueuedFetch]); says `sent` or `waits`.
+  Future<String> _askHome(
+    _Ask a, {
+    required String sent,
+    required String waits,
+  }) async {
+    if (!session.connected) {
+      _ask = a;
+      notifyListeners();
+      return waits;
+    }
+    final here = session.address;
+    if (here == null) return tr.mailboxNoPlace;
+    await _send(a, here);
+    return sent;
+  }
+
+  /// A command goes to the home as it is now, which may have moved.
+  Future<void> _send(_Ask a, Address here) => _fetch(
+    here,
+    to: a.command == null ? a.home : null,
+    command: a.command,
+    about: a.about,
+  );
+
+  /// Sends what waits for a node once one is linked and has an address,
+  /// from it: what the person asked ([_ask]), which fetches the mail too,
+  /// or else the queued fetch. An ask that no longer means what was asked
+  /// goes; at the home a queued fetch goes too, as the mail is in its
+  /// inbox here.
   Future<void> sendQueuedFetch() =>
       _fetchSend ??= _sendFetch().whenComplete(() => _fetchSend = null);
 
   Future<void> _sendFetch() async {
-    if (!me.fetchQueued || !session.connected) return;
+    if (!session.connected) return;
+    final a = _waiting;
+    if (a == null && _ask != null) {
+      _ask = null;
+      session.note('Fetch: an ask dropped, as the home or identity changed');
+      notifyListeners();
+    }
+    final here = session.address;
+    if (a != null) {
+      if (here == null) return;
+      _ask = null;
+      await me.setFetchQueued(false);
+      await _send(a, here);
+      session.note('Fetch: sent, asked while no node was linked');
+      notifyListeners();
+      return;
+    }
+    if (!me.fetchQueued) return;
     if (atHome) {
       await me.setFetchQueued(false);
       return;
     }
-    final here = session.address;
     if (here == null ||
         session.sending.fetchWaiting != null ||
         me.home == null) {
       return;
     }
     await me.setFetchQueued(false);
-    session.sending.fetchNews = null;
-    await messenger.fetch(here);
+    await _fetch(here);
     session.note('Fetch: sent, queued while no node was linked');
   }
 
@@ -233,8 +321,7 @@ class Mailbox extends ChangeNotifier {
     if (here == null) {
       await me.setFetchQueued(true);
     } else {
-      session.sending.fetchNews = null;
-      await messenger.fetch(here);
+      await _fetch(here);
     }
     final home = nodeLabel(g.home.id);
     return left ? tr.mailboxNodeIsHomeLeft(home) : tr.mailboxNodeIsHome(home);
@@ -245,28 +332,34 @@ class Mailbox extends ChangeNotifier {
 
   /// The person's home is `a`, they say, as after their identity came
   /// back from its words: a fetch to it with the key their identity makes,
-  /// from the node the phone is on, makes it the home once its summary
-  /// comes ([_answered]); without one nothing changes.
+  /// from the node the phone is on or the next, makes it the home once its
+  /// summary comes ([_answered]); without one nothing changes.
   Future<String> tryHome(Address a) async {
     if (me.home != null) return tr.mailboxHasHome;
-    final here = session.connected ? session.address : null;
-    if (here == null) return tr.mailboxConnectFirst;
-    session.sending.fetchNews = null;
-    await messenger.fetch(here, to: a);
-    return tr.mailboxAsking(nodeLabel(a.id));
+    final node = nodeLabel(a.id);
+    return _askHome(
+      (identity: me.key, home: a, command: null, about: null),
+      sent: tr.mailboxAsking(node),
+      waits: tr.homeAskWaits(node),
+    );
   }
 
   /// The home the person named last ([tryHome]) while it has not
-  /// answered, whether its wait is over: it did not answer, and whether
-  /// that is for the network finding no way there.
-  ({Address home, bool over, bool noWay})? get tried {
+  /// answered: whether it waits for a node to be asked from, whether its
+  /// wait is over, as it did not answer, and whether that is for the
+  /// network finding no way there.
+  ({Address home, bool waits, bool over, bool noWay})? get tried {
     if (me.home != null) return null;
+    if (_waiting case final a?) {
+      return (home: a.home, waits: true, over: false, noWay: false);
+    }
     final o = session.file.outbox.whereType<OutFetch>().lastOrNull;
     final l = me.leaving?.home;
     if (o == null || o.answered || o.command != null) return null;
     if (l != null && hex(l.id) == hex(o.dst.id)) return null;
     return (
       home: o.dst,
+      waits: false,
       over: session.sending.fetchWaiting != o,
       noWay: o.noWay,
     );
@@ -587,15 +680,16 @@ class Mailbox extends ChangeNotifier {
   void _list(Outgoing o, List<PhoneRecord> records) =>
       _listed = (home: hex(o.dst.id), records: records);
 
-  /// Sends `c` to the home on a fetch, from the node the phone is on, its
-  /// answer coming with the mail; what to tell the person.
+  /// Sends `c` to the home on a fetch, from the node the phone is on or
+  /// the next, its answer coming with the mail; what to tell the person.
   Future<String> _command(Command c, {String? about}) async {
-    if (me.home == null) return tr.mailboxNoHomeNode;
-    final here = session.address;
-    if (!session.connected || here == null) return tr.mailboxConnectFirst;
-    session.sending.fetchNews = null;
-    await messenger.fetch(here, command: c, about: about);
-    return tr.mailboxSentHome;
+    final h = me.home;
+    if (h == null) return tr.mailboxNoHomeNode;
+    return _askHome(
+      (identity: me.key, home: h, command: c, about: about),
+      sent: tr.mailboxSentHome,
+      waits: tr.homeCommandWaits,
+    );
   }
 
   /// At the home, with no owner, takes the seat: the key written to Home

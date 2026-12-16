@@ -2533,6 +2533,15 @@ class AppLocalizationsUk extends AppLocalizations {
   }
 
   @override
+  String homeAskWaits(String node) {
+    return 'Чекаємо на вузол, щоб запитати пошту у вузла $node';
+  }
+
+  @override
+  String get homeCommandWaits =>
+      'Ваш запит чекає на вузол, потім його буде надіслано до вашого дому';
+
+  @override
   String homeLeaving(String node) {
     return 'Ви залишаєте вузол $node: він надішле вам пошту, а потім забуде вас.';
   }
@@ -2689,9 +2698,6 @@ class AppLocalizationsUk extends AppLocalizations {
 
   @override
   String get mailboxHasHome => 'У вас уже є дім';
-
-  @override
-  String get mailboxConnectFirst => 'Спершу підключіться до вузла';
 
   @override
   String mailboxAsking(String node) {
