@@ -283,9 +283,9 @@ pub(super) fn write_home(
     let Some(i) = from.record else {
         return Err(AttErrorCode::INSUFFICIENT_AUTHENTICATION);
     };
-    // No mailbox this boot, its external flash absent: the node is
-    // nobody's home.
-    if matches!(set, SetHome::Set { .. }) && crate::mailbox::with(|_| ()).is_none() {
+    // No mailbox this boot, its external flash absent or a write of an
+    // item failed: the node is nobody's home.
+    if matches!(set, SetHome::Set { .. }) && !crate::mailbox::takes() {
         return Err(NOT_READY);
     }
     let (key, sent) = match set {

@@ -2387,8 +2387,8 @@ fn an_update_goes_between_the_core_and_the_application() {
     );
 }
 
-/// The application's ask, of a neighbour or of who is in reach, reaches
-/// the core as a command, and a neighbour's status the core hands reaches
+/// The application's ask, of a neighbour or of who is in reach, and
+/// whether it takes messages, reach the core as commands, and a neighbour's status the core hands reaches
 /// the application (`docs/core-interface.md`, "Application").
 #[test]
 fn a_status_goes_between_the_core_and_the_application() {
@@ -2410,6 +2410,7 @@ fn a_status_goes_between_the_core_and_the_application() {
     assert_eq!(d.app().messages, [told]);
     d.app_mut().push_request(Request::Ask(neighbour));
     d.app_mut().push_request(Request::Scan);
+    d.app_mut().push_request(Request::TakesMessages(false));
     step(&mut d, &world);
     let asked: Vec<&str> = seen(&d)
         .into_iter()
@@ -2420,7 +2421,8 @@ fn a_status_goes_between_the_core_and_the_application() {
         asked,
         [
             format!("App(Ask {{ neighbour: {neighbour:?} }})"),
-            "App(Scan)".into()
+            "App(Scan)".into(),
+            "App(TakesMessages(false))".into()
         ]
     );
 }

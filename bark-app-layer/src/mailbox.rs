@@ -480,6 +480,9 @@ pub struct Mailbox<R: Ring> {
     /// go and are confirmed, and counted again from the index when their
     /// record changes; the node's loop asks for it at every step.
     unread: [Cell<Option<Unread>>; PEOPLE],
+    /// An item it was given was not written: the node takes no more
+    /// messages until it boots again ([`Mailbox::stop`]).
+    stopped: bool,
 }
 
 impl<R: Ring> Mailbox<R> {
@@ -501,6 +504,7 @@ impl<R: Ring> Mailbox<R> {
             relearning: None,
             mark_failures: 0,
             unread: Default::default(),
+            stopped: false,
         };
         assert!(m.slots() as usize <= MAX_SLOTS);
         // The newest number of a whole slot in its own place first: one
@@ -909,9 +913,25 @@ impl<R: Ring> Mailbox<R> {
         }
     }
 
-    /// Whether the node is anyone's home.
+    /// Whether the node is anyone's home: not once it has stopped, as it
+    /// keeps no more of what comes (spec "Phone link", Home).
     pub fn is_home(&self) -> bool {
-        self.people.iter().flatten().any(|p| p.key.home().is_some())
+        self.takes() && self.people.iter().flatten().any(|p| p.key.home().is_some())
+    }
+
+    /// Whether the node's application takes the messages the core
+    /// delivers into the mailbox: until it stops.
+    pub fn takes(&self) -> bool {
+        !self.stopped
+    }
+
+    /// An item the node placed was not written: the mailbox takes no more
+    /// until the node boots again, and the core is told that its
+    /// application takes no messages (spec "Receiving DATA", An
+    /// application that takes no messages). What the ring holds is still
+    /// read and confirmed.
+    pub fn stop(&mut self) {
+        self.stopped = true;
     }
 
     /// The highest number kept, 0 before any.

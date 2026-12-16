@@ -344,6 +344,10 @@ impl bark_node::app::Parts for Parts<'_> {
         true
     }
 
+    fn takes(&mut self) -> bool {
+        true
+    }
+
     fn not_written(&mut self, _: MsgId) {}
 }
 

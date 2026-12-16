@@ -73,8 +73,9 @@ static WRITE: Signal<CriticalSectionRawMutex, ()> = Signal::new();
 /// `ext_flash::init`, with its people from their records: every slot of
 /// the ring is read, and the time it takes is logged, the external
 /// flash's bus speed on the board. Without the external flash there is
-/// no mailbox this boot: nothing is placed in it (`node.rs`), and no
-/// phone makes the node its home (`ble/`).
+/// no mailbox this boot: the core is told that the application takes no
+/// messages and nothing is placed (`node.rs`), and no phone makes the
+/// node its home (`ble/`); so too from the first item not written.
 pub fn open() {
     if !ext_flash::present() {
         log::warn!("mailbox: none this boot, the external flash is absent");
@@ -110,6 +111,18 @@ pub fn with<R>(f: impl FnOnce(&mut Home) -> R) -> Option<R> {
         WRITE.signal(());
     }
     Some(r)
+}
+
+/// Whether the node's application takes messages into the mailbox: it
+/// opened this boot and has not stopped ([`stop`]).
+pub fn takes() -> bool {
+    with(|m| m.takes()).unwrap_or(false)
+}
+
+/// An item the node placed was not written: the mailbox takes no more
+/// this boot (`Mailbox::stop`).
+pub fn stop() {
+    with(|m| m.stop());
 }
 
 /// Whether every write asked for is done.

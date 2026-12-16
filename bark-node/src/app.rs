@@ -74,14 +74,18 @@ pub trait Parts {
     /// Whether the mailbox holds `item`, written or queued to be.
     fn holds(&mut self, item: u32) -> bool;
 
-    /// The mailbox did not write `msg_id`: it is placed again.
+    /// Whether the mailbox takes messages this boot: it opened, and has
+    /// not stopped.
+    fn takes(&mut self) -> bool;
+
+    /// The mailbox did not write `msg_id`: it stops, taking no more this
+    /// boot; the core keeps the message.
     fn not_written(&mut self, msg_id: MsgId);
 }
 
 /// The core's inbox's oldest message while the node places it: confirmed
 /// to the core only once the mailbox holds it written, so that one taken
-/// is not lost to a reboot meanwhile, and placed again if its write
-/// failed.
+/// is not lost to a reboot meanwhile, and never if its write failed.
 #[derive(Clone, Copy, Debug)]
 struct Placing {
     id: MsgId,
@@ -101,6 +105,8 @@ pub struct App<S> {
     /// its sender; else it goes as [`Sender::Unknown`]'s.
     sender_kept: bool,
     placing: Option<Placing>,
+    /// The core has been told that the application takes no messages.
+    none_told: bool,
 }
 
 impl<S: Copy> Default for App<S> {
@@ -117,6 +123,7 @@ impl<S: Copy> App<S> {
             offered: false,
             sender_kept: false,
             placing: None,
+            none_told: false,
         }
     }
 
@@ -232,7 +239,7 @@ impl<S: Copy> App<S> {
     /// Place the core's inbox's oldest message in the mailbox as it
     /// arrives, once.
     pub fn place<P: Parts<Slot = S>>(&mut self, parts: &mut P, oldest: Option<(MsgId, &[u8])>) {
-        if self.placing.is_some() {
+        if self.placing.is_some() || !parts.takes() {
             return;
         }
         let Some((id, payload)) = oldest else {
@@ -247,9 +254,11 @@ impl<S: Copy> App<S> {
         self.placing = Some(Placing { id, item });
     }
 
-    /// The message placed, once the mailbox has it written. One whose
-    /// write failed is placed again, the core holding it meanwhile
-    /// (`docs/core-interface.md`, the inbox).
+    /// The message placed, once the mailbox has it written. At the first
+    /// whose write failed the mailbox stops: the core keeps that message
+    /// and what else its inbox holds, and is told that the application
+    /// takes no messages ([`App::takes_none`]; `docs/core-interface.md`,
+    /// the inbox).
     pub fn placed<P: Parts<Slot = S>>(&mut self, parts: &mut P) -> Option<MsgId> {
         let p = self.placing?;
         if !parts.idle() {
@@ -261,6 +270,18 @@ impl<S: Copy> App<S> {
             return None;
         }
         Some(p.id)
+    }
+
+    /// Whether the core is still to be told that the application takes no
+    /// messages: the mailbox takes none this boot, absent or stopped
+    /// (`AppCommand::TakesMessages`).
+    pub fn takes_none<P: Parts<Slot = S>>(&self, parts: &mut P) -> bool {
+        !self.none_told && !parts.takes()
+    }
+
+    /// The core is told that the application takes no messages.
+    pub fn none_told(&mut self) {
+        self.none_told = true;
     }
 
     /// Whether a message is placed and not yet confirmed to the core: its
@@ -329,6 +350,9 @@ mod tests {
         busy: bool,
         writing: bool,
         lost: bool,
+        /// Not there this boot.
+        absent: bool,
+        stopped: bool,
     }
 
     impl Parts for Node {
@@ -394,7 +418,12 @@ mod tests {
             item == 7 && !self.ring.lost
         }
 
+        fn takes(&mut self) -> bool {
+            !self.ring.absent && !self.ring.stopped
+        }
+
         fn not_written(&mut self, _: MsgId) {
+            self.ring.stopped = true;
             self.said.push("not written");
         }
     }
@@ -642,17 +671,39 @@ mod tests {
         assert_eq!(node.said, ["arrived"]);
     }
 
+    /// At the first write that failed the mailbox stops: that message is
+    /// not confirmed, nothing more is placed, and the core is told once
+    /// that the application takes no messages (spec "Receiving DATA").
     #[test]
-    fn a_message_whose_write_failed_is_placed_again() {
+    fn at_the_first_failed_write_nothing_more_is_placed_and_the_core_is_told() {
         let id = id_of(&slot(b"in"));
         let mut node = Node::default();
         let mut app = App::<[u8; SLOT_LEN]>::new();
+        assert!(!app.takes_none(&mut node));
         node.ring.lost = true;
         app.place(&mut node, Some((id, b"in")));
         assert_eq!(app.placed(&mut node), None);
+        assert!(app.takes_none(&mut node));
+        app.none_told();
+        assert!(!app.takes_none(&mut node), "told once");
         node.ring.lost = false;
         app.place(&mut node, Some((id, b"in")));
-        assert_eq!(app.placed(&mut node), Some(id));
-        assert_eq!(node.said, ["arrived", "not written", "arrived"]);
+        assert!(!app.placing());
+        assert_eq!(app.placed(&mut node), None);
+        assert_eq!(node.said, ["arrived", "not written"]);
+    }
+
+    /// Without its mailbox at boot, the core is told before anything
+    /// arrives, and nothing is placed.
+    #[test]
+    fn without_the_mailbox_the_core_is_told_at_boot_and_nothing_is_placed() {
+        let id = id_of(&slot(b"in"));
+        let mut node = Node::default();
+        node.ring.absent = true;
+        let mut app = App::<[u8; SLOT_LEN]>::new();
+        assert!(app.takes_none(&mut node));
+        app.place(&mut node, Some((id, b"in")));
+        assert!(!app.placing());
+        assert!(node.said.is_empty());
     }
 }

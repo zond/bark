@@ -149,9 +149,9 @@ impl Run<'_> {
         while self.one() {}
     }
 
-    /// An arrival, as the node places one: again until the mailbox holds
-    /// it, as an item whose write failed is not confirmed to the core,
-    /// which keeps it.
+    /// An arrival, offered again until the mailbox holds it: an item whose
+    /// write failed is not confirmed to the core, which keeps it, and the
+    /// mailbox of the next boot is offered it again.
     fn arrive(&mut self, id: u32, p: &[u8]) {
         for _ in 0..8 {
             let a = self.m.arrive(WireId(id), p);
