@@ -24,6 +24,13 @@ meets a chip that lost its supply part way. Then it runs the rounds, in turn:
            the swap is cut once, the image panics, the swap back is cut
            once, and the running version is back.
 
+With --rail a round may end a third way: the chip failed before the
+swap's first copy, the loader cancelled the swap, and the running version
+boots and logs the refusal; it is counted as cancelled, not as a failure,
+and the next round stages the next version again. The console stages over
+USB and keeps no image gathered over the mesh, so the firmware's day of
+waiting after a refusal (README, "Updates") never holds a round back.
+
 Each round stages its image with scripts/image.py and reboots, then reads
 every boot that brings the port back, each with one open (README, "Log"),
 until the console is ready. A round prints the time from `reboot` to the
@@ -74,6 +81,7 @@ BACK = re.compile(r"update: the new image did not confirm itself, or the swap di
 CUT = re.compile(
     r"update: bench (reset|rail off until the reset|rail off for a while) in the (swap|swap back) at (\d+) us: (.*)$"
 )
+REFUSED = re.compile(r"update: the loader refused the staged image")
 READY = "console ready"
 
 
@@ -204,7 +212,7 @@ def cuts(lines: list[str]) -> dict[str, str]:
     return out
 
 
-def round_(i: int, node: str, running: int, log) -> tuple[bool, int, dict]:
+def round_(i: int, node: str, running: int, rail: bool, log) -> tuple[bool, int, dict]:
     """Round `i`, 0 first, on a board running `running`: whether it went
     as expected, the version running after it, and what it printed."""
     kind = "up" if i % 2 == 0 else "panic"
@@ -224,7 +232,15 @@ def round_(i: int, node: str, running: int, log) -> tuple[bool, int, dict]:
     row["cuts"] = cuts(last["lines"])
     runs = banner(last)
     text = "\n".join(last["lines"])
-    if kind == "up":
+    cancelled = rail and runs == running and REFUSED.search(text) and not CONFIRMED.search(text)
+    if cancelled:
+        # The rail's drop fell before the swap's first copy: nothing of
+        # the new image was swapped in, and there is no swap back.
+        ok = True
+        want = ["swap"]
+        after = running
+        row["cancelled"] = True
+    elif kind == "up":
         ok = runs == version and f"update: version {version} confirmed" in text
         want = ["swap"]
         after = version if ok else running
@@ -252,6 +268,8 @@ def show(row: dict, ok: bool) -> str:
     c = row["cuts"]
     where = "; ".join(f"{p}: {c[p]}" for p in ("swap", "back") if p in c) or "no reset noted"
     verdict = "ok" if ok else f"FAIL: {row['why']}"
+    if ok and row.get("cancelled"):
+        verdict = "cancelled: the loader refused for the chip"
     if ok and row.get("note"):
         verdict += f" ({row['note']})"
     return f"{head} {row['port_s']:6.1f} s  {row['boots']} boots  {where}  {verdict}"
@@ -274,7 +292,7 @@ def main() -> None:
         running = 1
         rows = []
         for i in range(a.rounds):
-            ok, running, row = round_(i, node, running, log)
+            ok, running, row = round_(i, node, running, a.rail, log)
             rows.append(row)
             print(show(row, ok), flush=True)
             log.write(f"# {show(row, ok)}\n")
@@ -289,8 +307,9 @@ def main() -> None:
         noted = sum(len(r["cuts"]) for r in rs)
         times = sorted(r["port_s"] for r in rs)
         stops = "rail drops" if a.rail else "resets"
+        cancelled = sum(1 for r in rs if r.get("cancelled"))
         print(
-            f"{kind}: {len(rs)} rounds, {fired} of {noted} {stops} fired, "
+            f"{kind}: {len(rs)} rounds, {cancelled} cancelled, {fired} of {noted} {stops} fired, "
             f"reboot to port {times[0]:.1f} / {times[len(times) // 2]:.1f} / {times[-1]:.1f} s (min / median / max)"
         )
         if a.rail:
