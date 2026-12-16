@@ -1,0 +1,172 @@
+# A node whose external flash does not answer (roadmap D303, D307, D309;
+# spec "Receiving DATA", An application that takes no messages;
+# bark-fw/README.md, Flash layout, "Without the external flash"): B is
+# built with BARK_NO_EXT_FLASH=1, so its firmware takes the chip as absent
+# at boot and runs the path a dead chip takes. A and C, deaf to each
+# other, reach each other only through B.
+#
+# B refuses a text for itself from the first, and C offers it again about
+# once a ban; B gives its own text to itself back at once, no way; it
+# relays C's text to A and A's to C, and answers a status ask from each.
+#
+# The phone's side, by hand with the Pixel and an app built from the same
+# commit (link version 4), while B still runs this image after the run:
+#
+#   1. Settings, Node, Scan, Pair beside B; type the code B's screen shows
+#      (B's log has it too: `ble: pairing, the code shown: NNNNNN`).
+#   2. Settings, under the node's state: the line "Memory chip not
+#      working. No mailbox or updates on this node." must be there.
+#   3. Settings, Home node: "A home needs a working memory chip." and Set
+#      home greyed out; a tap on it does nothing.
+#   4. Copy a normal bench build to B (or any node with its chip) and pair
+#      again: neither line, and Set home can be tapped.
+
+about = "a node without its external flash refuses messages for itself and relays as any"
+# The relays' first rotation, then the texts and the asks; ten minutes of
+# C offering its text to B again.
+duration_s = 900.0
+
+[[boards]]
+name = "A"
+place_m = -150.0
+deaf_to = "C"
+
+[[boards]]
+name = "B"
+place_m = 0.0
+env = { BARK_NO_EXT_FLASH = "1" }
+
+[[boards]]
+name = "C"
+place_m = 150.0
+deaf_to = "A"
+
+# A text counts as sent once the core has taken it and not given it back;
+# it is taken once the node has heard a relay, within its first rotation,
+# 195 s (spec "Channel at boot").
+[[actions]]
+at_s = 240.0
+board = "C"
+do = "say"
+command = "text ${B.id} ${B.lat} ${B.lon} for B, whose application takes no messages"
+name = "cb"
+expect = '^bench: send id=(?P<id>[0-9a-f]{8}) len=\d+ taken$'
+expect_s = 120.0
+
+[[actions]]
+at_s = 270.0
+board = "B"
+do = "say"
+command = "text ${B.id} ${B.lat} ${B.lon} B to itself"
+name = "bb"
+expect = '^bench: message id=(?P<id>[0-9a-f]{8}) given back why=no-way '
+
+[[actions]]
+at_s = 300.0
+board = "C"
+do = "say"
+command = "text ${A.id} ${A.lat} ${A.lon} from C through B"
+name = "ca"
+expect = '^bench: send id=(?P<id>[0-9a-f]{8}) len=\d+ taken$'
+expect_s = 120.0
+
+[[actions]]
+at_s = 330.0
+board = "A"
+do = "say"
+command = "text ${C.id} ${C.lat} ${C.lon} from A through B"
+name = "ac"
+expect = '^bench: send id=(?P<id>[0-9a-f]{8}) len=\d+ taken$'
+expect_s = 120.0
+
+# An answer comes within a few seconds unless its frame finds the channel
+# busy, which a second ask then covers.
+[[actions]]
+at_s = 400.0
+board = "A"
+do = "say"
+command = "ask ${B.id}"
+name = "ab"
+expect = '^status of \[${B.id_hex}\]: '
+expect_s = 30.0
+
+[[actions]]
+at_s = 440.0
+board = "C"
+do = "say"
+command = "ask ${B.id}"
+name = "cs"
+expect = '^status of \[${B.id_hex}\]: '
+expect_s = 30.0
+
+[[pass]]
+board = "B"
+line = '^ext flash: absent, as the bench build asks \(BARK_NO_EXT_FLASH\)'
+why = "B's firmware took its chip as absent"
+
+[[pass]]
+board = "B"
+line = '^mailbox: none this boot, the external flash is absent$'
+why = "no mailbox"
+
+[[pass]]
+board = "B"
+line = '^core: told the application takes no messages this boot$'
+why = "the core told so"
+
+# The first line of B's that names the text is its refusal.
+[[pass]]
+board = "B"
+from = 'MsgId\(${cb.id}:'
+within_s = 0.0
+line = '^Refused \{ msg_id: MsgId\(${cb.id}:[0-9a-f]{4}\), reason: TakesNoMessages \}'
+why = "B refused C's text for it from the first"
+
+[[pass]]
+board = "B"
+line = '^Refused \{ msg_id: MsgId\(${cb.id}:[0-9a-f]{4}\), reason: TakesNoMessages \}'
+count = 2
+why = "offered again, and refused again"
+
+[[pass]]
+board = "B"
+line = '^message id='
+absent = true
+why = "nothing delivered to B's application"
+
+[[pass]]
+board = "C"
+line = '^bench: message id=${cb.id} given back'
+absent = true
+why = "C keeps its text for B and offers it again"
+
+[[pass]]
+board = "B"
+line = '^bench: send id=${bb.id} '
+absent = true
+why = "B's text to itself never taken"
+
+[[pass]]
+board = "A"
+line = '^message id=${ca.id}$'
+why = "C's text at A"
+
+[[pass]]
+board = "B"
+line = '^Forwarded \{ msg_id: MsgId\(${ca.id}:[0-9a-f]{4}\), to: NodeId\(\[${A.id_dec}\]\)'
+why = "through B"
+
+[[pass]]
+board = "C"
+line = '^message id=${ac.id}$'
+why = "A's text at C"
+
+[[pass]]
+board = "B"
+line = '^Forwarded \{ msg_id: MsgId\(${ac.id}:[0-9a-f]{4}\), to: NodeId\(\[${C.id_dec}\]\)'
+why = "through B"
+
+[[pass]]
+boards = ["A", "C"]
+line = '^status of \[${B.id_hex}\]: '
+why = "B answers a status ask"
