@@ -41,11 +41,16 @@
 //! clock search <n> <step_ms> n edges each found by the node's search, a read every step_ms, then reads close; 0 polls alone
 //! clock poke <n> <what>      an edge, n accesses (seconds, registers or write), the next edge: the advance they make
 //! clock mark [reset|watchdog] keep an edge for the next boot, then reset or hang if asked
+//! railfall [t_us ...]        how long the rail must be down for the external flash to meet a power-up
 //! ```
 //!
 //! `clock` probes the board's clock chip (`clock_chip.rs`,
 //! `docs/clock-probe-2026-12-13.md`); a boot that finds a mark logs the
 //! time away from it, `clock: away <ms> ms (...)`.
+//!
+//! `railfall` drops the switched rail, and with it the radio, the GPS and
+//! the screen, for each time, and reads the external flash's write enable
+//! latch after (`rail_fall.rs`).
 //!
 //! `scripts/image.py stage` sends an image through `stage` to `reboot`.
 //! `cut`, only in a bench-only build (`BARK_BENCH_ONLY=1`), writes the moment a bench
@@ -90,6 +95,7 @@ use embassy_time::{Duration, Instant, Timer};
 use crate::clock::Clock;
 use crate::clock_chip::{self, ClockChip, Poke, Then};
 use crate::radio::Radio;
+use crate::rail_fall;
 use crate::update::{decimal, ConsoleStager, External, Flash, Power, Refused};
 use bark_fw_logic::line::{Line, LineError};
 use bark_fw_logic::reset::Cause;
@@ -350,6 +356,8 @@ enum Command<'l> {
     ClockPoke(u32, Poke),
     ClockMark(Then),
     ClockPins,
+    /// The times to drop the rail for, µs, the first so many of them.
+    RailFall([u32; rail_fall::TIMES_MAX], usize),
 }
 
 /// Default `rx` wait, ms.
@@ -365,7 +373,8 @@ const ACK_TIMEOUT_US: u32 = bark_proto::Config::DEFAULT.numbers.ack_timeout.as_m
 const HELP: &str = "ch <k> | tx <k> <hex|len> | rx <k> [ms] | rxr <k> [ms] [on] [every_ms] | cad <k> | lbt <k> | tcxo | probe | recover | rssi <k> [dwell_us] | sweep | \
 noise <k> <n> [gap_us] | power <dbm> | preamble <short|long|n> | beacon <k> <ms> [len] | stop | ping <k> | status [reset] | \
 survey [n] | discharge [erase] | stage <header hex> | chunk <offset> <hex> | commit | reboot | \
-clock [set | pins | edge [n] | search <n> <step_ms> | poke <n> <seconds|registers|write> | mark [reset|watchdog]]";
+clock [set | pins | edge [n] | search <n> <step_ms> | poke <n> <seconds|registers|write> | mark [reset|watchdog]] | \
+railfall [t_us ...]";
 
 /// Default and most edges `clock edge` finds.
 const EDGES_DEFAULT: u32 = 10;
@@ -504,6 +513,19 @@ fn parse(line: &str) -> Result<Command<'_>, &'static str> {
                 "clock takes nothing, `set`, `pins`, `edge [n]`, `search <n> <step_ms>`, `poke <n> <what>` or `mark`",
             ),
         },
+        "railfall" => {
+            let mut times = [0; rail_fall::TIMES_MAX];
+            let mut n = 0;
+            while let Some(word) = arg() {
+                let t: u32 = number(Some(word))?;
+                if !(1..=rail_fall::TIME_MAX_US).contains(&t) {
+                    return Err("railfall: each time 1..=60000000 us");
+                }
+                *times.get_mut(n).ok_or("railfall: at most 12 times")? = t;
+                n += 1;
+            }
+            Command::RailFall(times, n)
+        }
         "cut" if bark_parts::update::BENCH_ONLY => {
             let phase = match arg() {
                 Some("swap") => Phase::Swap,
@@ -1227,6 +1249,13 @@ restarts_header={} restarts_crc={} restarts_unended={} restarts_timed={}",
             Command::ClockSet => clock_chip::set(&mut self.clock_chip, self.clock, self.reset),
             Command::ClockPins => {
                 clock_chip::pins(&mut self.clock_chip).await;
+                // The rail was cut: the radio starts again, as `recover`.
+                self.listening = false;
+                self.radio.recover();
+                self.rest().await?;
+            }
+            Command::RailFall(times, n) => {
+                rail_fall::run(&times[..n]).await;
                 // The rail was cut: the radio starts again, as `recover`.
                 self.listening = false;
                 self.radio.recover();

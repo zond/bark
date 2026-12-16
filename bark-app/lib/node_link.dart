@@ -7,12 +7,15 @@ import 'dart:typed_data';
 import 'l10n.dart';
 import 'link.dart';
 
-/// How long a node is away at its reboot into a new image: 55 s from the
-/// reboot to the node back, measured on the bench on 2026-11-06 for an
-/// image of 227 pages (roadmap, verification, "A swap"), which the loader
-/// hashes and swaps in, about 47 s by the datasheets (`bark-fw/README.md`,
-/// "Updates"), before the firmware boots.
-const Duration swapAway = Duration(seconds: 55);
+/// The longest a node is away at its reboot into a new image: the
+/// board's bootloader and the loader's checks and swap for an image that
+/// fills the slot, at the flash's maxima, 81.4 s, rounded up
+/// (`bark_image::boot::time::reset_to_clock_max_us`; spec "Updates over
+/// the mesh", the install). A node image of 599 888 bytes took 65.1 s from
+/// the reboot to the node back on the bench, 2026-12-16
+/// (`docs/chip-silent-2026-12-15.md`, On the boards). The loader's tests
+/// check this against its bound.
+const Duration swapAway = Duration(seconds: 82);
 
 /// The node answered a write with this ATT error, whose code goes to the
 /// log alone: the person can do nothing with it.

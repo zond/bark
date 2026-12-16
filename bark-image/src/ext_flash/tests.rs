@@ -140,6 +140,178 @@ fn a_chip_that_never_ends_a_write_times_out() {
     assert!(c.done());
 }
 
+#[test]
+fn a_chip_that_stops_answering_fails_every_operation() {
+    for floating in [0x00, 0xff] {
+        let mut c = chip();
+        c.write(0, &[0x5a; 256]).unwrap();
+        c.fake().floating = floating;
+        c.fake().cut();
+        let mut back = [0u8; 4];
+        assert_eq!(c.read(0, &mut back), Err(Error::Absent([floating; 3])));
+        assert!(c.write(SECTOR, &[0x11; 16]).is_err());
+        assert!(c.erase(SECTOR, 2 * SECTOR).is_err());
+        assert!(c.start_erase(SECTOR).is_ok());
+        assert!(c.finish().is_err());
+        assert!(c.start_program(SECTOR, &[0x11; 16]).is_ok());
+        assert!(c.programmed(SECTOR, &[0x11; 16]).is_err());
+        // Back, the chip answers again once its supply has settled.
+        c.fake().restore();
+        c.pause_us(VSL_US);
+        c.read(0, &mut back).unwrap();
+        assert_eq!(back, [0x5a; 4]);
+    }
+}
+
+/// A read the chip is silent through the end of fails; one it answers
+/// again before the end of passes with the bytes it lost, which whoever
+/// needs them exact checks end to end.
+#[test]
+fn a_read_fails_if_the_chip_is_silent_at_its_end() {
+    for floating in [0x00, 0xff] {
+        let mut c = chip();
+        let data: std::vec::Vec<u8> = (0..1024u32).map(|i| i as u8 | 1).collect();
+        c.write(0, &data).unwrap();
+        c.fake().floating = floating;
+        let mut back = [0u8; 1024];
+        // Silent from a few bytes into the data.
+        c.fake().fuse = Some(40);
+        assert_eq!(c.read(0, &mut back), Err(Error::Absent([floating; 3])));
+        c.fake().restore();
+        c.pause_us(VSL_US);
+        c.read(0, &mut back).unwrap();
+        assert_eq!(&back[..], &data[..]);
+        // Silent for 16 bytes only: the identity after answers.
+        c.fake().fuse = Some(40);
+        c.fake().back = Some(16);
+        assert_eq!(c.read(0, &mut back), Ok(()));
+        assert_ne!(&back[..], &data[..]);
+    }
+}
+
+/// The fake chip, the first byte of each command recorded.
+struct Recorded {
+    fake: Fake,
+    firsts: Vec<u8>,
+    first: bool,
+}
+
+impl Bus for Recorded {
+    fn select(&mut self) {
+        self.first = true;
+        self.fake.select()
+    }
+
+    fn deselect(&mut self) {
+        self.fake.deselect()
+    }
+
+    fn transfer(&mut self, out: u8) -> u8 {
+        if core::mem::take(&mut self.first) {
+            self.firsts.push(out);
+        }
+        self.fake.transfer(out)
+    }
+
+    fn delay_us(&mut self, us: u32) {
+        self.fake.delay_us(us)
+    }
+}
+
+/// No read sets the write enable latch, so that a read whose command the
+/// chip mishears as a Page Program, one bit away, writes nothing.
+#[test]
+fn a_read_never_sets_the_write_enable_latch() {
+    let mut c = Chip::new(Recorded {
+        fake: Fake::new(),
+        firsts: Vec::new(),
+        first: false,
+    });
+    c.init().unwrap();
+    let mut back = [0u8; 64];
+    c.read(0, &mut back).unwrap();
+    let firsts = c.into_bus().firsts;
+    assert!(firsts.contains(&READ));
+    assert!(!firsts.contains(&WRITE_ENABLE), "{firsts:x?}");
+}
+
+#[test]
+fn the_latch_shows_a_power_up_between() {
+    let mut c = chip();
+    assert_eq!(c.latch(), Ok(WEL));
+    assert_eq!(c.latched(), (WEL, JEDEC_ID));
+    assert!(c.fake().asleep());
+    // Cleared by Write Disable: the next measurement starts afresh.
+    assert_eq!(c.latch(), Ok(WEL));
+    c.fake().cut();
+    c.fake().restore();
+    c.pause_us(VSL_US);
+    assert_eq!(c.latched(), (0, JEDEC_ID));
+}
+
+/// A latch set for an operation the chip never began, as one whose
+/// command it misheard, is cleared when the driver learns of it.
+#[test]
+fn an_operation_never_begun_leaves_no_latch() {
+    let mut c = chip();
+    c.erase(0, SECTOR).unwrap();
+    assert_eq!(c.latch(), Ok(WEL));
+    assert_eq!(c.finish(), Ok(()));
+    assert_eq!(c.latched().0, 0);
+    assert_eq!(c.latch(), Ok(WEL));
+    assert_eq!(c.programmed(0, &[0; 16]), Err(Error::NotWritten));
+    assert_eq!(c.latched().0, 0);
+}
+
+#[test]
+fn a_program_the_chip_lost_is_not_written() {
+    let mut c = chip();
+    c.erase(0, SECTOR).unwrap();
+    // The supply dips while the chip programs, and is back before the
+    // driver looks.
+    c.start_program(0, &[0; 16]).unwrap();
+    c.fake().cut();
+    c.fake().restore();
+    c.pause_us(VSL_US);
+    assert_eq!(c.programmed(0, &[0; 16]), Err(Error::NotWritten));
+    // The same through the blocking write, the dip in its second page.
+    c.erase(0, SECTOR).unwrap();
+    let data = [0u8; 2 * PROGRAM_PAGE as usize];
+    let first = c.fake().bytes;
+    c.fake().fuse = Some(PROGRAM_PAGE as u64 + 20);
+    let wrote = c.write(0, &data);
+    assert!(c.fake().bytes > first + PROGRAM_PAGE as u64);
+    assert!(wrote.is_err(), "{wrote:?}");
+}
+
+#[test]
+fn a_write_over_an_erase_the_chip_did_not_finish_is_not_written() {
+    let mut c = chip();
+    // In the sector's second half, which the cut erase leaves.
+    c.write(SECTOR - 64, &[0; 64]).unwrap();
+    // The supply dips half way through the erase, and is back for the
+    // write.
+    c.start_erase(0).unwrap();
+    c.fake().cut();
+    c.fake().restore();
+    c.pause_us(VSL_US);
+    assert_eq!(c.write(0, &[0x0f; 4096]), Err(Error::NotWritten));
+}
+
+#[test]
+fn a_mark_over_written_bytes_is_programmed() {
+    let mut c = chip();
+    c.erase(0, SECTOR).unwrap();
+    c.write(0, &[0x5a]).unwrap();
+    // A byte programmed again keeps the AND of the two: the bits the mark
+    // clears are clear.
+    c.start_program(0, &[0xf0]).unwrap();
+    assert_eq!(c.programmed(0, &[0xf0]), Ok(()));
+    let mut back = [0u8];
+    c.read(0, &mut back).unwrap();
+    assert_eq!(back, [0x50]);
+}
+
 /// The bus's four lines and its clock, shared by the fake pins.
 struct Wire {
     chip: Fake,

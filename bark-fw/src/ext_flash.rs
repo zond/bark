@@ -58,7 +58,8 @@ mod stepped {
     pub async fn erase(address: u32) -> Result<(), Error> {
         free().await;
         let started = with(|c| c.start_erase(address));
-        wait(started, ERASE_TYP_US, ERASE_MAX_US).await
+        ended(started, ERASE_TYP_US, ERASE_MAX_US).await?;
+        with(|c| c.finish()).unwrap_or(Err(NO_CHIP))
     }
 
     /// Erase the sectors `region` spans, a failure logged as `user`'s.
@@ -73,23 +74,25 @@ mod stepped {
     /// Program `data` at `address`, within one page of the chip, the
     /// executor free while the chip programs: [`CHUNK`] bytes a Page
     /// Program, each looked at from [`POLL_US`] on, since the datasheet
-    /// gives a page's time alone (Table 4-3, tPP).
+    /// gives a page's time alone (Table 4-3, tPP), and read back once it
+    /// has ended.
     pub async fn program(address: u32, data: &[u8]) -> Result<(), Error> {
         let mut at = address;
         for part in data.chunks(CHUNK) {
             free().await;
             crate::at("program");
             let started = with(|c| c.start_program(at, part));
-            wait(started, POLL_US, PROGRAM_MAX_US).await?;
+            ended(started, POLL_US, PROGRAM_MAX_US).await?;
+            with(|c| c.programmed(at, part)).unwrap_or(Err(NO_CHIP))?;
             at += part.len() as u32;
         }
         Ok(())
     }
 
     /// Wait out a program or an erase that `started`: `typ_us`, then a
-    /// poll every [`POLL_US`] up to its maximum, then the driver's own
-    /// bounded wait.
-    async fn wait(
+    /// poll every [`POLL_US`] up to its maximum. Its starter then checks
+    /// it, as the driver waits out what is left of it.
+    async fn ended(
         started: Option<Result<(), Error>>,
         typ_us: u32,
         max_us: u32,
@@ -101,7 +104,7 @@ mod stepped {
             Timer::after_micros(POLL_US.into()).await;
             waited += POLL_US;
         }
-        with(|c| c.finish()).unwrap_or(Ok(()))
+        Ok(())
     }
 }
 

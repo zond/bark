@@ -88,6 +88,7 @@ pub struct Back {
     cause: Cause,
     swapped: Option<u32>,
     mark: Option<u32>,
+    loader: Option<u32>,
 }
 
 impl Back {
@@ -95,9 +96,14 @@ impl Back {
     /// layout is kept whole, its clock chip's reading marked used, as the
     /// boot that reads the chip after it takes it; tables of another
     /// layout, or cut short, are erased. The reset was of `cause`, after a
-    /// swap of an image of `swapped` bytes, and left `mark`
-    /// (`bark_fw_logic::kept`).
-    pub async fn read(cause: Cause, swapped: Option<u32>, mark: Option<u32>) -> Option<Back> {
+    /// swap of an image of `swapped` bytes, and left `mark` and the
+    /// `loader`'s count (`bark_fw_logic::kept`).
+    pub async fn read(
+        cause: Cause,
+        swapped: Option<u32>,
+        mark: Option<u32>,
+        loader: Option<u32>,
+    ) -> Option<Back> {
         let mut buf = [0u8; PAGE];
         if ext_flash::with(|c| c.read(TABLES.start, &mut buf)) != Some(Ok(())) {
             return None;
@@ -121,6 +127,7 @@ impl Back {
             cause,
             swapped,
             mark,
+            loader,
         };
         if b.awaits()
             && ext_flash::program(TABLES.start + USED_AT as u32, &[0])
@@ -156,6 +163,7 @@ impl Back {
             self.cause,
             self.swapped,
             self.mark,
+            self.loader,
             h.written_us,
             reading,
             rc,

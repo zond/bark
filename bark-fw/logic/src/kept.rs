@@ -1,65 +1,14 @@
-//! The words the node keeps in RAM across a reset that keeps the RAM
-//! (`docs/node.md`, "Across a reset"; `bark_image::layout::KEPT`): the
-//! duty bucket's level, and the mark a reset the node asks for leaves.
-//!
-//! Each is a value and its check, so that RAM a reset did not keep, or
-//! that something else wrote, is taken as no word at all.
+//! What the node does with the words kept in RAM across a reset that
+//! keeps the RAM (`bark_image::kept`, `docs/node.md`, "Across a reset"):
+//! the duty bucket's level, the mark a reset the node asks for leaves,
+//! and the loader's count of its work.
 
 use crate::clock_chip::{Counted, Taken};
 use crate::reset::Cause;
 use bark_image::boot::time::{reset_to_clock_max_us, to_reset_max_us};
 use bark_proto::{Action, Core, Event, Instant, Node};
 
-/// Words in the region: each of [`Word`]'s value and check.
-pub const WORDS: usize = 4;
-
-/// A value kept in the region.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Word {
-    /// The duty bucket's level, µs, written after each event the core is
-    /// told ([`handle`]).
-    Bucket,
-    /// The µs from taking what a reboot into a new image keeps to the
-    /// reset, written last before a reset the node asks for and cleared
-    /// as the next boot reads it.
-    Mark,
-}
-
-impl Word {
-    /// Its first word from the region's start; its check follows.
-    pub const fn at(self) -> usize {
-        match self {
-            Word::Bucket => 0,
-            Word::Mark => 2,
-        }
-    }
-
-    /// What its check is taken against, so that one's value and check do
-    /// not pass for the other's: its name in ASCII.
-    const fn kind(self) -> u32 {
-        u32::from_be_bytes(match self {
-            Word::Bucket => *b"buck",
-            Word::Mark => *b"mark",
-        })
-    }
-
-    /// `value` and its check. The check is the complement with the kind's
-    /// bits flipped, so RAM all zeros or all ones fails it.
-    pub const fn seal(self, value: u32) -> [u32; 2] {
-        [value, !value ^ self.kind()]
-    }
-
-    /// The value of `words`, if they pass the check.
-    pub const fn open(self, words: [u32; 2]) -> Option<u32> {
-        if words[1] == !words[0] ^ self.kind() {
-            Some(words[0])
-        } else {
-            None
-        }
-    }
-}
-
-const _: () = assert!(Word::Mark.at() + 2 == WORDS && Word::Bucket.at() + 2 == Word::Mark.at());
+pub use bark_image::kept::{Word, WORDS};
 
 /// The deepest debt a kept level can show, µs: the core starts no frame
 /// the bucket does not hold, so a level below empty is never more than
@@ -90,7 +39,8 @@ pub const fn bucket(cause: Cause, words: [u32; 2]) -> Option<i32> {
     }
 }
 
-/// What a boot takes from the region: the mark and the bucket's level.
+/// What a boot takes from the region: the mark, the bucket's level and
+/// the loader's count.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Kept {
     /// The µs from taking what a reboot keeps to the reset, if this boot
@@ -98,21 +48,27 @@ pub struct Kept {
     pub mark: Option<u32>,
     /// The duty bucket's level kept, µs, negative for a debt.
     pub bucket: Option<i32>,
+    /// The loader's passes beyond the one swap or swap back since an
+    /// image last ran, if any ([`Word::Loader`]).
+    pub loader: Option<u32>,
 }
 
 /// Take what `region` kept across the reset at a boot of `cause`, first
-/// thing: the mark is cleared at once, so that a hang or a panic in this
-/// boot, which the loader may answer with a swap back, leaves none for
-/// the next boot; the bucket's word is left as it is, as it holds the
-/// level until the node's loop writes it again, and a reset before then
-/// must find that level, not none.
+/// thing: the mark and the loader's count are cleared at once, so that a
+/// hang or a panic in this boot, which the loader may answer with a swap
+/// back, leaves neither for the next boot; the bucket's word is left as
+/// it is, as it holds the level until the node's loop writes it again,
+/// and a reset before then must find that level, not none.
 pub fn at_boot(cause: Cause, region: &mut [u32; WORDS]) -> Kept {
-    let (b, m) = (Word::Bucket.at(), Word::Mark.at());
+    let (b, m, l) = (Word::Bucket.at(), Word::Mark.at(), Word::Loader.at());
     let mark = Word::Mark.open([region[m], region[m + 1]]);
+    let loader = Word::Loader.open([region[l], region[l + 1]]);
     region[m + 1] = 0;
+    region[l + 1] = 0;
     Kept {
         mark,
         bucket: bucket(cause, [region[b], region[b + 1]]),
+        loader,
     }
 }
 
@@ -134,12 +90,16 @@ pub fn handle(
 
 /// The longest time away, µs, from taking what a reboot keeps to the
 /// image's clock's start, at a boot of `cause`, the first of an image of
-/// `swapped` bytes if a swap came before it, with `mark` and the tables'
-/// `written_us` (spec "Updates over the mesh", the install): `None` where
-/// it is not known.
+/// `swapped` bytes if a swap came before it, with `mark`, the `loader`'s
+/// count and the tables' `written_us` (spec "Updates over the mesh", the
+/// install): `None` where it is not known.
 ///
 /// - After a power-on, a brown-out or the reset button nothing bounds it
 ///   ([`Cause::untimed`]), mark or not.
+/// - Nor after the loader reset, as a flash fault in a swap or a swap back
+///   has it do, waited for the watchdog, or kept the new image after a
+///   swap back: each adds a bootloader, waits or hashes that no count
+///   bounds ([`Word::Loader`]).
 /// - Without a swap, only the reboot the node asked for, which left its
 ///   mark: its bootloader and the clock's start follow.
 /// - With a swap, the mark, or else the watchdog's period after a swap
@@ -149,9 +109,10 @@ pub const fn away_us(
     cause: Cause,
     swapped: Option<u32>,
     mark: Option<u32>,
+    loader: Option<u32>,
     written_us: u32,
 ) -> Option<u64> {
-    if cause.untimed() || (swapped.is_none() && mark.is_none()) {
+    if cause.untimed() || loader.is_some() || (swapped.is_none() && mark.is_none()) {
         return None;
     }
     Some(to_reset_max_us(mark, written_us) + reset_to_clock_max_us(swapped))
@@ -168,6 +129,7 @@ pub fn away_ends(
     cause: Cause,
     swapped: Option<u32>,
     mark: Option<u32>,
+    loader: Option<u32>,
     written_us: u32,
     reading: Option<(Taken, Counted)>,
     clock_us: u64,
@@ -177,7 +139,7 @@ pub fn away_ends(
         .and_then(|(t, c2)| t.away(c2.edge, clock_us, c2.after_c1()));
     match measured {
         Some((shorter, longer)) => (shorter, Some(longer)),
-        None => (0, away_us(cause, swapped, mark, written_us)),
+        None => (0, away_us(cause, swapped, mark, loader, written_us)),
     }
 }
 
@@ -230,11 +192,11 @@ mod tests {
     fn the_time_away_after_a_swap() {
         let swap = reset_to_clock_max_us(Some(100_000));
         assert_eq!(
-            away_us(SOFTWARE, Some(100_000), Some(700_000), 500_000),
+            away_us(SOFTWARE, Some(100_000), Some(700_000), None, 500_000),
             Some(700_000 + swap)
         );
         assert!(
-            away_us(WATCHDOG, Some(100_000), None, 500_000).unwrap()
+            away_us(WATCHDOG, Some(100_000), None, None, 500_000).unwrap()
                 >= 500_000 + 600_000_000 + swap
         );
     }
@@ -253,7 +215,7 @@ mod tests {
         let to_reset = u64::from(written) + trial;
         let truth =
             to_reset + reset_to_clock_max_us(Some(new)) + trial + reset_to_clock_max_us(Some(old));
-        let away = away_us(WATCHDOG, Some(old), None, written).unwrap();
+        let away = away_us(WATCHDOG, Some(old), None, None, written).unwrap();
         assert!(away >= truth, "{away} {truth}");
     }
 
@@ -262,12 +224,18 @@ mod tests {
     /// is left, so the time away is not known, as at a power-on.
     #[test]
     fn the_reset_button_leaves_the_time_away_not_known() {
-        assert_eq!(away_us(PIN, Some(100_000), Some(700_000), 500_000), None);
         assert_eq!(
-            away_us(Cause(PIN.0 | SOFTWARE.0), None, Some(700_000), 0),
+            away_us(PIN, Some(100_000), Some(700_000), None, 500_000),
             None
         );
-        assert_eq!(away_us(Cause(0), Some(100_000), Some(700_000), 0), None);
+        assert_eq!(
+            away_us(Cause(PIN.0 | SOFTWARE.0), None, Some(700_000), None, 0),
+            None
+        );
+        assert_eq!(
+            away_us(Cause(0), Some(100_000), Some(700_000), None, 0),
+            None
+        );
     }
 
     /// A reboot the node asked for with no swap: the mark, the bootloader
@@ -275,10 +243,10 @@ mod tests {
     #[test]
     fn the_time_away_without_a_swap() {
         assert_eq!(
-            away_us(SOFTWARE, None, Some(700_000), 500_000),
+            away_us(SOFTWARE, None, Some(700_000), None, 500_000),
             Some(700_000 + BOOTLOADER_MAX_US + CLOCK_START_US)
         );
-        assert_eq!(away_us(WATCHDOG, None, None, 500_000), None);
+        assert_eq!(away_us(WATCHDOG, None, None, None, 500_000), None);
     }
 
     /// The level of a frame the core asks for is kept before the driver
@@ -356,23 +324,26 @@ mod tests {
         assert_eq!(back, Some(-5_000));
     }
 
-    /// The boot takes the mark, which the next boot then lacks, and leaves
-    /// the bucket's word for a reset before the loop writes it.
+    /// The boot takes the mark and the loader's count, which the next
+    /// boot then lacks, and leaves the bucket's word for a reset before the
+    /// loop writes it.
     #[test]
-    fn the_boot_clears_the_mark_and_leaves_the_bucket() {
+    fn the_boot_clears_the_mark_and_the_count_and_leaves_the_bucket() {
         let mut region = [0u32; WORDS];
-        let [b0, b1] = Word::Bucket.seal(2_000);
-        let [m0, m1] = Word::Mark.seal(700_000);
-        region[Word::Bucket.at()] = b0;
-        region[Word::Bucket.at() + 1] = b1;
-        region[Word::Mark.at()] = m0;
-        region[Word::Mark.at() + 1] = m1;
+        for (word, value) in [(Word::Bucket, 2_000), (Word::Mark, 700_000)] {
+            let at = word.at();
+            region[at..at + 2].copy_from_slice(&word.seal(value));
+        }
+        let at = Word::Loader.at();
+        let count = bark_image::kept::one_more([region[at], region[at + 1]]);
+        region[at..at + 2].copy_from_slice(&count);
         let first = at_boot(SOFTWARE, &mut region);
         assert_eq!(
             first,
             Kept {
                 mark: Some(700_000),
-                bucket: Some(2_000)
+                bucket: Some(2_000),
+                loader: Some(1),
             }
         );
         let again = at_boot(WATCHDOG, &mut region);
@@ -380,9 +351,25 @@ mod tests {
             again,
             Kept {
                 mark: None,
-                bucket: Some(2_000)
+                bucket: Some(2_000),
+                loader: None,
             }
         );
+    }
+
+    /// A boot after the loader reset, waited or kept the new image,
+    /// bounds no time away, mark, swap or not; the clock chip still
+    /// measures it.
+    #[test]
+    fn after_the_loaders_reset_no_time_away_is_known() {
+        for cause in [SOFTWARE, WATCHDOG] {
+            for swapped in [None, Some(100_000)] {
+                for mark in [None, Some(700_000)] {
+                    assert_eq!(away_us(cause, swapped, mark, Some(1), 500_000), None);
+                }
+            }
+        }
+        assert!(away_us(SOFTWARE, Some(100_000), Some(700_000), None, 500_000).is_some());
     }
 
     /// A power-on or brown-out, as a power cut in the middle of a swap
@@ -390,10 +377,10 @@ mod tests {
     #[test]
     fn a_power_on_knows_no_time_away() {
         assert_eq!(
-            away_us(Cause(0), Some(100_000), Some(700_000), 500_000),
+            away_us(Cause(0), Some(100_000), Some(700_000), None, 500_000),
             None
         );
-        assert_eq!(away_us(Cause(0), None, Some(700_000), 500_000), None);
+        assert_eq!(away_us(Cause(0), None, Some(700_000), None, 500_000), None);
     }
 
     #[test]
@@ -451,19 +438,19 @@ mod tests {
             bytes: 244,
         };
         let reading = Some((taken, c2));
-        let (shorter, longer) = away_ends(PIN, None, None, 0, reading, 0);
+        let (shorter, longer) = away_ends(PIN, None, None, None, 0, reading, 0);
         assert!(
             shorter < 60_000_000 && longer.unwrap() > 60_000_000,
             "the button's"
         );
         assert_eq!(
-            away_ends(Cause(0), None, Some(1), 0, reading, 0),
+            away_ends(Cause(0), None, Some(1), None, 0, reading, 0),
             (0, None),
             "power-on"
         );
-        let bound = away_us(SOFTWARE, Some(100_000), Some(700_000), 0);
+        let bound = away_us(SOFTWARE, Some(100_000), Some(700_000), None, 0);
         assert_eq!(
-            away_ends(SOFTWARE, Some(100_000), Some(700_000), 0, None, 0),
+            away_ends(SOFTWARE, Some(100_000), Some(700_000), None, 0, None, 0),
             (0, bound)
         );
         let before = Counted {
@@ -475,6 +462,7 @@ mod tests {
                 SOFTWARE,
                 Some(100_000),
                 Some(700_000),
+                None,
                 0,
                 Some((taken, before)),
                 0
@@ -482,6 +470,6 @@ mod tests {
             (0, bound),
             "c2 before c1"
         );
-        assert_eq!(away_ends(PIN, None, None, 0, None, 0), (0, None));
+        assert_eq!(away_ends(PIN, None, None, None, 0, None, 0), (0, None));
     }
 }

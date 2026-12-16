@@ -8,6 +8,19 @@
 //! keeps it awake until it ends, since the chip ignores deep power-down
 //! while it writes.
 //!
+//! A chip that stops answering, a joint open or the part dead, drives
+//! nothing on DO, which then reads as its pull leaves it: zeros on the
+//! board. Zeros pass for data, and for a status of "not busy", so that
+//! programs and erases would seem to end at once. So the driver asks the
+//! chip its identity after every read, program and erase, which a chip
+//! silent then fails, and reads back what it programs, as an identity
+//! shows only that the chip answers now: one that reset during the
+//! operation answers too. A chip gone silent never passes its silence off
+//! as bytes or as a write done. A read garbled by a chip that answers
+//! again by its end passes; whoever needs its bytes exact checks them end
+//! to end, as the loader hashes what a swap put in place
+//! (`docs/chip-silent-2026-12-15.md`).
+//!
 //! Software, not an SPIM, drives the pins: every input stays at a rail
 //! between uses, which deep power-down's current needs; loader and firmware
 //! share no peripheral or interrupt; and the loop's few megahertz are close
@@ -38,10 +51,11 @@ pub const JEDEC_ID: [u8; 3] = [0xBA, 0x60, 0x15];
 
 // Commands (datasheet, "Commands listing").
 const WRITE_ENABLE: u8 = 0x06;
-const READ_STATUS: u8 = 0x05;
-const READ: u8 = 0x03;
-const PAGE_PROGRAM: u8 = 0x02;
-const SECTOR_ERASE: u8 = 0x20;
+const WRITE_DISABLE: u8 = 0x04;
+pub(crate) const READ_STATUS: u8 = 0x05;
+pub(crate) const READ: u8 = 0x03;
+pub(crate) const PAGE_PROGRAM: u8 = 0x02;
+pub(crate) const SECTOR_ERASE: u8 = 0x20;
 const READ_ID: u8 = 0x9F;
 const DEEP_POWER_DOWN: u8 = 0xB9;
 const RELEASE: u8 = 0xAB;
@@ -49,6 +63,11 @@ const RELEASE: u8 = 0xAB;
 /// The status register's write-in-progress bit (datasheet, "Status
 /// Register").
 const WIP: u8 = 0x01;
+/// The status register's write enable latch: set by Write Enable, cleared
+/// at power-up, by Write Disable and as a write ends, and by nothing a
+/// read does (datasheet, "Status Register", "Write Disable (WRDI)"). A
+/// bench measures with it whether the chip met a power-up ([`Chip::latch`]).
+pub const WEL: u8 = 0x02;
 
 /// The switched rail that feeds the chip, from its enable to the chip's
 /// supply: no source gives the ramp, so 10 ms, far beyond a load switch's
@@ -95,10 +114,11 @@ pub const POLL_US: u32 = PROGRAM_TYP_US / 26;
 /// (roadmap, Phase 2, "The external flash's bus").
 pub const BYTE_US: u32 = 8;
 
-/// A [`ReadNorFlash::read`] of `len` bytes: Release and tRES1, the
-/// command and its address, the bytes, Deep Power-down and tDP.
+/// A [`ReadNorFlash::read`] of `len` bytes, or [`Chip::programmed`]'s
+/// check of as many: Release and tRES1, the command and its address, the
+/// bytes, Read Identification and its answer, Deep Power-down and tDP.
 pub const fn read_us(len: usize) -> u32 {
-    (len as u32 + 6) * BYTE_US + RES1_US + DP_US
+    (len as u32 + 10) * BYTE_US + RES1_US + DP_US
 }
 
 /// A [`Chip::start_program`] of `len` bytes: Release and tRES1, Write
@@ -107,9 +127,14 @@ pub const fn program_us(len: usize) -> u32 {
     (len as u32 + 6) * BYTE_US + RES1_US
 }
 
+/// A [`Chip::finish`] of an operation [`Chip::done`] saw end: Release and
+/// tRES1, Read Identification and its answer, Deep Power-down and tDP.
+pub const FINISH_US: u32 = 6 * BYTE_US + RES1_US + DP_US;
+
 /// The most bytes a user moves over the bus at once where other work
-/// waits on the processor: a read of them takes 187 µs, a program's start
-/// 184 µs, within the firmware's bound on a stretch of work
+/// waits on the processor: a read of them, or the check of a program of
+/// them, takes 219 µs, a program's start 184 µs, within the firmware's
+/// bound on a stretch of work
 /// (`bark-fw/README.md`, "Work beside the radio"). A page programmed in
 /// parts is the same bytes programmed: a Page Program sets only the bytes
 /// it is sent (datasheet, "Page Program (PP)").
@@ -188,6 +213,9 @@ pub enum Error {
     /// Read Identification answered this, not [`JEDEC_ID`]: no chip, an
     /// unpowered one, or another.
     Absent([u8; 3]),
+    /// Bytes programmed read back other than they were sent: the chip did
+    /// not write them, as when its supply dipped while it wrote.
+    NotWritten,
     /// A program or an erase still in progress past its maximum time.
     Timeout,
     /// Past the chip's end, or a program across a page's end.
@@ -232,14 +260,10 @@ impl<B: Bus> Chip<B> {
     pub fn init(&mut self) -> Result<u8, Error> {
         self.bus.delay_us(VSL_US);
         self.wake();
-        let mut id = [0u8; 3];
-        self.command(&[READ_ID], &[], &mut id);
+        let found = self.answers();
         let status = self.status();
         self.sleep();
-        match id == JEDEC_ID {
-            true => Ok(status),
-            false => Err(Error::Absent(id)),
-        }
+        found.map(|()| status)
     }
 
     /// [`Chip::init`], tried [`TRIES`] times, [`ERASE_MAX_US`] apart, as a
@@ -291,7 +315,9 @@ impl<B: Bus> Chip<B> {
     }
 
     /// Whether the last program or erase has ended, without waiting; once
-    /// it has, the chip sleeps.
+    /// it has, the chip sleeps. Whoever started it learns from
+    /// [`Chip::finish`] whether it ended well: a chip that stopped
+    /// answering reads as not busy, and this does not ask it more.
     pub fn done(&mut self) -> bool {
         if self.busy_max_us.is_none() {
             return true;
@@ -304,21 +330,120 @@ impl<B: Bus> Chip<B> {
         true
     }
 
+    /// Set the write enable latch and read the status, the chip left awake
+    /// in standby: the first half of a bench's measurement of whether the
+    /// chip meets a power-up, [`Chip::latched`] the second (the console's
+    /// `railfall`). Nothing else sets the latch but a program or an erase,
+    /// so that no read whose command the chip mishears can write.
+    pub fn latch(&mut self) -> Result<u8, Error> {
+        self.ready()?;
+        self.command(&[WRITE_ENABLE], &[], &mut []);
+        Ok(self.status())
+    }
+
+    /// After [`Chip::latch`]: Release, which wakes a chip that came up in
+    /// standby as well, the status, whose latch only a power-up has
+    /// cleared since ([`WEL`]), Write Disable, and what Read Identification
+    /// answers; then the chip sleeps.
+    pub fn latched(&mut self) -> (u8, [u8; 3]) {
+        self.wake();
+        let status = self.status();
+        self.command(&[WRITE_DISABLE], &[], &mut []);
+        let mut id = [0u8; 3];
+        self.command(&[READ_ID], &[], &mut id);
+        self.sleep();
+        (status, id)
+    }
+
+    /// The bus, the chip let go.
+    pub fn into_bus(self) -> B {
+        self.bus
+    }
+
     /// Wait `us` microseconds by the bus's clock, a program or erase
     /// running on meanwhile.
     pub fn pause_us(&mut self, us: u32) {
         self.bus.delay_us(us);
     }
 
-    /// Wait for the last program or erase to end, then put the chip to
-    /// sleep.
+    /// Wait for the last program or erase to end, then ask the chip its
+    /// identity and put it to sleep, so that a chip silent now, whose
+    /// status reads as not busy, fails. Asked even when [`Chip::done`] saw
+    /// the end, or another user's wait took it. An answer shows only that
+    /// the chip is there now, not that the operation ran to its end: a
+    /// chip that reset during it answers too. What a program wrote is
+    /// known from its read back ([`Chip::programmed`]). The latch is
+    /// cleared too: an operation that ended clears it, one the chip never
+    /// began does not.
     pub fn finish(&mut self) -> Result<(), Error> {
-        if self.busy_max_us.is_none() {
-            return Ok(());
-        }
-        let ended = self.wait();
+        let ended = self.ready();
+        self.command(&[WRITE_DISABLE], &[], &mut []);
+        let answered = self.answers();
         self.sleep();
-        ended
+        ended.and(answered)
+    }
+
+    /// Check a program of `data` at `address` that [`Chip::start_program`]
+    /// began, once it has ended: every bit `data` clears reads clear, as a
+    /// Page Program leaves it whatever the bytes held, read from a chip
+    /// answering after. Its time is a [`read_us`] of `data`.
+    pub fn programmed(&mut self, address: u32, data: &[u8]) -> Result<(), Error> {
+        self.read_back(address, data, |back, sent| back & !sent == 0)
+    }
+
+    /// Read `data.len()` bytes back from `address` after the program that
+    /// wrote them has ended, and whether each `took` from the byte sent.
+    fn read_back(
+        &mut self,
+        address: u32,
+        data: &[u8],
+        took: impl Fn(u8, u8) -> bool,
+    ) -> Result<(), Error> {
+        let mut sent = data.iter();
+        let mut all = true;
+        self.read_into(address, data.len(), |back| {
+            all &= sent.next().is_some_and(|&s| took(back, s));
+        })?;
+        if !all {
+            // A program the chip never began leaves the latch set.
+            self.wake();
+            self.command(&[WRITE_DISABLE], &[], &mut []);
+            self.sleep();
+            return Err(Error::NotWritten);
+        }
+        Ok(())
+    }
+
+    /// Read `len` bytes from `address` into `each`, then ask the chip its
+    /// identity, which a chip silent through the read's end fails.
+    fn read_into(&mut self, address: u32, len: usize, each: impl FnMut(u8)) -> Result<(), Error> {
+        let mut each = each;
+        if address as usize + len > CAPACITY as usize {
+            return Err(Error::OutOfBounds);
+        }
+        self.ready()?;
+        self.bus.select();
+        for b in addressed(READ, address) {
+            self.bus.transfer(b);
+        }
+        for _ in 0..len {
+            each(self.bus.transfer(0));
+        }
+        self.bus.deselect();
+        let answered = self.answers();
+        self.sleep();
+        answered
+    }
+
+    /// Ask the awake chip its identity: one that stopped answering gives
+    /// what DO's pull leaves, never [`JEDEC_ID`].
+    fn answers(&mut self) -> Result<(), Error> {
+        let mut id = [0u8; 3];
+        self.command(&[READ_ID], &[], &mut id);
+        match id == JEDEC_ID {
+            true => Ok(()),
+            false => Err(Error::Absent(id)),
+        }
     }
 
     /// The chip awake for a command: woken, or, if a program or an erase
@@ -391,14 +516,15 @@ impl<B: Bus> ErrorType for Chip<B> {
 impl<B: Bus> ReadNorFlash for Chip<B> {
     const READ_SIZE: usize = 1;
 
+    /// On an error `bytes` hold whatever the bus gave, not the chip's.
     fn read(&mut self, offset: u32, bytes: &mut [u8]) -> Result<(), Error> {
-        if offset as usize + bytes.len() > CAPACITY as usize {
-            return Err(Error::OutOfBounds);
-        }
-        self.ready()?;
-        self.command(&addressed(READ, offset), &[], bytes);
-        self.sleep();
-        Ok(())
+        let mut into = bytes.iter_mut();
+        let len = into.len();
+        self.read_into(offset, len, |b| {
+            if let Some(x) = into.next() {
+                *x = b;
+            }
+        })
     }
 
     fn capacity(&self) -> usize {
@@ -436,7 +562,9 @@ impl<B: Bus> NorFlash for Chip<B> {
             at += n as u32;
             rest = &rest[n..];
         }
-        self.finish()
+        // Bytes written are erased first (`NorFlash`), so each must read
+        // back as sent: which also fails an erase the chip did not finish.
+        self.read_back(offset, bytes, |back, sent| back == sent)
     }
 }
 

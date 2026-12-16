@@ -1,17 +1,22 @@
 #!/usr/bin/env python3
-"""Resets in the middle of swaps on one board (roadmap Phase 2, "Resets in a swap", D143).
+"""Resets in the middle of swaps on one board (roadmap Phase 2, "Resets in a swap", D143),
+or the external flash's rail dropped in them (D308).
 
 Python 3 and its `cryptography` package, to sign the images with the
 bench key; run from bark-fw/, the board on USB:
 
     scripts/swapbench.py ID 200
+    scripts/swapbench.py --rail ID 200
 
 ID is the board's node ID, twelve hex digits or its last four. The script
 builds the bench loader (BARK_LOADER_BENCH=reset), which resets the chip
 once in each swap and once in each swap back at a moment it draws, and a
 console image of version 1; puts the board in its bootloader with the
-1200-baud touch and copies the two to it. Then it runs the rounds, in
-turn:
+1200-baud touch and copies the two to it. With --rail the loader is built
+with BARK_LOADER_BENCH=rail: at its moment it drops the external flash's
+rail between two bytes of whatever command falls there, until the reset
+or for 1, 3, 10, 30 or 100 ms, drawn alike, and goes on, so that the swap
+meets a chip that lost its supply part way. Then it runs the rounds, in turn:
 
     up     a console image one version above the running one: the swap is
            cut once, the next boot ends it, and the new version confirms;
@@ -19,13 +24,21 @@ turn:
            the swap is cut once, the image panics, the swap back is cut
            once, and the running version is back.
 
+With --rail a round may end a third way: the chip failed before the
+swap's first copy, the loader cancelled the swap, and the running version
+boots and logs the refusal; it is counted as cancelled, not as a failure,
+and the next round stages the next version again. The console stages over
+USB and keeps no image gathered over the mesh, so the firmware's day of
+waiting after a refusal (README, "Updates") never holds a round back.
+
 Each round stages its image with scripts/image.py and reboots, then reads
 every boot that brings the port back, each with one open (README, "Log"),
 until the console is ready. A round prints the time from `reboot` to the
 port of its last boot, where each cut fell as the firmware logs it from
 the record (`bench reset in the swap at ... us: external erase of page
-113, 37.0 % through`, or `not reached`), and whether the version expected
-runs. The first round that fails stops the run. Every line the board
+113, 37.0 % through`, `bench rail off for a while in the swap at ...
+us: external read of page 40, down 3 ms`, or `not reached`), and whether the version
+expected runs. The first round that fails stops the run. Every line the board
 sends goes to target/swapbench/<time>.log, after the host's clock.
 """
 
@@ -52,7 +65,7 @@ LOADER_ELF = LOADER / "target/thumbv7em-none-eabihf/release/bark-loader"
 OUT = FW / "target/swapbench"
 PORT = "/dev/serial/by-id/usb-bark_bark_T-Echo_{}-if00"
 
-# How long one round may take from `reboot`: two swaps of about 50 s
+# How long one round may take from `reboot`: two swaps of about a minute
 # (README, "Updates") and the boots between them, with room; the trial's
 # watchdog, 600 s, would end a hang within it.
 ROUND_S = 900.0
@@ -64,8 +77,11 @@ GONE_S = 15.0
 
 BANNER = re.compile(r"image version (\d+), id=")
 CONFIRMED = re.compile(r"update: version (\d+) confirmed")
-BACK = re.compile(r"update: the new image did not confirm itself; version (\d+) is back")
-CUT = re.compile(r"update: bench reset in the (swap|swap back) at (\d+) us: (.*)$")
+BACK = re.compile(r"update: the new image did not confirm itself, or the swap did not copy it whole; version (\d+) is back")
+CUT = re.compile(
+    r"update: bench (reset|rail off until the reset|rail off for a while) in the (swap|swap back) at (\d+) us: (.*)$"
+)
+REFUSED = re.compile(r"update: the loader refused the staged image")
 READY = "console ready"
 
 
@@ -96,9 +112,10 @@ def cargo(where: Path, env: dict[str, str], args: list[str]) -> None:
     subprocess.run(cmd, cwd=where, env=e, check=True, stdout=subprocess.DEVNULL)
 
 
-def setup(node: str, log) -> None:
-    """The bench loader and a console image of version 1 on the board."""
-    cargo(LOADER, {"BARK_BENCH_ONLY": "1", "BARK_LOADER_BENCH": "reset"}, [])
+def setup(node: str, log, stop: str) -> None:
+    """The bench loader that stops a phase by `stop`, reset or rail, and a
+    console image of version 1 on the board."""
+    cargo(LOADER, {"BARK_BENCH_ONLY": "1", "BARK_LOADER_BENCH": stop}, [])
     cargo(FW, {"BARK_BENCH_ONLY": "1", "BARK_IMAGE_VERSION": "1"}, bench.CONSOLE)
     uf2 = OUT / "base.uf2"
     subprocess.run([sys.executable, "-I", FW / "scripts/uf2.py", "--loader", LOADER_ELF, ELF, uf2], check=True)
@@ -185,13 +202,17 @@ def cuts(lines: list[str]) -> dict[str, str]:
     for x in lines:
         m = CUT.search(x)
         if m:
-            phase, _, fell = m.groups()
+            stop, phase, _, fell = m.groups()
             fell = re.sub(r" of page (\d+), ([\d.]+) % through", r" p\1 \2 %", fell)
+            fell = re.sub(r" of page (\d+), down (\d+) ms$", r" p\1 (\2 ms)", fell)
+            fell = re.sub(r" of page (\d+)$", r" p\1", fell)
+            if stop == "rail off until the reset" and fell != "not reached":
+                fell = f"{fell} (until the reset)"
             out["back" if phase == "swap back" else "swap"] = fell
     return out
 
 
-def round_(i: int, node: str, running: int, log) -> tuple[bool, int, dict]:
+def round_(i: int, node: str, running: int, rail: bool, log) -> tuple[bool, int, dict]:
     """Round `i`, 0 first, on a board running `running`: whether it went
     as expected, the version running after it, and what it printed."""
     kind = "up" if i % 2 == 0 else "panic"
@@ -211,7 +232,15 @@ def round_(i: int, node: str, running: int, log) -> tuple[bool, int, dict]:
     row["cuts"] = cuts(last["lines"])
     runs = banner(last)
     text = "\n".join(last["lines"])
-    if kind == "up":
+    cancelled = rail and runs == running and REFUSED.search(text) and not CONFIRMED.search(text)
+    if cancelled:
+        # The rail's drop fell before the swap's first copy: nothing of
+        # the new image was swapped in, and there is no swap back.
+        ok = True
+        want = ["swap"]
+        after = running
+        row["cancelled"] = True
+    elif kind == "up":
         ok = runs == version and f"update: version {version} confirmed" in text
         want = ["swap"]
         after = version if ok else running
@@ -228,7 +257,7 @@ def round_(i: int, node: str, running: int, log) -> tuple[bool, int, dict]:
     missing = [p for p in want if p not in row["cuts"]]
     if ok and missing:
         ok = False
-        row["why"] = f"no bench reset noted for the {' and '.join(missing)}: is the bench loader on the board?"
+        row["why"] = f"no bench stop noted for the {' and '.join(missing)}: is the bench loader on the board?"
     return ok, after, row
 
 
@@ -239,6 +268,8 @@ def show(row: dict, ok: bool) -> str:
     c = row["cuts"]
     where = "; ".join(f"{p}: {c[p]}" for p in ("swap", "back") if p in c) or "no reset noted"
     verdict = "ok" if ok else f"FAIL: {row['why']}"
+    if ok and row.get("cancelled"):
+        verdict = "cancelled: the loader refused for the chip"
     if ok and row.get("note"):
         verdict += f" ({row['note']})"
     return f"{head} {row['port_s']:6.1f} s  {row['boots']} boots  {where}  {verdict}"
@@ -248,6 +279,7 @@ def main() -> None:
     ap = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
     ap.add_argument("id", help="the board's node ID, twelve hex digits or its last four")
     ap.add_argument("rounds", type=int, help="rounds, up and panic in turn: 200 for a hundred of each")
+    ap.add_argument("--rail", action="store_true", help="drop the external flash's rail, not reset, at each moment")
     a = ap.parse_args()
     node = bench.full_id(a.id)
     OUT.mkdir(parents=True, exist_ok=True)
@@ -256,11 +288,11 @@ def main() -> None:
     path = OUT / time.strftime("%Y-%m-%d-%H%M%S.log")
     print(f"log: {path}", flush=True)
     with open(path, "a", buffering=1) as log:
-        setup(node, log)
+        setup(node, log, "rail" if a.rail else "reset")
         running = 1
         rows = []
         for i in range(a.rounds):
-            ok, running, row = round_(i, node, running, log)
+            ok, running, row = round_(i, node, running, a.rail, log)
             rows.append(row)
             print(show(row, ok), flush=True)
             log.write(f"# {show(row, ok)}\n")
@@ -274,10 +306,22 @@ def main() -> None:
         fired = sum(1 for r in rs for p, f in r["cuts"].items() if f != "not reached")
         noted = sum(len(r["cuts"]) for r in rs)
         times = sorted(r["port_s"] for r in rs)
+        stops = "rail drops" if a.rail else "resets"
+        cancelled = sum(1 for r in rs if r.get("cancelled"))
         print(
-            f"{kind}: {len(rs)} rounds, {fired} of {noted} resets fired, "
+            f"{kind}: {len(rs)} rounds, {cancelled} cancelled, {fired} of {noted} {stops} fired, "
             f"reboot to port {times[0]:.1f} / {times[len(times) // 2]:.1f} / {times[-1]:.1f} s (min / median / max)"
         )
+        if a.rail:
+            # How long the rail stayed down, and in what, for each drop.
+            falls = [f for r in rs for f in r["cuts"].values() if f != "not reached"]
+            lengths = {}
+            for f in falls:
+                m = re.search(r"\(([^)]*)\)$", f)
+                key = m.group(1) if m else "?"
+                lengths[key] = lengths.get(key, 0) + 1
+            ops = {op: sum(1 for f in falls if f.startswith(f"external {op}")) for op in ("read", "write", "erase")}
+            print(f"  down: {lengths}; in: {ops}")
     if len(rows) < a.rounds or any("why" in r for r in rows):
         sys.exit(1)
 

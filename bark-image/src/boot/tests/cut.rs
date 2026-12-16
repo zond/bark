@@ -9,6 +9,7 @@ use super::*;
 use crate::boot::cut::{
     choose, cost, moment, operations, phase, phase_us, prepare_cut, recorded, written_by,
     ChooseError, Cutting, ExternalPartial, Fell, Moment, Op, Partial, Phase, Plan, Recorded, Side,
+    Stop,
 };
 use std::string::{String, ToString};
 
@@ -176,7 +177,7 @@ fn each_phase_is_stopped_once_and_ends_at_the_next_boot() {
         assert_eq!(noted[0].unwrap().fell, Some(swap));
         assert_eq!(noted[1], None);
         if i % 2 == 0 {
-            assert_eq!(start(&board.internal), Ok(Started::Confirmed));
+            assert_eq!(start(&board.internal, true), Ok(Started::Confirmed));
             assert_eq!(boot_cut(&board, draw), (Ok(Boot::Normal), None));
             assert_eq!(active(&board, b.len()), b);
             continue;
@@ -194,7 +195,7 @@ fn each_phase_is_stopped_once_and_ends_at_the_next_boot() {
             Some(back)
         );
         assert_eq!(
-            start(&board.internal),
+            start(&board.internal, true),
             Ok(Started::Reverted {
                 gave_up: Some(RUNNING + 1)
             })
@@ -246,6 +247,7 @@ fn a_cut_reads_as_the_bench_script_parses_it() {
         permille: 370,
     };
     let swap = Recorded {
+        stop: Stop::Reset,
         phase: Phase::Swap,
         at: Moment::Us(12_345_678),
         fell: Some(fell),
@@ -255,6 +257,7 @@ fn a_cut_reads_as_the_bench_script_parses_it() {
         "bench reset in the swap at 12345678 us: external erase of page 113, 37.0 % through"
     );
     let back = Recorded {
+        stop: Stop::Reset,
         phase: Phase::Back,
         at: Moment::Us(5),
         fell: None,

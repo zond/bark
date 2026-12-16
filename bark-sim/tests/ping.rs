@@ -331,13 +331,17 @@ fn nodes_that_reboot_into_an_update_together_burst_not() {
         let from = first.as_micros() as f64 / 1e6;
         let l = lines(&file);
         let bursts = burst_heartbeats(&l, &sim.label(0), from, sc.duration_s);
+        // The boot comes a swap after the reboot, a measured time away's
+        // reading after that.
+        use bark_sim::install::{READING_MOST_US, SWAP_US};
+        let booted = from + (SWAP_US + READING_MOST_US) as f64 / 1e6;
         let checks: usize = (1..sim.node_count() as u32)
             .map(|i| {
                 count(
                     &l,
                     &sim.label(i),
                     from,
-                    from + 60.0,
+                    booted + 1.0,
                     ": AnchorListen { why: Reboot",
                 )
             })

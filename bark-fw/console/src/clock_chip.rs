@@ -84,7 +84,7 @@ pub fn rail_up(power: &mut bark_board::Power) {
 }
 
 /// Drive the rail's two pins, as `rail_up` left them configured.
-fn set_rail(up: bool) {
+pub fn set_rail(up: bool) {
     let p0 = embassy_nrf::pac::P0;
     match up {
         true => p0.outset().write(|w| {
@@ -100,7 +100,7 @@ fn set_rail(up: bool) {
 
 /// The rail's state as its pins and VBUS say: `PWR_EN AND (PWR_ON OR
 /// VBUS)`, each pin driven high or not.
-struct Rail;
+pub struct Rail;
 
 impl fmt::Display for Rail {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {

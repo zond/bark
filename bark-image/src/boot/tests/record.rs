@@ -54,7 +54,7 @@ fn a_staging_that_fails_its_hash_leaves_the_record() {
     assert_eq!(page(&board), before);
     assert_eq!(own_header(&board, RUNNING), Some(header_for(&a, RUNNING)));
     assert_eq!(boot(&board), Ok(Boot::Normal));
-    assert_eq!(start(&board.internal), Ok(Started::Normal));
+    assert_eq!(start(&board.internal, true), Ok(Started::Normal));
     assert_eq!(page(&board), before);
 }
 
@@ -70,7 +70,7 @@ fn an_abandoned_staging_leaves_the_record() {
     }
     assert_eq!(page(&board), before);
     assert_eq!(boot(&board), Ok(Boot::Normal));
-    assert_eq!(start(&board.internal), Ok(Started::Normal));
+    assert_eq!(start(&board.internal, true), Ok(Started::Normal));
     assert_eq!(own_header(&board, RUNNING), Some(header_for(&a, RUNNING)));
 }
 
@@ -84,7 +84,7 @@ fn a_finished_staging_keeps_the_running_header_beside_the_new() {
     // The new header is unchecked: the loader hashes the slot.
     assert!(!super::was_checked(&board.internal).unwrap());
     assert_eq!(boot(&board), Ok(Boot::Trial));
-    assert_eq!(start(&board.internal), Ok(Started::Confirmed));
+    assert_eq!(start(&board.internal, true), Ok(Started::Confirmed));
     assert_eq!(
         own_header(&board, RUNNING + 1),
         Some(header_for(&b, RUNNING + 1))
@@ -99,14 +99,14 @@ fn a_swap_back_finds_the_old_images_header() {
     assert_eq!(boot(&board), Ok(Boot::Trial));
     assert_eq!(boot(&board), Ok(Boot::Reverted));
     assert_eq!(
-        start(&board.internal),
+        start(&board.internal, true),
         Ok(Started::Reverted {
             gave_up: Some(RUNNING + 1)
         })
     );
     assert_eq!(own_header(&board, RUNNING), Some(header_for(&a, RUNNING)));
     assert_eq!(boot(&board), Ok(Boot::Normal));
-    assert_eq!(start(&board.internal), Ok(Started::Normal));
+    assert_eq!(start(&board.internal, true), Ok(Started::Normal));
     assert_eq!(own_header(&board, RUNNING), Some(header_for(&a, RUNNING)));
 }
 
@@ -117,7 +117,7 @@ fn a_second_staging_after_a_swap_keeps_the_then_running_header() {
     let board = board_with_header(&a);
     stage(&board, &b).unwrap();
     assert_eq!(boot(&board), Ok(Boot::Trial));
-    assert_eq!(start(&board.internal), Ok(Started::Confirmed));
+    assert_eq!(start(&board.internal, true), Ok(Started::Confirmed));
     let (i, e) = (&board.internal, &board.external);
     let mut s = begin(i, e, &header_for(&c, RUNNING + 2), RUNNING + 1).unwrap();
     for (n, chunk) in c.chunks(CHUNK).enumerate() {
@@ -129,7 +129,7 @@ fn a_second_staging_after_a_swap_keeps_the_then_running_header() {
     // And a swap back after it finds b's.
     assert_eq!(boot(&board), Ok(Boot::Trial));
     assert_eq!(boot(&board), Ok(Boot::Reverted));
-    start(&board.internal).unwrap();
+    start(&board.internal, true).unwrap();
     assert_eq!(
         own_header(&board, RUNNING + 1),
         Some(header_for(&b, RUNNING + 1))
@@ -145,7 +145,7 @@ fn a_board_with_no_header_keeps_none() {
     assert_eq!(own_header(&board, RUNNING), None);
     assert_eq!(boot(&board), Ok(Boot::Trial));
     assert_eq!(boot(&board), Ok(Boot::Reverted));
-    start(&board.internal).unwrap();
+    start(&board.internal, true).unwrap();
     assert_eq!(own_header(&board, RUNNING), None);
 }
 
@@ -163,12 +163,15 @@ fn a_refused_record_keeps_the_running_header() {
         bytes[at] &= bytes[at] - 1;
     });
     assert_eq!(boot(&board), Ok(Boot::Refused(Refusal::Hash)));
-    assert_eq!(start(&board.internal), Ok(Started::Refused));
+    assert_eq!(
+        start(&board.internal, true),
+        Ok(Started::Refused { checked: false })
+    );
     assert_eq!(own_header(&board, RUNNING), Some(header_for(&a, RUNNING)));
     // Struck out, the refused header reads as none, at once and after.
     assert!(Header::decode(&at(&board, HEADER_AT)).is_err());
     assert_eq!(boot(&board), Ok(Boot::Normal));
-    assert_eq!(start(&board.internal), Ok(Started::Normal));
+    assert_eq!(start(&board.internal, true), Ok(Started::Normal));
     assert_eq!(own_header(&board, RUNNING), Some(header_for(&a, RUNNING)));
     // And the board stages again, the running header carried on.
     stage(&board, &b).unwrap();
@@ -195,9 +198,9 @@ fn a_power_cut_anywhere_in_staging_keeps_the_running_header_but_in_one_window() 
                 "cut at {k}: {at:?}"
             );
             assert_eq!(active(f, a.len()), a, "cut at {k}");
-            let started = start(&f.internal).unwrap();
+            let started = start(&f.internal, true).unwrap();
             assert!(
-                matches!(started, Started::Normal | Started::Refused),
+                matches!(started, Started::Normal | Started::Refused { .. }),
                 "cut at {k}: {started:?}"
             );
             // A cut may leave the running header torn, not the one
@@ -206,7 +209,7 @@ fn a_power_cut_anywhere_in_staging_keeps_the_running_header_but_in_one_window() 
                 lost.borrow_mut().push(k);
             }
             // A second start finds nothing more to strike out.
-            assert_eq!(start(&f.internal), Ok(Started::Normal), "cut at {k}");
+            assert_eq!(start(&f.internal, true), Ok(Started::Normal), "cut at {k}");
         },
     );
     // The erase of the record's page and the running header's write.

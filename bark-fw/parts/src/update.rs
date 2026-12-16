@@ -10,7 +10,9 @@
 
 use core::cell::RefCell;
 
-use bark_image::boot::{cut, start, swap_requested, Admitted, Shared, StageError, Stager, Started};
+use bark_image::boot::{
+    cut, start, swap_requested, swapped_back, Admitted, Shared, StageError, Stager, Started,
+};
 use bark_image::layout::{LOADER, PAGE};
 use bark_image::sign::{Key, KEYS};
 use bark_image::{Header, HEADER_LEN};
@@ -161,6 +163,11 @@ pub struct Boot {
     /// The length of the image a swap has just put in place, at that
     /// boot, for the time the swap took.
     pub swapped: Option<u32>,
+    /// A swap back has just put this image in place again, as the state
+    /// page read before the start said, or that read failed.
+    pub back: bool,
+    /// The loader refused the staged image at this boot.
+    pub refused: bool,
 }
 
 impl Boot {
@@ -169,6 +176,8 @@ impl Boot {
         standing: Standing::Unconfirmed,
         first: false,
         swapped: None,
+        back: false,
+        refused: false,
     };
 }
 
@@ -178,7 +187,10 @@ impl Boot {
 /// Until the image is kept, a reset swaps the previous image back. It
 /// writes the internal flash through the NVMC directly, so it runs before
 /// anything else writes it.
-pub fn started(flash: &Flash) -> Boot {
+///
+/// `loader` says whether the loader counted a pass of its own before this
+/// boot (`bark_image::kept::Word::Loader`).
+pub fn started(flash: &Flash, loader: bool) -> Boot {
     // What the loader protected, as the ACL reads back (nRF52840 Product
     // Specification, ACL): all zeros if this image runs without it.
     for n in 0..2 {
@@ -215,7 +227,10 @@ pub fn started(flash: &Flash) -> Boot {
             }
         }
     }
-    let started = start(flash);
+    // Read before `start`, which ends it, and whatever `start` then does:
+    // a read that fails is taken as a swap back, which bounds less.
+    let back = swapped_back(flash) != Ok(false);
+    let started = start(flash, loader);
     let on_trial = match started {
         Ok(Started::Normal) => false,
         Ok(Started::Confirmed) => {
@@ -232,7 +247,7 @@ pub fn started(flash: &Flash) -> Boot {
         }
         Ok(Started::Reverted { gave_up }) => {
             log::warn!(
-                "update: the new image did not confirm itself; version {} is back",
+                "update: the new image did not confirm itself, or the swap did not copy it whole; version {} is back",
                 BARK_IMAGE_VERSION
             );
             match gave_up {
@@ -241,8 +256,20 @@ pub fn started(flash: &Flash) -> Boot {
             }
             false
         }
-        Ok(Started::Refused) => {
-            log::warn!("update: the staged image was refused, or a reset kept it from the loader");
+        Ok(Started::Refused { checked: true }) => {
+            log::warn!(
+                "update: the loader refused the staged image: the external flash failed before the swap began"
+            );
+            false
+        }
+        Ok(Started::Refused { checked: false }) => {
+            log::warn!(
+                "update: the loader refused the staged image: its header or hash was wrong, or the external flash failed as it was checked"
+            );
+            false
+        }
+        Ok(Started::Unoffered) => {
+            log::warn!("update: a reset kept the staged image from the loader");
             false
         }
         Err(e) => {
@@ -267,6 +294,8 @@ pub fn started(flash: &Flash) -> Boot {
         },
         first,
         swapped: first.then(|| recorded(flash)).flatten().map(|h| h.length),
+        back,
+        refused: matches!(started, Ok(Started::Refused { .. })),
     }
 }
 

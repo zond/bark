@@ -30,11 +30,11 @@ pub fn external() -> &'static External {
 /// The console has started (`base::started`). It has no core to hear a
 /// node with, so one on trial keeps itself; none comes over the mesh, as
 /// no console gathers or serves an image.
-pub fn started(flash: &Flash) {
+pub fn started(flash: &Flash, loader: bool) {
     use bark_image::boot::Part;
     use bark_image::layout::STATE;
     use embassy_embedded_hal::adapter::BlockingAsync;
-    match base::started(flash).standing {
+    match base::started(flash, loader).standing {
         base::Standing::Unconfirmed => return,
         base::Standing::Kept => {}
         base::Standing::OnTrial => {
