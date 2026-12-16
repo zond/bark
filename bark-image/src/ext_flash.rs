@@ -372,9 +372,12 @@ impl<B: Bus> Chip<B> {
     /// the end, or another user's wait took it. An answer shows only that
     /// the chip is there now, not that the operation ran to its end: a
     /// chip that reset during it answers too. What a program wrote is
-    /// known from its read back ([`Chip::programmed`]).
+    /// known from its read back ([`Chip::programmed`]). The latch is
+    /// cleared too: an operation that ended clears it, one the chip never
+    /// began does not.
     pub fn finish(&mut self) -> Result<(), Error> {
         let ended = self.ready();
+        self.command(&[WRITE_DISABLE], &[], &mut []);
         let answered = self.answers();
         self.sleep();
         ended.and(answered)
@@ -401,10 +404,14 @@ impl<B: Bus> Chip<B> {
         self.read_into(address, data.len(), |back| {
             all &= sent.next().is_some_and(|&s| took(back, s));
         })?;
-        match all {
-            true => Ok(()),
-            false => Err(Error::NotWritten),
+        if !all {
+            // A program the chip never began leaves the latch set.
+            self.wake();
+            self.command(&[WRITE_DISABLE], &[], &mut []);
+            self.sleep();
+            return Err(Error::NotWritten);
         }
+        Ok(())
     }
 
     /// Read `len` bytes from `address` into `each`, then ask the chip its

@@ -249,6 +249,20 @@ fn the_latch_shows_a_power_up_between() {
     assert_eq!(c.latched(), (0, JEDEC_ID));
 }
 
+/// A latch set for an operation the chip never began, as one whose
+/// command it misheard, is cleared when the driver learns of it.
+#[test]
+fn an_operation_never_begun_leaves_no_latch() {
+    let mut c = chip();
+    c.erase(0, SECTOR).unwrap();
+    assert_eq!(c.latch(), Ok(WEL));
+    assert_eq!(c.finish(), Ok(()));
+    assert_eq!(c.latched().0, 0);
+    assert_eq!(c.latch(), Ok(WEL));
+    assert_eq!(c.programmed(0, &[0; 16]), Err(Error::NotWritten));
+    assert_eq!(c.latched().0, 0);
+}
+
 #[test]
 fn a_program_the_chip_lost_is_not_written() {
     let mut c = chip();
