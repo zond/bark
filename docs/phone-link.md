@@ -315,7 +315,7 @@ The node keeps every message for its application in its ring
 payload's second byte ([the payload](#the-payload)), and confirms it to
 the core once its slot is written ([receiving DATA](protocol.md#receiving-data));
 only then does it show it to a phone. A node whose external flash did not
-answer at boot, or failed to write an item of the ring since, keeps none:
+answer at boot, or failed to write an item of the ring since, takes no more:
 its application takes no messages until it boots with a ring that works,
 and the core refuses what is sent to the node
 ([receiving DATA](protocol.md#receiving-data), An application that takes
@@ -374,8 +374,9 @@ holds, 0 when none.
 
 A node whose external flash did not answer at boot, as Node's `faults`
 says ([the service](#the-service)), has no ring, and so no mailbox, until
-it boots with one: it is nobody's home, as a read says, and a write of 1
-is answered 0x80, not ready.
+it boots with one; one that failed to write an item of its ring takes no
+more until it boots again ([receiving](#receiving)). Either is nobody's
+home, as a read says, and a write of 1 is answered 0x80, not ready.
 
 ### The neighbour map
 

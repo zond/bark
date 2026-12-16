@@ -431,7 +431,7 @@ needs the chip.
 |---|---|
 | an image over the mesh | none taken, `no store this boot` (Updates, below) |
 | an image from a phone | a begin refused, 7, flash (spec "Updates from the phone") |
-| the mailbox | none: no phone makes the node its home, a write of one answered 0x80, not ready. The core is told that the application takes no messages (`docs/core-interface.md`, the inbox), so it refuses every DATA whose `dst_id` is the node's, and a phone's message to the node itself comes back no way (spec "Receiving DATA", An application that takes no messages). A message for the node stays with the node before it, which offers it again about once a ban, until it is dropped there as any message may be, stale at a holder when its place is needed or at the wrong-hop cap |
+| the mailbox | none: no phone makes the node its home, a write of one answered 0x80, not ready. The core is told that the application takes no messages (`docs/core-interface.md`, the inbox), so it refuses every DATA whose `dst_id` is the node's, and a phone's message to the node itself comes back no way (spec "Receiving DATA", An application that takes no messages). A message for the node is offered to it again about once a ban by its holder, or by a relay that has no other candidate, until it is dropped there as any message may be, stale at a holder when its place is needed or at the wrong-hop cap |
 | carried and tables | at a reboot what the core holds and its tables are lost, each message logged by its ID |
 | the discharge log | no samples kept |
 | the phone | told by Node's `faults`, bit 0 (spec "Phone link", The service) |
@@ -1823,14 +1823,15 @@ erase, 67 µs a mark, in parts with the executor free. An op the flash
 did not take, or refused, leaves the index true to the flash again
 (`Mailbox::op_done`): an item's slot that failed holds no item, its
 number is passed over, and the node's loop does not confirm the message
-to the core. At that first failed item the node tells the core that its
-application takes no messages, until the next boot, and places nothing
-more: the messages the core's inbox holds stay there, unconfirmed, until
-a reset (`docs/core-interface.md`, the inbox; spec "Receiving DATA"); a
+to the core. At that first failed item the mailbox stops: the node tells
+the core that its application takes no messages, until the next boot,
+places nothing more, and is nobody's home (spec "Phone link", Home); the
+messages the core's inbox holds stay there, unconfirmed, as below
+(`docs/core-interface.md`, the inbox; spec "Receiving DATA"); a
 sector whose erase failed is read again from the flash, a slot a step, about 34 ms
 of the bus in 16 steps, while no item arrives and the counts last
 published stand, and the item to begin it is not written over what the
-erase left; a mark that failed is read again, and a confirmation under
+erase left, which stops the mailbox as a failed item does; a mark that failed is read again, and a confirmation under
 way looks through its items again. A message the core delivered is
 confirmed to the core only once its slot is written and read back, so
 that until then the core keeps it: a reboot into a new image keeps it

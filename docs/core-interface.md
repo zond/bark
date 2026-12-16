@@ -190,7 +190,7 @@ out inside its payload. A message the node drops is reported only as `Trace::Dro
 (§3 rule 9).
 
 A node holds one message of its application's at a time, until its first hop takes it, it
-ends here, or it goes to wait for a refuser about to turn sleepy (spec "Delivery queue").
+takes its place here, or it goes to wait for a refuser about to turn sleepy (spec "Delivery queue").
 It accepts a message while it has a live neighbour that is a way on, which a sleepy node
 heard without an anchor only in its burst is not (spec "Neighbour table"), in its first
 rotation a relay among them (spec "Channel at boot"), for a delivery TTL after it turns anchorless none (spec
@@ -204,8 +204,8 @@ every neighbour is banned, or for a sleepy node with a live anchor, the anchor (
 event, and the first rotation's end a wakeup, after which the driver asks again; while the
 node is ready, `next_wakeup()` includes the moment its last such neighbour's entry expires,
 when it is ready no more. A message the node holds waits for bans as spec "Bans" says;
-one that ends here and finds the delivery queue, or for this node the inbox, full is set
-aside until it takes the first place that comes (spec "Receiving DATA", "Delivery queue"):
+one that ends here and finds no place in the delivery queue by its rule, or for this node
+the inbox full, is set aside until it takes the first place that comes (spec "Receiving DATA", "Delivery queue"):
 `next_wakeup()` includes when the delivery queue's oldest turns stale, and a place in the
 inbox comes only by a confirmation (below).
 
@@ -365,7 +365,8 @@ payload (spec "Phone link": the app owns identity and encryption).
 
 `AppCommand::TakesMessages(bool)` says whether the application takes messages. It does
 from the start; the driver says it does not when it cannot keep what it is given, and may
-say it does again. Meanwhile the core refuses every DATA whose `dst_id` is this node's,
+say it does again. Meanwhile the core refuses on reception every DATA whose `dst_id` is
+this node's, a take decided before being kept as spec "The ACK" says,
 and gives back at once, `NoWay`, the application's own message for this node and one set
 aside for the inbox (spec "Receiving DATA"). What the inbox holds stays: `inbox()`,
 `inbox_len()` and `confirm` work as ever. Saying true again ends the refusals; what the
