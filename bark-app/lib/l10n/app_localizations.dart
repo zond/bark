@@ -4107,6 +4107,18 @@ abstract class AppLocalizations {
   /// **'Asking {node} for your mail…'**
   String homeAsking(String node);
 
+  /// Use my existing home was pressed with no node linked: the home named is asked from the next node the phone links to. Told at the press and shown until then.
+  ///
+  /// In en, this message translates to:
+  /// **'Waiting for a node to ask {node} for your mail'**
+  String homeAskWaits(String node);
+
+  /// The owner asked something of their home (list, remove, make owner, share) with no node linked: it goes from the next node the phone links to. Told at the press and shown until then; no other request is offered meanwhile.
+  ///
+  /// In en, this message translates to:
+  /// **'Your request waits for a node, then goes to your home'**
+  String get homeCommandWaits;
+
   /// The person's old home, being left; 'it' is that node.
   ///
   /// In en, this message translates to:
@@ -4358,12 +4370,6 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'You have a home already'**
   String get mailboxHasHome;
-
-  /// No description provided for @mailboxConnectFirst.
-  ///
-  /// In en, this message translates to:
-  /// **'Connect to a node first'**
-  String get mailboxConnectFirst;
 
   /// No description provided for @mailboxAsking.
   ///

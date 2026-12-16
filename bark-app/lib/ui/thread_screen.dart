@@ -234,7 +234,7 @@ class _ThreadScreenState extends State<ThreadScreen> {
                       },
                       child: Text(tr.commonSendCard),
                     ),
-                  if (app.mailbox.isOwner)
+                  if (app.mailbox.isOwner && !app.mailbox.commandWaits)
                     PopupMenuItem(
                       value: () async {
                         try {

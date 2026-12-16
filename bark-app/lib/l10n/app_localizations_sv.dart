@@ -2516,6 +2516,15 @@ class AppLocalizationsSv extends AppLocalizations {
   }
 
   @override
+  String homeAskWaits(String node) {
+    return 'Väntar på en nod för att fråga $node efter din post';
+  }
+
+  @override
+  String get homeCommandWaits =>
+      'Din begäran väntar på en nod och går sedan till ditt hem';
+
+  @override
   String homeLeaving(String node) {
     return 'Lämnar $node: noden skickar dig din post och glömmer sedan bort dig.';
   }
@@ -2668,9 +2677,6 @@ class AppLocalizationsSv extends AppLocalizations {
 
   @override
   String get mailboxHasHome => 'Du har redan ett hem';
-
-  @override
-  String get mailboxConnectFirst => 'Anslut till en nod först';
 
   @override
   String mailboxAsking(String node) {

@@ -117,7 +117,9 @@ class HomeSection extends StatelessWidget {
         Padding(
           padding: const EdgeInsets.only(top: 8),
           child: Text(
-            t.noWay
+            t.waits
+                ? tr.homeAskWaits(nodeLabel(t.home.id))
+                : t.noWay
                 ? tr.homeNoWay(nodeLabel(t.home.id))
                 : t.over
                 ? tr.homeNoAnswer(nodeLabel(t.home.id))
@@ -157,16 +159,19 @@ class HomeSection extends StatelessWidget {
       Text(tr.homeYouOwner),
       for (final r in rs ?? const <PhoneRecord>[])
         RecordRow(app, r, home: true, atNode: false),
-      Align(
-        alignment: Alignment.centerLeft,
-        child: OutlinedButton(
-          onPressed: () => trySay(context, () async {
-            final r = await app.mailbox.askList();
-            if (context.mounted) say(context, r);
-          }, tr.homeAskFailed),
-          child: Text(rs == null ? tr.homeShowThem : tr.askAgain),
+      if (app.mailbox.commandWaits)
+        Text(tr.homeCommandWaits)
+      else
+        Align(
+          alignment: Alignment.centerLeft,
+          child: OutlinedButton(
+            onPressed: () => trySay(context, () async {
+              final r = await app.mailbox.askList();
+              if (context.mounted) say(context, r);
+            }, tr.homeAskFailed),
+            child: Text(rs == null ? tr.homeShowThem : tr.askAgain),
+          ),
         ),
-      ),
     ];
   }
 

@@ -1424,9 +1424,16 @@ home's owner).
 summary's flag, at each fetch, and at the home from Phones' flags; it
 keeps the last word in `me.json`. The owner's commands ride on a fetch
 from the node the phone is on, which needs a place, as the answer comes
-back to it with the mail ("Connect to a node first" otherwise); each
-says "Sent to your home; its answer comes with your mail", and the
-answer is told once, as "No new mail" is. Away from the home, Settings'
+back to it with the mail; each says "Sent to your home; its answer comes
+with your mail", and the answer is told once, as "No new mail" is. With
+no node linked, as between a guest's errands, a command waits for the
+next link of any kind and goes from it, its errand held until the node
+has taken it, as a queued fetch does: it says, and Home node shows in
+place of its buttons, "Your request waits for a node, then goes to your
+home", and **Fetch my mail** says "Fetch waits for a node", as the
+command's fetch brings the mail too. One waits at a time, so no other
+command is offered meanwhile. It is kept only in this run of the app,
+and goes unsent if the home changes first. Away from the home, Settings'
 Home node lists the people with a home there for the owner: **Show
 them** sends the list command, and the rows come with the answer, in
 the form of the node's phones (Phones at the node), "you" on the
@@ -1464,7 +1471,11 @@ of the home's address, as an old card's Details show it, or a card of
 the person's that names it, pasted or scanned with **Scan a card**,
 saying which node it read, then **Ask it**: the app fetches from that
 address with the key the identity makes, from the node the phone is on,
-and says "Asking ID … for your mail". A summary from it makes it the
+and says "Asking ID … for your mail". With no node linked, the ask
+waits for the next link, as a command does (The home's owner, above),
+and the line says "Waiting for a node to ask ID … for your mail" until
+then, the button hidden; it is kept only in this run of the app, and
+goes unsent if a home is set or the identity replaced first. A summary from it makes it the
 home, "ID … is your home", whose card then goes out as above; with
 none within the fetch's wait, the line says "ID … did not answer.
 Nothing changed." and the button comes back.
