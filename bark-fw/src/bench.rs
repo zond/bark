@@ -498,6 +498,9 @@ impl<A> From<A> for App<A> {
         if crate::gps::NO_FIX {
             log::warn!("bench build: no fix handed to the node (BARK_NO_FIX)");
         }
+        if crate::ext_flash::NO_EXT_FLASH {
+            log::warn!("bench build: the external flash taken as absent (BARK_NO_EXT_FLASH)");
+        }
         App {
             inner,
             reported: None,

@@ -58,8 +58,8 @@ a board that leaves the bench; off, each costs nothing (`size`).
 it takes images signed by the bench key as well as the project's
 (Updates, below), writes the codes its screen shows for a pairing or a
 removal to its log (Phone link, below), and is the one build that takes
-`BARK_ON_BATTERY` (above), `BARK_DISCHARGE_BENCH` and `BARK_PERSON_BOOT`
-(below), a bench loader
+`BARK_ON_BATTERY` (above), `BARK_DISCHARGE_BENCH`, `BARK_PERSON_BOOT` and
+`BARK_NO_EXT_FLASH` (below), a bench loader
 (Updates, below) and the console's `cut`. Without it none of these is there, so that no image
 leaves the bench with them by mistake; any other value fails the
 build. `scripts/bench.py` sets it, and the
@@ -91,6 +91,18 @@ board on a desk where the receiver finds the sky stays with no place
 `BARK_BENCH_ONLY=1`, without `--features bench`, or for any other value;
 the node logs `bench build: no fix handed to the node (BARK_NO_FIX)`
 after `bench build: commands on the serial port`.
+
+`BARK_NO_EXT_FLASH=1` at build time, in a bench build (Bench build,
+below), takes the external flash as absent at boot without asking it, so
+that a board whose chip answers runs the node's path without it (Flash
+layout, "Without the external flash", below; bench scenario
+`d307-no-chip`). Only the firmware's look at boot changes: the loader,
+which asks the chip only for a swap, is the same, and with no store the
+node stages none. The build fails without `BARK_BENCH_ONLY=1`, without
+`--features bench`, or for any other value; the node logs `bench build:
+the external flash taken as absent (BARK_NO_EXT_FLASH)` after `bench
+build: commands on the serial port`, and `ext flash: absent, as the
+bench build asks` where a board logs what its chip answered.
 
 `BARK_ADV_INTERVAL_MS=<ms>` at build time sets the phone link's
 advertising interval, a multiple of 5 ms from 20 to 10 240, in place of
@@ -435,6 +447,9 @@ needs the chip.
 | carried and tables | at a reboot what the core holds and its tables are lost, each message logged by its ID |
 | the discharge log | no samples kept |
 | the phone | told by Node's `faults`, bit 0 (spec "Phone link", The service) |
+
+A bench build with `BARK_NO_EXT_FLASH=1` (above) runs this path on a
+board whose chip answers.
 
 RAM, 256 KiB: `0x20000000..0x20000008` is left to the MBR;
 `0x20000008..0x200003D8` holds a panic message for the next boot

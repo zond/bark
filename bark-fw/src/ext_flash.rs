@@ -7,9 +7,45 @@
 //! ([`free`]), and move at most [`CHUNK`] bytes between two awaits
 //! (`README.md`, "Work beside the radio").
 
-pub use bark_parts::ext_flash::{init, present, with, CHUNK};
+pub use bark_parts::ext_flash::{present, with, CHUNK};
 
 pub use stepped::{erase, erase_region, free, program, read};
+
+/// Built with `BARK_NO_EXT_FLASH=1`, a bench build: the chip is taken as
+/// absent at boot without being asked, so that a board whose chip answers
+/// runs exactly as one whose chip does not (`README.md`, Flash layout,
+/// "Without the external flash"; bench scenario `d307-no-chip`). The
+/// loader, which asks the chip only for a swap, is the same. Any other
+/// value fails the build.
+pub const NO_EXT_FLASH: bool = match option_env!("BARK_NO_EXT_FLASH") {
+    None => false,
+    Some(v) => {
+        assert!(
+            matches!(v.as_bytes(), b"1"),
+            "BARK_NO_EXT_FLASH is 1 or unset"
+        );
+        assert!(
+            bark_parts::update::BENCH_ONLY && cfg!(feature = "bench"),
+            "BARK_NO_EXT_FLASH needs BARK_BENCH_ONLY=1 and --features bench"
+        );
+        true
+    }
+};
+
+/// Take the chip's pins and look for it (`bark_parts::ext_flash::init`);
+/// in a build with [`NO_EXT_FLASH`], hold its pins as for a chip that did
+/// not answer, and leave it unused this boot.
+pub fn init(pins: bark_board::Flash) {
+    if !NO_EXT_FLASH {
+        return bark_parts::ext_flash::init(pins);
+    }
+    let (chip, held) = bark_board::flash::on(pins);
+    core::mem::forget(held);
+    core::mem::forget(chip);
+    log::error!(
+        "ext flash: absent, as the bench build asks (BARK_NO_EXT_FLASH); no update staged, mailbox or carry this boot"
+    );
+}
 
 pub use dfu::Dfu;
 
