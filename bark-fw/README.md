@@ -58,8 +58,8 @@ a board that leaves the bench; off, each costs nothing (`size`).
 it takes images signed by the bench key as well as the project's
 (Updates, below), writes the codes its screen shows for a pairing or a
 removal to its log (Phone link, below), and is the one build that takes
-`BARK_ON_BATTERY` (above), `BARK_DISCHARGE_BENCH` and `BARK_PERSON_BOOT`
-(below), a bench loader
+`BARK_ON_BATTERY` (above), `BARK_DISCHARGE_BENCH`, `BARK_PERSON_BOOT` and
+`BARK_NO_EXT_FLASH` (below), a bench loader
 (Updates, below) and the console's `cut`. Without it none of these is there, so that no image
 leaves the bench with them by mistake; any other value fails the
 build. `scripts/bench.py` sets it, and the
@@ -91,6 +91,18 @@ board on a desk where the receiver finds the sky stays with no place
 `BARK_BENCH_ONLY=1`, without `--features bench`, or for any other value;
 the node logs `bench build: no fix handed to the node (BARK_NO_FIX)`
 after `bench build: commands on the serial port`.
+
+`BARK_NO_EXT_FLASH=1` at build time, in a bench build (Bench build,
+below), takes the external flash as absent at boot without asking it, so
+that a board whose chip answers runs the node's path without it (Flash
+layout, "Without the external flash", below; bench scenario
+`d307-no-chip`). Only the firmware's look at boot changes: the loader,
+which asks the chip only for a swap, is the same, and with no store the
+node stages none. The build fails without `BARK_BENCH_ONLY=1`, without
+`--features bench`, or for any other value; the node logs `bench build:
+the external flash taken as absent (BARK_NO_EXT_FLASH)` after `bench
+build: commands on the serial port`, and `ext flash: absent, as the
+bench build asks` where a board logs what its chip answered.
 
 `BARK_ADV_INTERVAL_MS=<ms>` at build time sets the phone link's
 advertising interval, a multiple of 5 ms from 20 to 10 240, in place of
@@ -435,6 +447,9 @@ needs the chip.
 | carried and tables | at a reboot what the core holds and its tables are lost, each message logged by its ID |
 | the discharge log | no samples kept |
 | the phone | told by Node's `faults`, bit 0 (spec "Phone link", The service), which a mailbox that stopped at an item not written sets too |
+
+A bench build with `BARK_NO_EXT_FLASH=1` (above) runs this path on a
+board whose chip answers.
 
 RAM, 256 KiB: `0x20000000..0x20000008` is left to the MBR;
 `0x20000008..0x200003D8` holds a panic message for the next boot
@@ -1880,7 +1895,7 @@ writes its nine connections' storage, 10 KB, where it lies, and the
 attribute server is built in its static (`vendor/README.md`). What the
 link's start-up still puts on the stack, the host's state and the
 clients' tables, passes through functions called once and returned from
-(`ble::start`, `ble::host`, `ble::server`), not through the frame of the
+(`ble::start`, `ble::host`, `ble::gatt::server`), not through the frame of the
 host's loop, which each of its polls holds for as long as the node runs.
 
 The deepest call paths the disassembly shows (`llvm-objdump`; calls
@@ -1898,7 +1913,7 @@ largest frames it can reach, an upper bound), 2026-11-11:
 
 Every other task's is under 1.2 KB. The largest frames:
 `mailbox::open` 5 024 B, the main task's 4 480, `handle` 4 248,
-`sign::verify` 4 168, `ble::server` 2 504, `ble::host` 1 888, the phone
+`sign::verify` 4 168, `ble::gatt::server` 2 504, `ble::host` 1 888, the phone
 link's task 1 656.
 
 **The floor.** The stack is the RAM static memory leaves, and nothing
@@ -1914,9 +1929,9 @@ measurement above it raises the floor.
 
 The phone link keeps no copy of what the node holds: a read of
 Neighbours asks the node, which writes the page into one buffer as the
-phone reads it (`ble::NEIGHBOURS`); each link keeps the Inbox its phone
+phone reads it (`ble::state::NEIGHBOURS`); each link keeps the Inbox its phone
 last read, as each reads the ring in steps of its own, 229 B a link
-(`ble::INBOXES`); the host keeps no room for L2CAP's connection-oriented
+(`ble::state::INBOXES`); the host keeps no room for L2CAP's connection-oriented
 channels, which the node never opens; the update's header is kept once,
 not in every link's task; the mailbox keeps its index of the ring,
 2.4 KB (Mailbox, above); and it queues 6 flash ops, an arrival's two and
@@ -2289,6 +2304,7 @@ command is echoed as `bench> <line>`, and what it does is logged in
 | `power <usb\|battery\|real>` | the power the core is told it is on from now on, `real` what USB detection says; the node then turns sleepy or relay by its own rules. The LED, the crystal, the update's battery check and the phone's status still follow the real supply |
 | `flip` | the role flipped, as a long press of the button flips it: a relay on the bench's USB turns sleepy, and stays so until its power changes or it reboots |
 | `scan` | ask who is in reach, as a phone's empty write to Ask does, logged `bench: asking who is in reach`: the node bursts, each heartbeat after a `Burst` line, and the relays in reach answer within 4 s, each answer after an `Answer` line at its sender (spec "Heartbeat"). Unless a burst runs, the node has no place or it flushes to turn sleepy |
+| `ask <id>` | ask the neighbour `id`, twelve hex digits, for its status, as a phone's write of its ID to Ask does, logged `bench: asking [..] for its status`; its answer is logged `status of [..]: Status { .. }`, the ID's bytes in hex, and none comes from a node that is not a live neighbour (spec "Neighbour status") |
 | `txpower <dbm>` | the transmit power, clamped to −9..10 dBm, from the next frame |
 | `tcxo <us>` | a floor under the oscillator's cold delay (Radio driver, below), clamped to the 250..4 000 µs the boot's search probes, logged `bench: tcxo floor <us> us`: whenever the search or a probe below has set the delay lower, it is raised to the floor at the next step, logged `bench: cold starts take <floor> us, the floor, not <us>`. An error still steps it up. `tcxo 250` lifts the floor |
 | `carrier <k> <seconds>` | transmit on k for up to 1 800 s, twice the longest a relay's move takes (spec "Channel moves"): two-byte frames, a bench frame's first two bytes (Console, above), each behind the longest preamble that ends in time, back to back. The node does nothing else meanwhile. A bench-only transmission: it keeps to no duty cycle (spec "Regulatory limits") |

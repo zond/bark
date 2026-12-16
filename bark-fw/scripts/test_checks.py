@@ -303,6 +303,40 @@ class Heartbeats(unittest.TestCase):
         self.assertAlmostEqual(clock.host(15.0), 1015.01)
 
 
+def slot_line(up: float, channel: int, slot_up: float) -> str:
+    # The core's clock counts from the boot less its epoch (bark-fw/src/clock.rs).
+    us = round((slot_up + 1200.9) * 1e6)
+    return f"SlotHeartbeat {{ channel: Channel({channel}), slot: Instant({us}), start: Instant({us}), timing: None, promoted: false }}"
+
+
+class SlotKept(unittest.TestCase):
+    """A relay's slots across a reboot: its first slot of the new boot on
+    the old schedule, 10 s an interval, a channel each."""
+
+    def two_boots(self, first_up: float, channel: int) -> checks.Log:
+        old = [(1000.0 + up, up, slot_line(up, 3 + i, up)) for i, up in enumerate((100.0, 110.0, 130.0))]
+        # Away from 1135 to 1200 on the host's clock; the line a little
+        # after its slot.
+        new = [(1200.0 + up + 0.02, up + 0.02, slot_line(up + 0.02, channel, up)) for up in (first_up, first_up + 10.0)]
+        return board_log("A", old + new)
+
+    def test_on_the_schedule_by_whole_intervals_and_channels(self):
+        log = self.two_boots(50.04, 7)
+        off, channel, want = checks.slot_kept(*log.boots)
+        # From the last old slot, host 1130 on channel 5, 12 intervals to
+        # 1250: channel 17 mod 13.
+        self.assertAlmostEqual(off, 0.04, places=6)
+        self.assertEqual((channel, want), (7, 4))
+
+    def test_a_slot_drawn_afresh_falls_off_it(self):
+        off, channel, want = checks.slot_kept(*self.two_boots(53.0, 4).boots)
+        self.assertAlmostEqual(off, 3.0, places=6)
+
+    def test_nothing_to_compare(self):
+        log = board_log("A", [(1000.0, 100.0, slot_line(100.0, 3, 100.0)), (1200.0, 5.0, slot_line(5.0, 3, 5.0))])
+        self.assertIsNone(checks.slot_kept(*log.boots))
+
+
 class Anchor(unittest.TestCase):
     def watches(self, n: int, heard: int) -> checks.Log:
         """A sleepy node's `n` windows a rotation apart, `heard` of them

@@ -372,8 +372,11 @@ fn reads_ignore_what_a_later_version_appends() {
     let mut longer = [0xAA; Node::LEN + 1];
     longer[..Node::LEN].copy_from_slice(&n.encode());
     assert_eq!(Node::decode(&longer), Ok(n));
+    // A node of link version 3 or older has no faults byte: what it says is
+    // read, its version among it.
+    assert_eq!(Node::decode(&longer[..Node::LEN - 1]), Ok(n));
     assert_eq!(
-        Node::decode(&longer[..Node::LEN - 1]),
+        Node::decode(&longer[..Node::LEN - 2]),
         Err(Malformed::Length)
     );
     let g = GivenBack {

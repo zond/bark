@@ -545,7 +545,8 @@ D188).
 A later version may add characteristics and append fields to the values
 the node writes: Node, Status, Given back, Clock, Home, Update, Ask, and
 each neighbour of Neighbours; an app reads the fields it knows and ignores
-the rest. The values the app writes change only with the version. A change
+the rest. An older node's Node ends before the fields appended since: the app
+reads its versions all the same, and tells the person to update the node. The values the app writes change only with the version. A change
 an older side cannot follow raises the newer side's `oldest`. A change to
 what a field means takes a new service UUID.
 

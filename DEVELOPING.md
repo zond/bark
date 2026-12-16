@@ -4,7 +4,7 @@ For people who want to read, build or change the code. What bark is and
 how to use it: `README.md` and the manual, `site/manual.html`. The rules for changes:
 `AGENTS.md`.
 
-## Status (2026-11-23)
+## Status (2026-12-16)
 
 The protocol core, the simulator, the firmware and the Android app are
 written. The simulator runs a city's collision domain, 28 km² with 270
@@ -16,16 +16,14 @@ carried, behind a loader that swaps in new images, which reach a node
 signed from the phone, from its neighbours over the mesh, or over USB.
 A node serves up to eight paired phones and, unless they make it
 private, any other phone as a guest. Releases carry the firmware and
-the app, v47 the latest (Releases, below).
+the app, v53 the latest (Releases, below).
 
 The bench has measured the radio's timings, capture and a still link's
 fading (`docs/bench-*.md`), the swap under resets, pairing, and updates
 from the phone and over the mesh (`bark-fw/README.md`, "Verified and
-unverified"). What was built on 2026-11-10, eight phones at a node, the
-install's reboot and the tables kept across it, and the phone link begun
-again at version 1, is still to be shown on a board. Next is the
-protocol's routing and sleepy nodes on the boards together
-(`docs/roadmap.md`, Phases 2 and 3).
+unverified"), and runs the routing, sleepy nodes and updates on the
+boards together in the scenarios of `bark-fw/bench/`. What is shown on
+the boards, what is still owed and what comes next: `docs/status.md`.
 
 ## Reading
 
@@ -83,7 +81,9 @@ bark-fw/      T-Echo firmware: embassy-nrf and a vendored lora-phy around
               `board/` is the board's pins and its external flash on
               them, which the loader uses too; `parts/` what the
               node and the console both run, the radio first;
-              `console/` the measurement console, a program of its own.
+              `logic/` the firmware's decisions as functions of plain
+              values, tested on the host; `console/` the measurement
+              console, a program of its own; `src/ble/` the phone link.
 bark-loader/  the loader the board's bootloader starts: swaps in a staged
               firmware image and swaps it back if it does not confirm
               itself. Its own Cargo workspace, cross-compiled.

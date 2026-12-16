@@ -74,6 +74,9 @@ pub enum Command<'a> {
     Flip,
     /// Ask who is in reach, as a phone's empty write to Ask does: a burst.
     Scan,
+    /// Ask a neighbour for its status, as a phone's write of its ID to Ask
+    /// does.
+    Ask(NodeId),
     Reboot,
     Status,
     /// Drop what the node keeps of images other than its own, and reboot.
@@ -118,7 +121,7 @@ impl Payload<'_> {
 
 /// The commands, for a line that is none of them.
 pub const HELP: &str = "commands: text <id> <lat> <lon> <words> | payload <address> <hex> | \
-power <usb|battery|real> | txpower <dbm> | tcxo <us> | carrier <k> <seconds> | loud <k> <dbm> | loud off | flip | scan | reboot | status | forget | forget store | spin | stall | fault";
+power <usb|battery|real> | txpower <dbm> | tcxo <us> | carrier <k> <seconds> | loud <k> <dbm> | loud off | flip | scan | ask <id> | reboot | status | forget | forget store | spin | stall | fault";
 
 pub fn parse(line: &str) -> Result<Command<'_>, &'static str> {
     let line = line.trim();
@@ -173,6 +176,11 @@ pub fn parse(line: &str) -> Result<Command<'_>, &'static str> {
         }),
         "flip" => Command::Flip,
         "scan" => Command::Scan,
+        "ask" => Command::Ask(
+            args.next()
+                .and_then(node_id)
+                .ok_or("ask <id, 12 hex digits>")?,
+        ),
         "reboot" => Command::Reboot,
         "status" => Command::Status,
         "forget" => match args.next() {
@@ -450,10 +458,17 @@ mod tests {
         assert_eq!(parse("forget store"), Ok(Command::ForgetStore));
         assert_eq!(parse("flip"), Ok(Command::Flip));
         assert_eq!(parse("scan"), Ok(Command::Scan));
+        assert_eq!(
+            parse("ask 0a1B2c3d4e5f"),
+            Ok(Command::Ask(NodeId([0x0a, 0x1b, 0x2c, 0x3d, 0x4e, 0x5f])))
+        );
         assert_eq!(parse("spin"), Ok(Command::Spin));
         assert_eq!(parse("stall"), Ok(Command::Stall));
         assert_eq!(parse("fault"), Ok(Command::Fault));
         for line in [
+            "ask",
+            "ask 0a1b2c3d4e5",
+            "ask 0a1b2c3d4e5f 1",
             "power",
             "power mains",
             "txpower",

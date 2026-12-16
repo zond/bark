@@ -108,6 +108,8 @@ struct Asked {
     loud: Option<(Channel, i16)>,
     /// A burst asked for, which the driver passes on as a phone's.
     scan: bool,
+    /// A neighbour to ask for its status, passed on as a phone's ask.
+    ask: Option<NodeId>,
     /// The node's loop to stop at its next step.
     stall: bool,
 }
@@ -128,6 +130,7 @@ static ASKED: Mutex<ThreadModeRawMutex, RefCell<Asked>> = Mutex::new(RefCell::ne
     carrier: None,
     loud: None,
     scan: false,
+    ask: None,
     stall: false,
 }));
 
@@ -402,6 +405,10 @@ fn execute(line: &str) -> Then {
                 log::info!("bench: asking who is in reach");
                 a.scan = true;
             }
+            Command::Ask(id) => {
+                log::info!("bench: asking {:02x?} for its status", id.0);
+                a.ask = Some(id);
+            }
             Command::Stall => a.stall = true,
             Command::Reboot
             | Command::Status
@@ -498,6 +505,9 @@ impl<A> From<A> for App<A> {
         if crate::gps::NO_FIX {
             log::warn!("bench build: no fix handed to the node (BARK_NO_FIX)");
         }
+        if crate::ext_flash::NO_EXT_FLASH {
+            log::warn!("bench build: the external flash taken as absent (BARK_NO_EXT_FLASH)");
+        }
         App {
             inner,
             reported: None,
@@ -527,7 +537,8 @@ impl<A> App<A> {
         ASKED.lock(|a| {
             let a = a.borrow();
             let power = a.power.told().or(Some(crate::power::reported()));
-            if power != self.reported || a.scan || (offer && a.message.is_some()) {
+            if power != self.reported || a.scan || a.ask.is_some() || (offer && a.message.is_some())
+            {
                 Some(Ready::Driver)
             } else if a.tx_dbm.is_some() || a.carrier.is_some() {
                 Some(Ready::Own)
@@ -556,9 +567,13 @@ impl<A: bark_driver::Host> bark_driver::Host for App<A> {
 impl<A: bark_driver::App> bark_driver::App for App<A> {
     fn request(&mut self) -> Option<Request> {
         self.inner.request().or_else(|| {
-            ASKED
-                .lock(|a| core::mem::take(&mut a.borrow_mut().scan))
-                .then_some(Request::Scan)
+            ASKED.lock(|a| {
+                let mut a = a.borrow_mut();
+                match core::mem::take(&mut a.scan) {
+                    true => Some(Request::Scan),
+                    false => a.ask.take().map(Request::Ask),
+                }
+            })
         })
     }
 

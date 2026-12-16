@@ -1,0 +1,152 @@
+# A relay that holds a text at its install keeps it and its slots
+# (roadmap D306, D294, D201; spec "Updates over the mesh", the install,
+# "Delivery queue"): A gathers the image D holds and reboots into it while
+# it holds a text for T, a sleepy node that is off; T comes back after the
+# install and is handed the text once. A's first slot heartbeat after the
+# reboot falls on its old schedule.
+#
+# T is deaf to D, so A is its anchor, and the text is addressed to A's
+# place: A owns it and keeps it in its delivery queue for T, stale after
+# the delivery TTL but kept, until T beats again (spec "Delivery queue",
+# "Delivery"). T is off from its first minute, so nobody can take the text
+# from A before the install.
+#
+# The time is the gather's: D serves A a bench image of 41 blocks, each at
+# least a holder's 80 pieces a gap of 4.16 s apart on an idle channel,
+# about 5.5 minutes a block, so 3.6 h at the floor (bark-fw/README.md,
+# "Updates"); d293-kept installed in 3.6 h, a4-relay-update in 3.0 to
+# 4.3 h. The run waits for A's install until 5 h, then for T's delivery.
+
+about = "a text held across a relay's install, delivered once after it, and the relay's slots kept"
+# The latest install waited for, 5 h, then T's boot, its first beat and
+# the delivery: T beats at least every 300 s (spec "Sleepy nodes").
+duration_s = 18900.0
+
+[[boards]]
+name = "A"
+place_m = -50.0
+
+# The server, second so its version is above A's; T, higher still, takes
+# no image from it.
+[[boards]]
+name = "D"
+place_m = 50.0
+serves = true
+
+[[boards]]
+name = "T"
+place_m = 0.0
+deaf_to = "D"
+env = { BARK_ON_BATTERY = "1" }
+
+# The desk's other boards, kept in their bootloaders, so that no other
+# image is on the air.
+[[boards]]
+name = "X"
+silent = true
+
+[[boards]]
+name = "Y"
+silent = true
+
+[[boards]]
+name = "Z"
+silent = true
+
+[[actions]]
+at_s = 60.0
+board = "T"
+do = "off"
+
+# After the relays' first rotation, 195 s (spec "Channel at boot").
+[[actions]]
+at_s = 900.0
+board = "D"
+do = "say"
+command = "text ${T.id} ${A.lat} ${A.lon} held by A across its install"
+name = "dt"
+expect = '^bench: send id=(?P<id>[0-9a-f]{8}) len=\d+ taken$'
+expect_s = 60.0
+
+# Waits, as the next action does, for A's install.
+[[actions]]
+at_s = 7200.0
+board = "A"
+do = "watch"
+name = "installed"
+expect = '^update: version ${D.version} confirmed'
+expect_s = 10800.0
+
+[[actions]]
+at_s = 7201.0
+board = "T"
+do = "on"
+name = "back"
+
+[[pass]]
+board = "A"
+line = '^update: version ${D.version} confirmed'
+why = "installed and confirmed"
+
+[[pass]]
+board = "A"
+line = '^carry: id=${dt.id} kept across the reboot$'
+most = 1
+why = "A held the text for T at its reboot"
+
+[[pass]]
+board = "A"
+line = '^carry: [1-9]\d* messages put back, 0 not, '
+why = "what A held went back into its core"
+
+[[pass]]
+board = "A"
+line = '^tables: no mark of the reset'
+absent = true
+why = "A's reset was the one it asked for, and left its mark"
+
+[[pass]]
+board = "A"
+line = '^tables: \d+ of \d+ neighbours and \d+ of \d+ records back, away \d+ to \d+ ms measured$'
+why = "the tables come back aged by the time away the clock chip measured"
+
+# The slot heartbeats A logs before and after its reboot
+# (`SlotHeartbeat`) show whether its slots were kept. The allowance lets a
+# kept slot fall late by twice the error, 250 ms at
+# most and about 34 ms after an install; each boot's uptime is on the
+# host's clock within about 9 ms (checks.py, CLOCK_SLACK_S). A slot drawn
+# afresh falls anywhere in A's interval of 5 to 15 s, on any of 13
+# channels: within 300 ms of the old schedule and on its channel by
+# chance less than once in a hundred runs.
+[[pass]]
+board = "A"
+slots = { within_ms = 300 }
+why = "A's first slot heartbeat after the reboot on its old schedule"
+
+[[pass]]
+board = "A"
+line = '^Delivered \{ msg_id: MsgId\(${dt.id}:[0-9a-f]{4}\), node: NodeId\(\[${T.id_dec}\]\), by: (Window|Long)'
+after = "back"
+why = "A handed the text to T once T was back"
+
+[[pass]]
+board = "T"
+line = '^message id=${dt.id}$'
+after = "back"
+most = 1
+why = "at T, once"
+
+[[pass]]
+board = "D"
+line = '^bench: message id=[0-9a-f]{8} given back'
+absent = true
+why = "the text not given back to D"
+
+[[pass]]
+board = "T"
+line = '^Role \{ sleepy: false'
+absent = true
+why = "T stays sleepy"
+
+[checks]
+skip = { gap = "A is silent while it swaps images" }

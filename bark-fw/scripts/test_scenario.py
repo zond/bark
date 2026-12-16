@@ -5,12 +5,15 @@ for each board, run.json and actions.jsonl."""
 
 from __future__ import annotations
 
+import itertools
 import json
 import re
 import sys
 import tempfile
 import unittest
 from pathlib import Path
+from types import SimpleNamespace
+from unittest import mock
 
 sys.dont_write_bytecode = True
 HERE = Path(__file__).resolve().parent
@@ -336,6 +339,59 @@ class Kept(unittest.TestCase):
         self.assertEqual(scenario.kept({**rule, "unless": "^reboot$"}, log, None, None), ("pass", "1 reboots"))
 
 
+class Slots(unittest.TestCase):
+    """A relay's slots kept across its reboot (d306-held.toml)."""
+
+    def judge(self, first_up: float, **c) -> tuple[str, str]:
+        def slot(up: float, channel: int, slot_up: float) -> str:
+            us = round((slot_up + 1200.9) * 1e6)
+            return f"SlotHeartbeat {{ channel: Channel({channel}), slot: Instant({us}), start: Instant({us}), timing: None }}"
+        old = [line(1000.0 + up, up, slot(up, 3 + i, up)) for i, up in enumerate((100.0, 110.0, 120.0))]
+        new = [line(1200.0 + first_up, first_up, slot(first_up, 5, first_up))]
+        run = scenario.Run({"A": scenario.checks.parse(old + new, "A")}, {}, {}, 999.0, 1300.0)
+        return scenario.judge({"board": "A", "slots": {"within_ms": 300}, **c}, run)
+
+    def test_on_the_old_schedule_or_not(self):
+        # From host 1120 on channel 5, 13 intervals to 1250, channel 5.
+        self.assertEqual(self.judge(50.1), ("pass", "A: 1 reboots, the first slot +100 ms off the old schedule"))
+        kind, what = self.judge(50.4)
+        self.assertEqual(kind, "fail")
+        self.assertIn("+400 ms off the old schedule", what)
+        # On time, but a channel the schedule does not give.
+        self.assertEqual(self.judge(60.0)[0], "fail")
+        self.assertEqual(self.judge(50.1, after="x")[0], scenario.checks.UNCHECKED)
+
+    def test_mistakes_are_named(self):
+        self.assertIn("give line, kept or slots",
+                      bad(f'duration_s = 1\n{BOARDS}[[pass]]\nboard = "A"\nline = "x"\nslots = {{ within_ms = 1 }}\n'))
+        self.assertIn("slots takes within_ms",
+                      bad(f'duration_s = 1\n{BOARDS}[[pass]]\nboard = "A"\nslots = {{ within_ms = 0 }}\n'))
+
+
+class IdHex(unittest.TestCase):
+    def test_a_status_line_matched_by_the_id_in_hex(self):
+        # As board A logged B's answer on 2026-12-16 (d307-no-chip).
+        text = ("status of [60, 3b, 30, 2f, b4, 1e]: Status { address: Some(Position { lat: 11038439, lon: 3395149 }), "
+                "sleepy: false, anchored: false, carried: false, battery: Usb }")
+        vars = scenario.board_vars({"B": "603b302fb41e"}, {})
+        pattern = scenario.fill(r"^status of \[${B.id_hex}\]: ", vars, escape=True)
+        self.assertEqual(pattern, r"^status of \[60,\ 3b,\ 30,\ 2f,\ b4,\ 1e\]: ")
+        self.assertRegex(text, pattern)
+
+
+class Most(unittest.TestCase):
+    def test_no_more_than_most(self):
+        log = scenario.checks.parse([line(1000.0 + t, 5.0 + t, "message id=0000000a") for t in (1.0, 2.0)], "T")
+        run = scenario.Run({"T": log}, {}, {}, 999.0, 1100.0)
+        rule = {"board": "T", "line": "^message id=0000000a$"}
+        self.assertEqual(scenario.judge({**rule, "most": 2}, run)[0], "pass")
+        self.assertEqual(scenario.judge({**rule, "most": 1}, run), ("fail", "T: 2 of /^message id=0000000a$/"))
+
+    def test_mistakes_are_named(self):
+        self.assertIn("most goes with a line",
+                      bad(f'duration_s = 1\n{BOARDS}[[pass]]\nboard = "A"\nline = "x"\ncount = 2\nmost = 1\n'))
+
+
 class SeenAt(unittest.TestCase):
     """Values one board logs found at others: the texts a board carried
     across its reboot, delivered (d286-install-phone.toml)."""
@@ -362,6 +418,54 @@ class SeenAt(unittest.TestCase):
         self.assertIn("seen_at, no board D",
                       bad(f'duration_s = 1\n{BOARDS}[[pass]]\nboard = "A"\nline = "(?P<v>x)"\n'
                           'seen_at = { boards = ["D"], line = "(?P<v>x)" }\n'))
+
+
+class StaySilent(unittest.TestCase):
+    """A board that leaves its bootloader is put back, and voids the run
+    once it has begun."""
+
+    def live(self, seen):
+        """A runner whose ports are, look after look, those of `seen`."""
+        l = scenario.Live.__new__(scenario.Live)
+        l.s = SimpleNamespace(boards=[SimpleNamespace(name="A", silent=False), SimpleNamespace(name="X", silent=True)])
+        l.ids = {"A": "a" * 12, "X": "b" * 12}
+        l.said, l.put_back, l.woken = [], [], set()
+        l.say = l.said.append
+        l.silence = lambda b: l.put_back.append(b.name)
+        looks = iter(seen)
+        self.enterContext(mock.patch.object(scenario.bench, "ports", lambda: next(looks, {})))
+        clock = itertools.count()
+        self.enterContext(mock.patch.object(scenario.time, "time", lambda: float(next(clock))))
+        self.enterContext(mock.patch.object(scenario.time, "sleep", lambda _: None))
+        return l
+
+    def test_put_back(self):
+        l = self.live([{}, {}, {"b" * 12: "port"}])
+        l.stay_silent(l.s.boards)
+        self.assertEqual(l.put_back, ["X"])
+
+    def test_the_port_lingers(self):
+        """Silenced is when the port has gone, not when the touch is made."""
+        l = self.live([{"b" * 12: "port"}] * 4)
+        del l.silence
+        l.reset = lambda name, do: l.put_back.append((name, do))
+        l.silence(l.s.boards[1])
+        self.assertEqual(l.put_back, [("X", "off")])
+        self.assertEqual(scenario.bench.ports(), {})
+
+    def test_given_up(self):
+        l = self.live([{"b" * 12: "port"}] * 100)
+        with self.assertRaises(SystemExit):
+            l.stay_silent(l.s.boards)
+        self.assertEqual(len(l.put_back), scenario.SILENT_TRIES)
+
+    def test_void(self):
+        self.live([{"a" * 12: "port"}]).all_quiet()
+        with self.assertRaises(SystemExit):
+            self.live([{"b" * 12: "port"}]).all_quiet()
+        woken = self.live([{"b" * 12: "port"}])
+        woken.woken.add("X")
+        woken.all_quiet()
 
 
 if __name__ == "__main__":

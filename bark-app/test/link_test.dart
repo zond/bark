@@ -211,10 +211,6 @@ void main() {
     ]);
     expect([d.version, d.oldest, d.image, d.room], [2, 1, 7, 0]);
     expect(d.flashFails, isFalse);
-    expect(
-      () => NodeInfo.decode([1, 1, 1, 2, 3, 4, 5, 6, 0, 0, 0, 7, 0]),
-      throwsA(isA<Malformed>()),
-    );
     expect(d.id, to);
     expect(nodeName(to), 'bark-010203040506');
     expect(shownName(nodeName(to)), 'ID 010203040506');
@@ -327,6 +323,13 @@ void main() {
       notServedLine(node(oldestNode - 1, 0)),
       '${nodeLabel(to)} needs newer firmware. Update the node.',
     );
+    // As a node of link version 1 writes it, before the faults byte.
+    final short = node(1, 1).encode().sublist(0, NodeInfo.lenBeforeFaults);
+    final old = NodeInfo.decode(short);
+    expect(old.id, to);
+    expect(old.flashFails, isFalse);
+    expect(servesEachOther(old), isFalse);
+    expect(() => NodeInfo.decode(short.sublist(1)), throwsA(isA<Malformed>()));
   });
 
   // bark-link/src/phones.rs, `PhonesWrite::encode`, `Phones::page`,
