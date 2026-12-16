@@ -346,6 +346,16 @@ pub enum LbtRead {
     After,
 }
 
+/// `inside` or `after`, for the log, where `Debug` would cost flash.
+impl core::fmt::Display for LbtRead {
+    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+        f.write_str(match self {
+            LbtRead::Inside => "inside",
+            LbtRead::After => "after",
+        })
+    }
+}
+
 /// The phases of a listen-before-talk, for the console and the bench.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct LbtTiming {
@@ -1364,7 +1374,7 @@ impl<C: Chip, K: Clock> Sx1262<C, K> {
             _ => LbtRead::After,
         };
         log::info!(
-            "radio: reading inside a CAD less listening {:?} dB over {} pairs: {:?}",
+            "radio: reading inside a CAD less listening {:?} dB over {} pairs: {}",
             diffs,
             pairs,
             self.lbt

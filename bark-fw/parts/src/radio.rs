@@ -277,7 +277,7 @@ pub type Radio<T, K> = Sx1262<Hardware<T>, K>;
 /// The radio's start, logged: `us` from power to listening.
 pub fn log_up<T: Thermometer, K: bark_driver::Clock>(radio: &Radio<T, K>, us: u32) {
     log::info!(
-        "radio up in {} us, tcxo {} us after {} probes, restart {} us after {}, lbt reading {:?}",
+        "radio up in {} us, tcxo {} us after {} probes, restart {} us after {}, lbt reading {}",
         us,
         radio.cold().delay.as_micros(),
         radio.cold().probes,

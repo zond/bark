@@ -99,8 +99,9 @@ pub(super) async fn advertise<'v, 's>(
         })
     });
     log::info!(
-        "ble: connected peer={:?} record={:?} interval_us={} latency={} timeout_ms={}",
-        peer,
+        "ble: connected peer={} {:02x?} record={:?} interval_us={} latency={} timeout_ms={}",
+        peer.kind.into_inner(),
+        peer.addr.raw(),
         bonded,
         p.conn_interval.as_micros(),
         p.peripheral_latency,
