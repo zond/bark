@@ -11,7 +11,7 @@ which swaps in a staged image, from the phone, the mesh or the console,
 and swaps it back if it does not confirm itself (Updates, below). The
 firmware blinks the green LED at 1 Hz while on USB, logs over USB CDC-ACM (a banner with the firmware version
 and constants from `bark-proto`, the causes of the last reset, the
-previous boot's panic message or fault if there was one, an uptime line every 10 s while on USB), shows the
+previous boot's fault or panic if there was one, an uptime line every 10 s while on USB), shows the
 board's node ID on the e-paper (Display, below), powers up the
 SX1262 at bark's modulation (SF5, 125 kHz, CR 4/5, CRC on, private sync
 word, the receiver set for the 927-symbol long preamble) and then does
@@ -173,7 +173,7 @@ Phase 2:
   the external flash's ID and its bus at about 1 Mbit/s, and GPS fixes
   indoors at a window (`docs/gps-bench-2026-11-06.md`).
 - The loader and the swap: images staged from the console swap in and
-  confirm; one that panics is swapped back and its panic message logged
+  confirm; one that panics is swapped back and its panic logged
   at the next boot; a reset at a random moment in each of 75 swaps, and
   at each of 19 chosen moments, always left one whole image running, the
   one expected (roadmap D143).
@@ -370,10 +370,14 @@ Unverified, in the order they will fail if wrong:
 
 ## Toolchain
 
-Stable Rust and the Cortex-M4F target:
+`rustup` fetches the stable Rust the firmware and the loader name, to its
+last number, with the target and the library's source
+(`rust-toolchain.toml`). Every build of the node and the console needs one
+variable set, which lets that compiler make a panic a trap (Hangs and
+faults, below); the commands in this document leave it out:
 
 ```
-rustup target add thumbv7em-none-eabihf
+export RUSTC_BOOTSTRAP=1
 ```
 
 Python 3.9 or later for the scripts, with the standard library alone but
@@ -452,9 +456,9 @@ A bench build with `BARK_NO_EXT_FLASH=1` (above) runs this path on a
 board whose chip answers.
 
 RAM, 256 KiB: `0x20000000..0x20000008` is left to the MBR;
-`0x20000008..0x200003D8` holds a panic message for the next boot
-(`panic-persist`) and `0x200003D8..0x20000400` a fault's record (Hangs
-and faults, below), below the RAM of the loader and the bootloader; the
+`0x20000008..0x200003C0` is spare but for a mark of the console's,
+`0x200003C0..0x200003D8` holds the words kept across a reset, and
+`0x200003D8..0x20000400` a fault's record (Hangs and faults, below), below the RAM of the loader and the bootloader; the
 firmware and the loader each use the rest.
 
 ## Build and package
@@ -502,18 +506,18 @@ passed, the payload's CRC failed) and `failed_timeout`. On a desk, most
 failures are neighbours' packets on the channels next to the one
 listened to (`docs/crc-failures-2026-11-10.md`).
 
-The image is the same wherever the repository is checked out. Source
-paths end up in it, a panic's location among them, and absolute ones
-would make its size depend on the checkout's path: a build from a path
+The image carries no absolute path. Source paths can end up in it, and
+would make its size depend on the checkout's: a build from a path
 18 characters longer once took 168 B more flash. So Cargo runs rustc
 through `scripts/rustc-remap.sh` (`build.rustc-wrapper` in
 `.cargo/config.toml`, the loader's too), which cuts each path to the
 crate's directory and the file in it: `bark-proto/src/wire.rs` for the
 checkout, `aes-0.8.4/src/soft/fixslice32.rs` for Cargo's registry,
 `core/src/slice/index.rs` for the standard library, and `src/main.rs`
-for the firmware's own. A panic still names its crate, file and line,
-and the prefixes cost no flash: 3 120 B less than mapping them to
-`/bark`, `/cargo/registry/src/<index>` and `/rustc/<commit>/library`.
+for the firmware's own. The compiler still orders the code by the
+checkout's path, so two checkouts give images some tens of bytes apart,
+and a release is built again only at the release's path (Hangs and
+faults, below).
 The build commands above need nothing more, here and in the workflows. A wrapper changed after a
 build does not rebuild by itself: `cargo clean` first.
 
@@ -793,8 +797,8 @@ s` and resets itself. From the confirmation on it feeds the watchdog
 twice a period, since a started watchdog cannot be stopped before a
 reset (Product Specification, WDT); not before, so the loader's 600 s
 still ends a trial. An image that hangs before then is reset by the
-watchdog; one that panics resets itself through `panic-persist`, one
-that faults through its fault handler (Hangs and faults, below), and the
+watchdog; one that panics or
+faults resets itself through its fault handler (Hangs and faults, below), and the
 watchdog runs on through that soft reset (Product Specification, POWER,
 reset behaviour); either way the loader swaps the previous image back,
 which logs `update: the new image did not confirm itself` and, before
@@ -2103,9 +2107,19 @@ previous boot faulted: HardFault pc=0x00012345 lr=0x00010001 xpsr=0x61000000 cfs
 the CFSR's and HFSR's bits by their names in the manual, MMFAR and BFAR
 only when the CFSR says they hold an address. The PC names the
 instruction in the ELF of the build that faulted
-(`llvm-addr2line -e target/thumbv7em-none-eabihf/release/bark-fw 0x12345`).
-A panic resets the same way, through `panic-persist`, and its message is
-logged as `previous boot panicked: ...`.
+(`addr2line -Cfipe target/thumbv7em-none-eabihf/release/bark-fw 0x12345`).
+
+**Panics.** A panic is compiled to an undefined instruction at the place
+that panics (`.cargo/config.toml`), so it is a fault like any other, with
+`UNDEFINSTR` in its record, and its PC names the line. Its message and the
+values in it are not in the image: they and the code to write them cost
+65 KB, 11 % of it (2026-12-16). A few places, about one in thirty, have no line
+of their own, and their PC names the function alone.
+
+`scripts/crash.sh v54 0x12345`, from the repository's root, builds a release
+again and names the lines of an address in it. That works because a build is
+the same to the byte when the compiler, its components and the checkout's path are: v53 built again
+on a desk was the image GitHub had built and published (2026-12-16).
 
 **The reset's cause.** Every boot reads the chip's record of what reset
 it (Product Specification, POWER, RESETREAS), logs it as `reset:

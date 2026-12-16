@@ -85,13 +85,15 @@ jobs:
   firmware:
     name: Firmware and loader (fmt, clippy)
     runs-on: ubuntu-latest
+    env:
+      # A panic in the firmware is a trap (bark-fw/.cargo/config.toml).
+      RUSTC_BOOTSTRAP: "1"
     steps:
       - uses: actions/checkout@v7
 
-      - uses: dtolnay/rust-toolchain@stable
-        with:
-          targets: thumbv7em-none-eabihf
-          components: rustfmt, clippy
+      # The compiler the firmware and the loader name, rust-toolchain.toml.
+      - run: rustup toolchain install
+        working-directory: bark-fw
 
       - uses: Swatinem/rust-cache@v2
         with:

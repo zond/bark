@@ -31,7 +31,6 @@ use embassy_nrf::{bind_interrupts, peripherals, spim, usb};
 use embassy_usb::class::cdc_acm::CdcAcmClass;
 // The critical section the node runs under, linked for that alone.
 use nrf_mpsl as _;
-use panic_persist as _;
 
 bind_interrupts!(struct Irqs {
     USBD => usb::InterruptHandler<peripherals::USBD>;
@@ -108,8 +107,7 @@ impl usb_log::Format for Line {
 #[embassy_executor::main]
 async fn main(spawner: Spawner) {
     start::cache();
-    // Read before anything else can panic or fault and overwrite them.
-    let previous_panic = panic_persist::get_panic_message_utf8();
+    // Read before anything else can fault and overwrite it.
     let previous_fault = fault::previous();
     let reset = fault::read_cause();
     // The loader counts its passes since an image last ran, and spaces its
@@ -160,7 +158,7 @@ async fn main(spawner: Spawner) {
     spawner.spawn(log_sink(class).expect("spawned once"));
 
     start::banner(IMAGE, serial);
-    start::causes(reset, previous_panic, previous_fault);
+    start::causes(reset, previous_fault);
     log_lfclk(lf_found);
     clock_chip.log_boot();
     spawner.spawn(touch_task().expect("spawned once"));

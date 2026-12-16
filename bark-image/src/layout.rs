@@ -230,25 +230,25 @@ const FAULT_LEN: u32 = 10 * 4;
 /// whose build checks the two agree).
 const KEPT_LEN: u32 = 6 * 4;
 
-/// Where a panic message waits for the next boot (`panic-persist` in
-/// `bark-fw`): below every other use of RAM. The bootloader's RAM starts at
-/// `0x20007F7C`, so a soft reset through it leaves this intact, as the
-/// boards' logs show (`previous boot panicked`, 2026-11-13).
-pub const PANIC_DUMP: Region = Region {
+/// RAM the node has no use for, below every other: the console keeps a mark
+/// at its end. The bootloader's RAM starts at `0x20007F7C`, so a soft reset
+/// through it leaves this intact, as the boards' logs showed of a message
+/// kept here (2026-11-13).
+pub const SPARE_RAM: Region = Region {
     start: RAM_START + MBR_RAM,
     len: KEPT_END - FAULT_LEN - KEPT_LEN - (RAM_START + MBR_RAM),
 };
 
 /// The words kept across a reset: the duty bucket's level, the mark of a
 /// reset the node asked for, and the loader's count of its work
-/// ([`crate::kept`]), beside the panic message and kept the same way.
+/// ([`crate::kept`]), which a soft reset leaves as it leaves [`SPARE_RAM`].
 pub const KEPT: Region = Region {
-    start: PANIC_DUMP.end(),
+    start: SPARE_RAM.end(),
     len: KEPT_LEN,
 };
 
 /// Where the firmware's fault handler leaves its record for the next boot,
-/// beside the panic message and kept the same way (`bark-fw/parts/src/fault.rs`).
+/// kept the same way (`bark-fw/parts/src/fault.rs`).
 pub const FAULT: Region = Region {
     start: KEPT.end(),
     len: FAULT_LEN,
@@ -320,7 +320,6 @@ pub fn write_memory_x(out: &mut impl core::fmt::Write, image: Image) -> core::fm
     region(out, "FLASH", flash)?;
     if image == Image::Firmware {
         region(out, "STORE", STORE)?;
-        region(out, "PANDUMP", PANIC_DUMP)?;
     }
     region(out, "RAM", RAM)?;
     writeln!(out, "}}\n")?;
@@ -336,10 +335,6 @@ pub fn write_memory_x(out: &mut impl core::fmt::Write, image: Image) -> core::fm
     for (name, r) in symbols {
         writeln!(out, "{name}_start = {:#010x};", r.start)?;
         writeln!(out, "{name}_end = {:#010x};", r.end())?;
-    }
-    if image == Image::Firmware {
-        writeln!(out, "_panic_dump_start = ORIGIN(PANDUMP);")?;
-        writeln!(out, "_panic_dump_end = ORIGIN(PANDUMP) + LENGTH(PANDUMP);")?;
     }
     Ok(())
 }
@@ -466,10 +461,10 @@ mod tests {
         write_memory_x(&mut s, Image::Firmware).unwrap();
         assert!(s.contains("FLASH   : ORIGIN = 0x00006000, LENGTH = 0xe3000"));
         assert!(s.contains("__bootloader_state_start = 0x00005000;"));
-        assert!(s.contains("_panic_dump_start"));
+        assert!(s.contains("STORE "));
         let mut l = String::new();
         write_memory_x(&mut l, Image::Loader).unwrap();
         assert!(l.contains("FLASH   : ORIGIN = 0x00001000, LENGTH = 0x4000"));
-        assert!(!l.contains("PANDUMP"));
+        assert!(!l.contains("STORE "));
     }
 }
