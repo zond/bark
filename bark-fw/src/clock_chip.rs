@@ -126,16 +126,7 @@ async fn boot(chip: &mut ClockChip, awaits: bool) -> (Option<Counted>, bool) {
     }
     .await;
     match found {
-        Ok((e, written)) => {
-            log::info!(
-                "clock chip: c={} half_us={} written={} bytes={}",
-                e.edge.c,
-                e.edge.half_us,
-                u8::from(written),
-                e.bytes
-            );
-            (Some(e), written)
-        }
+        Ok((e, written)) => (Some(e), written),
         Err(e) => {
             log::warn!("clock chip: no edge at boot: {:?}", e);
             (None, false)
@@ -169,13 +160,10 @@ pub async fn taken(taken: embassy_time::Instant) -> [u8; TAKEN_LEN] {
     let kept = c0.zip(c1).and_then(|(c0, c1)| {
         let bytes = c0.to(&c1);
         let rate = Rate::measured(c0.edge, c1.edge, bytes)?;
-        Some((Taken::new(c1.edge, rate, taken.as_micros())?, bytes))
+        Taken::new(c1.edge, rate, taken.as_micros())
     });
     match kept {
-        Some((t, bytes)) => {
-            log::info!("clock chip: keeps c1={} bytes={}", t.c1, bytes);
-            t.encode()
-        }
+        Some(t) => t.encode(),
         None => {
             log::warn!("clock chip: nothing to keep");
             [0xFF; TAKEN_LEN]

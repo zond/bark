@@ -100,7 +100,7 @@ pub async fn trial(internal: &'static crate::store::SharedFlash) {
     let deadline = embassy_time::Instant::from_micros(HEARD_WITHIN.as_micros());
     if let Either::Second(()) = select(TRIAL.heard.wait(), Timer::at(deadline)).await {
         log::warn!(
-            "update: version {} heard no node within {} s; resetting so that the loader swaps the previous image back",
+            "update: version {} heard no node within {} s; resetting",
             BARK_IMAGE_VERSION,
             HEARD_WITHIN.as_secs()
         );
@@ -111,7 +111,7 @@ pub async fn trial(internal: &'static crate::store::SharedFlash) {
         match bark_image::boot::confirm(state).await {
             Ok(_) => {
                 log::info!(
-                    "update: version {} confirmed, a node heard {} s after its start",
+                    "update: version {} confirmed, a node heard at {} s",
                     BARK_IMAGE_VERSION,
                     embassy_time::Instant::now().as_secs()
                 );

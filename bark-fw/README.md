@@ -135,7 +135,8 @@ built with a place it does not stand at, beside others built the same,
 knows only relays at that place: its every true fix is dropped
 (`gps: fix … beyond every known relay; dropped`, once), and with them
 their time. To bench the GPS, build without a place or
-with the place the board stands at. Every protocol event (`Trace`), every message for the node, and
+with the place the board stands at. Every protocol event (`Trace`, in
+the bench build only, below), every message for the node, and
 a message given back, with why and the time left to wait
 (`given back ... why=busy retry_in_ms=`; `mailbox:` and `carry:` lines
 for the node's own), is a log line, and at
@@ -286,7 +287,7 @@ Unverified, in the order they will fail if wrong:
   that never confirms, or hangs, after 600 s.
 - The watchdog of a boot without a trial, and the fault handler: a
   board told `spin`, or `stall`, is reset by the watchdog within 600 s
-  and logs `reset: watchdog`; told `fault`, it resets at once and logs `previous
+  and its `boot:` line says `reset=watchdog`; told `fault`, it resets at once and logs `previous
   boot faulted: ...` (Hangs and faults, below; `bench/d253-hang.toml`).
   That a loader takes the firmware's running watchdog as its own, so
   that an update's swap starts without a wait.
@@ -331,8 +332,8 @@ Unverified, in the order they will fail if wrong:
 - The green LED is active low; its pin, P1.01 (the board's label,
   2026-10-30), is confirmed by its blink on every board.
 - The stored state: the NVMC, through the MPSL's flash timeslots, writes each record the core asks to keep into
-  the next slot of the `STORE` page in use, and the next boot logs
-  `stored Some(..)` and comes back on the same home channel
+  the next slot of the `STORE` page in use, and the next boot of a bench
+  build logs `stored Some(..)`, and every node comes back on the same home channel
   (`src/store.rs`, roadmap D73). Not yet run on a board: the turn to the
   other page and the boot that chooses between them (roadmap D241).
 - The external flash drops from standby to deep power-down, 12 µA to
@@ -545,10 +546,11 @@ build does not rebuild by itself: `cargo clean` first.
    it is harmless.)
 4. Expected: the green LED blinks, 500 ms on and 500 ms off. A serial port
    appears on the host, and once it is opened the log shows a banner
-   with the image, its version and the board's node ID (`id=`), its
-   `protection=` line (Read-out protection, below), then
-   `radio up in N us`, then `node id=... at ... usb=true`, or
-   `console ready: id=...` from a console build.
+   with the image, its version and the board's node ID (`id=`), then
+   `radio up in N us`, then `node id=... at ... usb=true`, and 10 s
+   after the start the `boot:` line with `protection=` (Read-out
+   protection, below); a console build logs its `protection=` line after
+   the banner, then `console ready: id=...`.
 
 If the LED does not blink, double-tap reset again: the bootloader is intact
 and will accept another image.
@@ -601,7 +603,7 @@ not touch; it loses only the pads, which the bench has no probe for. One
 built with `BARK_OPEN=1` wrote `HwDisabled` on build code F, which opens
 nothing by itself now.
 
-The log's line after the banner, and the `boot:` line, say
+The `boot:` line, and a console build's line after the banner, say
 `protection=on` or `off`, the build code and what UICR.APPROTECT holds.
 On build code F, `off` means UICR holds `HwDisabled` and `APPROTECT.DISABLE`
 reads `SwDisable` with `APPROTECT.FORCEPROTECT` unset (`parts/src/protect.rs`).
@@ -715,7 +717,7 @@ A bench build, version 0, takes any signed version.
    that copy at its next try (roadmap D308). A chip that fails before
    the swap's first copy is marked done cancels the swap, its header
    struck, and the running firmware logs `update: the loader refused the
-   staged image: the external flash failed before the swap began`.
+   staged image: flash failed before the swap`.
    The previous image ends on the external flash, ready for the swap
    back. Each of the 227 pages costs an internal erase of 85 ms and 1024
    word writes of 41 µs (nRF52840 Product Specification, NVMC), an
@@ -790,8 +792,8 @@ word `FROM_MESH` after the bench loader's, logs `update: version N on
 trial: it confirms once it hears a node, within 585 s`, and confirms
 only at the core's `AppEvent::Heard`, the first frame from another node
 that decodes, through the MPSL's flash timeslots (`update::trial`),
-logging `update: version N confirmed, a node heard S s after its
-start`; with none 585.9 s after its start
+logging `update: version N confirmed, a node heard at S s`, S
+seconds after its start; with none 585.9 s after its start
 (`bark_proto::update::heard_within`) it logs `heard no node within 585
 s` and resets itself. From the confirmation on it feeds the watchdog
 twice a period, since a started watchdog cannot be stopped before a
@@ -818,19 +820,18 @@ RC oscillator; on a held clock that moves it there, and on every board
 that had had a trial it stayed there until a power cut (roadmap D229).
 So the firmware's probe moves a held clock back to the crystal the same
 way, and falls back to the RC oscillator if the crystal does not start
-within 1 s. One line of the boot log says where the clock runs and how it
-got there:
+within 1 s. The first report's `boot:` line says where the clock runs
+and how it got there:
 
-| Line | Meaning |
+| Field | Meaning |
 |---|---|
-| `lfclk: crystal, started in N ms` | no watchdog runs; the crystal started |
-| `lfclk: crystal, started in N ms, moved from the RC oscillator the watchdog held` | the watchdog runs; the clock was moved to the crystal |
-| `lfclk: crystal, already running under the watchdog` | the watchdog runs and the clock was already on the crystal: the boot of a trial, the loader having started it |
-| `lfclk: no crystal started; RC oscillator, calibrated` | no watchdog runs, and the crystal did not start |
-| `lfclk: no crystal started under the watchdog; RC oscillator, calibrated` | the watchdog runs, and the crystal did not start |
+| `lfclk=crystal in N ms` | no watchdog runs; the crystal started |
+| `lfclk=crystal in N ms held=rc` | the watchdog runs; the clock was moved to the crystal from the RC oscillator the watchdog held |
+| `lfclk=crystal held=crystal` | the watchdog runs and the clock was already on the crystal: the boot of a trial, the loader having started it |
+| `lfclk=rc` | no watchdog runs, and the crystal did not start: the RC oscillator, calibrated |
+| `lfclk=rc held=...` | the watchdog runs, and the crystal did not start |
 
-The first report's `boot:` line says the same in short: `lfclk=crystal in
-N ms held=rc`, `lfclk=crystal held=crystal`, `lfclk=rc`. The crystal
+The crystal
 starts in 39 to 110 ms on the four bench boards; a move logged at 0 ms
 would mean the start event did not wait for the crystal, and the clock
 check of a long run (`docs/bench-suite-2026-11-13.md`) tells which
@@ -887,9 +888,9 @@ update: receiving version=8 length=394112 from the phone
 update: link closed with 120960 bytes of version 8 held
 update: version 8 dropped with 120960 of 394112 bytes held: no paired phone linked for 600 s
 update: staged version=8, all 394112 bytes held; commit next
-update: committed version=8 length=394112: the loader swaps it in at the next boot
+update: committed version=8 length=394112; swapped in at the next boot
 update: reboot into version 8 asked by the phone
-update: closing for the reboot: the node sends nothing but its ACKs and the attempt under way
+update: closing for the reboot: ACKs only
 ble: disconnected 0x16
 reboot
 ```
@@ -900,8 +901,7 @@ the mesh, below). The node takes no link from the answer to the reset.
 A reboot with no image committed goes the same way into the image the
 node runs, on any power. If the battery falls to the low level after
 the answer to a reboot into a swap, the node drops it, `update: the
-reboot a phone asked for dropped: no swap on battery at or below the
-low level`, and opens again; Update reads refused, battery.
+phone's reboot dropped: battery low`, and opens again; Update reads refused, battery.
 
 and a refusal as `update: begin refused=Version { running: 8, staged: 8 }`,
 `update: begin refused=Signature(Unsigned)`,
@@ -967,7 +967,7 @@ confirmed itself.
   header, nor does a swap back onto such an image, so such a node serves
   nothing until it takes an image over the mesh or the phone; nor does
   one whose header no key it holds verifies, `update: the running image's
-  header proves nothing here (...)`, but in the bench build, which serves
+  header unproven (...)`, but in the bench build, which serves
   it as a forger would (Bench build, below).
 - *What it seeks.* When the core offers a neighbour's image, the node's
   policy takes it if the version is above its own, the key the heartbeat
@@ -1081,16 +1081,15 @@ confirmed itself.
   waits, counted once from then, for an exchange with a phone half done
   at most 30 s (`install::EXCHANGE_WAIT_MS`; `ble::doing`: a write not
   yet answered or its reply not yet sent, a notification not yet sent,
-  a pairing). Then it closes, `update: closing for the reboot: the node
-  sends nothing but its ACKs and the attempt under way`, places nothing
+  a pairing). Then it closes, `update: closing for the reboot: ACKs
+  only`: it sends nothing but its ACKs and the attempt under way, places nothing
   more in the mailbox, and reboots once the core has closed
   (`Node::closed`: no attempt of its own on the air or awaiting its ACK,
   and no ACK owed) and the mailbox's write under way is done and
   confirmed, at most 72 ms from the close (`install::WRITE_WAIT_MS`: one
   confirmed late would be placed twice), at most 498.5 ms in all; an exchange a phone begins
   meanwhile is cut by the reset. Power that stops allowing the swap
-  opens it again, `update: the power allows no swap: open until it
-  does`. What the core still holds then goes into the carried region of
+  opens it again, `update: no swap on this power; open`. What the core still holds then goes into the carried region of
   the external flash, `carry: id=... kept across the reboot` for each,
   and after the reboot, once the tables are back, into the core where it
   was, with its count, its parent and its age, `carry: N messages put
@@ -1102,8 +1101,7 @@ confirmed itself.
   nothing to keep; N slots erased`, so that a later reset puts back that
   message at most (`src/carry.rs`, roadmap D201). Its neighbour table
   and its message records go last
-  into the tables region, `tables: N neighbours and M records kept
-  across the reboot`, and at the first boot of the new image back to the
+  into the tables region, `tables: N neighbours, M records kept`, and at the first boot of the new image back to the
   core, aged by the time away, `tables: N of N neighbours and M of M
   records back, T ms away at most`, then the region is erased
   (`src/tables.rs`, roadmap D180). The tables' header also keeps each
@@ -1198,9 +1196,9 @@ B: update: table of version 8 proven
 B: update: gathering version=8 blocks=31 (Started)
 B: update: block 1 of version 8 decoded and written, 2 of 31
 B: update: block 7 failed its check; gathered again
-B: update: version=8 length=471064 whole and checked: the loader swaps it in at the next boot
+B: update: version=8 length=471064 whole and checked; swapped in at the next boot
 B: update: about to reboot: the node takes no message from its application
-B: update: closing for the reboot: the node sends nothing but its ACKs and the attempt under way
+B: update: closing for the reboot: ACKs only
 B: update: rebooting into version 8: the core has closed
 B: reboot
 B: update: version 8 confirmed
@@ -1235,13 +1233,12 @@ A, given `v9.uf2`, boots with no swap and hears as any node. B gathers
 version 9 and reboots into it:
 
 ```
-B: update: version 9 on trial: it confirms once it hears a node, within 585 s
+B: update: version 9 on trial, 585 s to hear a node
 B: bench image: deaf to every frame until the next reset
-B: update: version 9 heard no node within 585 s; resetting so that the loader swaps the previous image back
+B: update: version 9 heard no node within 585 s; resetting
 B: reboot
 B: update: the new image did not confirm itself, or the swap did not copy it whole; version 8 is back
 B: update: version 9 given up: never gathered again
-B: heard a node
 B: update: offered version=9 blocks=31 key=255: not taken, given up
 ```
 
@@ -1587,14 +1584,14 @@ holds the records' bonds and no other (`hold_records`). Each paired
 phone has a link of its own, and the node takes one more for a phone
 that pairs or a guest: nine at most, advertising while one is free.
 The controller is built with LE privacy, as the host puts each bonded
-phone in its resolving list; at boot the log says `ble: resolving list
-holds N keys, the 8 records need 8`, an error if N is less, as the
-controller's documentation does not give it.
+phone in its resolving list; the node checks the list's size at boot,
+as the controller's documentation does not give it, and logs an error
+if it holds fewer keys than the 8 records need.
 
 The log says `ble: pairing, the code shown: 123456`, so that a host on
 the node's cable pairs without its screen being read; then `ble: paired,
 Added(2), phone ..`, `Again(..)` or `Took(..)`, `ble: pairing refused,
-every record in use; the screen says PHONES FULL` or `ble: pairing
+phones full` (the screen says `PHONES FULL`) or `ble: pairing
 failed ..`, and at boot `phones: 2 paired, 3 kept, room 5, public true`
 and `ble: record 0 number 1 table seen at version 1, ..` for each
 record with a bond; each names its phone by its identity address, kind
@@ -1662,9 +1659,8 @@ and the person's name after it, which its record keeps. Node says the
 oldest app version the node serves, its own (`bark_link::OLDEST`). An
 app and the node that do not serve each other, one's version below the
 other's oldest, get the ATT error 0x82 for Recipient's write and the
-link ends, the log saying `ble: the app in slot 1 speaks link version 3
-and serves nodes from version 3; this node speaks 2 and serves apps from
-2: they do not serve each other, closed` (spec "Phone link", Versions;
+link ends, the log saying `ble: app in slot 1 link 3 oldest 3, node link 2
+oldest 2: closed` (spec "Phone link", Versions;
 roadmap D177). Each link is
 served by a task of its own (`slot`), so that its future lies in static
 storage and the stack holds one poll at a time; one slot advertises at a
@@ -1758,8 +1754,8 @@ D157, D158). The phone's write of an ID goes to the core as
 `bark_driver::Request::Ask`; the core sends the ask, and the answer
 comes back as `AppEvent::Status`, which the node keeps as Ask's value
 and notifies to every paired phone (`told_status` in `src/ble/`). The
-log says `ble: ask [..]` for the write and `status of [..]: Status {
-.. }` for each answer. An empty write asks who is in reach: it goes to
+log says `ble: ask [..]` for the write and, in the bench build,
+`status of [..]: Status { .. }` for each answer. An empty write asks who is in reach: it goes to
 the core as `bark_driver::Request::Scan`, and the node bursts unless a
 burst runs, it has no place or it flushes to turn sleepy (spec
 "Heartbeat"; roadmap D254); the log says `ble: scan`.
@@ -2303,7 +2299,12 @@ steps 4 and 5 from the host and reads their logs
 Built with `--features bench`, which no release sets: the node image,
 which also takes commands on the serial port, for the acceptance and
 stress tests on the bench (`docs/bench-suite-2026-11-13.md`). It logs
-`bench build: commands on the serial port` as the node starts. Its
+`bench build: commands on the serial port` as the node starts. It also
+logs the lines whose `Debug` form the scenarios read and a release
+leaves out, as each costs kilobytes of flash: every protocol event
+(`Forwarded { .. }`, `Role { .. }`, ...), each record the core keeps
+(`store Stored { .. }`), the record it boots with (`stored Some(..)`)
+and each neighbour's status (`status of [..]: Status { .. }`). Its
 radio uses its own sync word, 0x21 (0x2414), so bench boards and nodes
 running a release in range of each other drop each other's frames: each
 is noise to the other, and neither takes the other as a neighbour, relays

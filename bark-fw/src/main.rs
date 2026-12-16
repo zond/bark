@@ -147,8 +147,7 @@ async fn main(spawner: Spawner) {
         core::str::from_utf8(hex).expect("hex digits are ASCII"),
     );
     boot::note(|f| f.protection = Some(protection));
-    log_lfclk(clocks.lf_found);
-    bark_parts::start::causes(cause, previous_fault);
+    bark_parts::start::fault(previous_fault);
     boot::note(|f| f.reset = Some(cause));
     spawner.spawn(touch_task().expect("spawned once"));
     // After the 32.768 kHz clock's probe, as the watchdog holds the clock;
@@ -277,24 +276,6 @@ fn start_usb_and_log(
     }
     spawner.spawn(log_sink(class).expect("spawned once"));
     hex
-}
-
-/// The 32.768 kHz clock's source and how it got there, so that one boot
-/// says whether the crystal runs (`bark_image::lfclk`).
-fn log_lfclk(found: lfclk::Found) {
-    use lfclk::Source::{Crystal, Rc};
-    match (found.source, found.started_ms, found.held) {
-        (Crystal, Some(ms), Some(Rc)) => log::info!(
-            "lfclk: crystal, started in {} ms, moved from the RC oscillator the watchdog held",
-            ms
-        ),
-        (Crystal, Some(ms), _) => log::info!("lfclk: crystal, started in {} ms", ms),
-        (Crystal, None, _) => log::info!("lfclk: crystal, already running under the watchdog"),
-        (Rc, _, None) => log::warn!("lfclk: no crystal started; RC oscillator, calibrated"),
-        (Rc, _, Some(_)) => {
-            log::warn!("lfclk: no crystal started under the watchdog; RC oscillator, calibrated")
-        }
-    }
 }
 
 /// What the node takes of the chip beside the board's pins and its

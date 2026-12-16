@@ -1,17 +1,9 @@
 //! What every program on the board starts with: the chip's configuration
 //! and the first lines of its log.
 
-use bark_fw_logic::reset::{Cause, Fault};
+use bark_fw_logic::reset::Fault;
 use bark_image::lfclk;
 use embassy_nrf::config::{Config, HfclkSource, LfclkSource};
-
-/// Heartbeat airtime as the core computes it (the heartbeat frame, minimum SF5
-/// preamble). A compile-time call into `bark-proto` for the target.
-const HEARTBEAT_AIRTIME_US: u64 = bark_proto::radio::time_on_air(
-    bark_proto::wire::HEARTBEAT_LEN as u8,
-    bark_proto::radio::MIN_PREAMBLE_SYMBOLS,
-)
-.as_micros();
 
 /// Turn the instruction cache on. Off from reset, it cuts the longest
 /// polls by a fifth, which the 250 µs bound needs (README, "Work beside
@@ -46,8 +38,9 @@ pub fn chip_config(hfclk: HfclkSource) -> Config {
     config
 }
 
-/// The banner and the read-out protection, which it returns. `image` says
-/// which program this is, `serial` is the ID in hex.
+/// The banner; returns the read-out protection, which the node's `boot:`
+/// line gives (`bark-fw/src/boot.rs`). `image` says which program this
+/// is, `serial` is the ID in hex.
 pub fn banner(image: &str, serial: &str) -> crate::protect::State {
     log::info!(
         "bark-fw {} on LILYGO T-Echo, {} image version {}, id={}",
@@ -56,24 +49,11 @@ pub fn banner(image: &str, serial: &str) -> crate::protect::State {
         crate::update::BARK_IMAGE_VERSION,
         serial
     );
-    log::info!(
-        "bark-proto: {} channels from {} Hz, spacing {} Hz, SF{}, symbol {} us, heartbeat {} us",
-        bark_proto::radio::CHANNELS,
-        bark_proto::radio::CHANNEL_0_HZ,
-        bark_proto::radio::CHANNEL_SPACING_HZ,
-        bark_proto::radio::SPREADING_FACTOR,
-        bark_proto::radio::SYMBOL_TIME.as_micros(),
-        HEARTBEAT_AIRTIME_US,
-    );
-    let protection = crate::protect::read();
-    log::info!("{}", protection);
-    protection
+    crate::protect::read()
 }
 
-/// The last reset's causes, and the previous boot's fault, a panic among
-/// them.
-pub fn causes(reset: Cause, previous_fault: Option<Fault>) {
-    log::info!("reset: {}", reset);
+/// The previous boot's fault, a panic among them.
+pub fn fault(previous_fault: Option<Fault>) {
     if let Some(fault) = previous_fault {
         log::error!("previous boot faulted: {}", fault);
     }

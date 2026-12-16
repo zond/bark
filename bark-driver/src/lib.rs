@@ -486,9 +486,12 @@ struct Reading {
 
 /// What a step does that its transmission does not wait for: a trace
 /// line, a word to the application or what it keeps, none of which the
-/// transmission reads (`docs/core-interface.md`, "Radio", rule 11).
+/// transmission reads (`docs/core-interface.md`, "Radio", rule 11). The
+/// trace line, the `Debug` of every event, is the bench build's: its
+/// scenarios read it, and in a release it would cost 5 KB of flash.
 #[derive(Clone, Copy)]
 enum Later {
+    #[cfg(feature = "bench")]
     Trace(Trace),
     App(AppEvent),
     Store(Stored),
@@ -497,6 +500,7 @@ enum Later {
 impl Later {
     fn now<A: Host>(self, app: &mut A) {
         match self {
+            #[cfg(feature = "bench")]
             Later::Trace(t) => log::info!("{:?}", t),
             Later::App(e) => app.message(&e),
             Later::Store(s) => app.store(&s),
@@ -1206,7 +1210,8 @@ impl<C: WithBattery, R: Radio, K: Clock, A: Host> Driver<C, R, K, A> {
                 {
                     skipped |= 1 << channel.index();
                 }
-                later.hold(Later::Trace(t), app)
+                #[cfg(feature = "bench")]
+                later.hold(Later::Trace(t), app);
             }
             // At once, as the store's answer to a piece served in the
             // same step may hang on them; they are quick and log nothing.

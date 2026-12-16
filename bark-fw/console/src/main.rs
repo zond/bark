@@ -157,8 +157,10 @@ async fn main(spawner: Spawner) {
     }
     spawner.spawn(log_sink(class).expect("spawned once"));
 
-    start::banner(IMAGE, serial);
-    start::causes(reset, previous_fault);
+    let protection = start::banner(IMAGE, serial);
+    log::info!("{}", protection);
+    log::info!("reset: {}", reset);
+    start::fault(previous_fault);
     log_lfclk(lf_found);
     clock_chip.log_boot();
     spawner.spawn(touch_task().expect("spawned once"));

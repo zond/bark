@@ -239,7 +239,7 @@ pub fn started(flash: &Flash, loader: bool) -> Boot {
         }
         Ok(Started::OnTrial) => {
             log::info!(
-                "update: version {} on trial: it confirms once it hears a node, within {} s",
+                "update: version {} on trial, {} s to hear a node",
                 BARK_IMAGE_VERSION,
                 HEARD_WITHIN.as_secs()
             );
@@ -257,15 +257,11 @@ pub fn started(flash: &Flash, loader: bool) -> Boot {
             false
         }
         Ok(Started::Refused { checked: true }) => {
-            log::warn!(
-                "update: the loader refused the staged image: the external flash failed before the swap began"
-            );
+            log::warn!("update: the loader refused the staged image: flash failed before the swap");
             false
         }
         Ok(Started::Refused { checked: false }) => {
-            log::warn!(
-                "update: the loader refused the staged image: its header or hash was wrong, or the external flash failed as it was checked"
-            );
+            log::warn!("update: the loader refused the staged image: header, hash or flash");
             false
         }
         Ok(Started::Unoffered) => {

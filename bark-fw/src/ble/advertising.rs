@@ -83,11 +83,7 @@ pub(super) async fn advertise<'v, 's>(
             },
         )
         .await?;
-    log::info!(
-        "ble: advertising every {} us, public {}",
-        ADV_UNITS * 625,
-        public
-    );
+    log::info!("ble: advertising, public {}", public);
     let conn = advertiser.accept().await?;
     let p = conn.params();
     // The record whose bond's identity, by its address or its IRK, is
@@ -103,8 +99,9 @@ pub(super) async fn advertise<'v, 's>(
         })
     });
     log::info!(
-        "ble: connected peer={:?} record={:?} interval_us={} latency={} timeout_ms={}",
-        peer,
+        "ble: connected peer={} {:02x?} record={:?} interval_us={} latency={} timeout_ms={}",
+        peer.kind.into_inner(),
+        peer.addr.raw(),
         bonded,
         p.conn_interval.as_micros(),
         p.peripheral_latency,

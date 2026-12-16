@@ -68,7 +68,7 @@ pub async fn keep(core: &Node, taken: embassy_time::Instant) {
     let header = writing.header(written_us, phones, core.kept_slot(now), clock);
     match ext_flash::program(TABLES.start, &header.encode()).await {
         Ok(()) => log::info!(
-            "tables: {} neighbours and {} records kept across the reboot",
+            "tables: {} neighbours, {} records kept",
             counts[0],
             counts[1]
         ),
@@ -169,9 +169,7 @@ impl Back {
             rc,
         );
         if longer.is_some() && shorter == 0 && self.mark.is_none() {
-            log::warn!(
-                "tables: no mark of the reset; the watchdog's period added to the time away"
-            );
+            log::warn!("tables: no mark of the reset; the watchdog's period added");
         }
         Away {
             shorter: Duration::from_micros(shorter + since_start),

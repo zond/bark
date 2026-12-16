@@ -248,7 +248,6 @@ async fn work(mut p: Parts) {
                         out.copy_from_slice(OUTPUT);
                         told = tx.write_from_ram(&out).await.is_ok();
                     }
-                    let mut first = None;
                     for part in buf[..n].chunks(PARSED_AT_ONCE) {
                         // A fix comes at an RMC, once a second, and a part
                         // is less than a second's sentences: one at most.
@@ -256,25 +255,8 @@ async fn work(mut p: Parts) {
                         nmea.feed(part, &mut |f| heard = Some(f));
                         embassy_futures::yield_now().await;
                         if let Some(f) = heard {
-                            let was = state;
                             state = fixed(f, state, read).await;
-                            if was != State::Fixed && state == State::Fixed {
-                                first = Some(f);
-                            }
                         }
-                    }
-                    // A first fix with satellites but none of their C/N0
-                    // found: the kinds of sentence sent, once a search.
-                    if let Some(f) = first.filter(|f| f.satellites > 0 && f.cn0.count == 0) {
-                        log::warn!(
-                            "gps: no c/n0 for {} sats, {} listed, {} in view, bad_sentences={}, told={}; sentences{}",
-                            f.satellites,
-                            f.cn0.listed,
-                            f.cn0.in_view,
-                            nmea.bad,
-                            told,
-                            Lines(nmea.addresses())
-                        );
                     }
                 }
                 // A framing or overrun error loses a sentence, which the
@@ -308,18 +290,6 @@ fn lose(state: State) {
     }
 }
 
-/// Lines of text, each after a space.
-struct Lines<I>(I);
-
-impl<'a, I: Iterator<Item = &'a [u8]> + Clone> core::fmt::Display for Lines<I> {
-    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
-        for line in self.0.clone() {
-            write!(f, " {}", core::str::from_utf8(line).unwrap_or("?"))?;
-        }
-        Ok(())
-    }
-}
-
 /// The receiver's state for the `boot:` line, whose lines a host that
 /// opens the port late still reads (`boot.rs`).
 fn note(state: &'static str) {
@@ -335,7 +305,7 @@ async fn fixed(f: Fix, state: State, read: Instant) -> State {
     signal(f.signal());
     let Some(position) = f.position else {
         if state != State::Searching {
-            log::info!("gps: no fix, searching");
+            log::info!("gps: fix lost");
             note("searching");
         }
         lose(state);
@@ -346,7 +316,7 @@ async fn fixed(f: Fix, state: State, read: Instant) -> State {
     let Some(checked) = f.checked(read) else {
         if state != State::Dropped {
             log::warn!(
-                "gps: fix dropped, mean c/n0 {} dB-Hz under the floor, {}",
+                "gps: fix dropped, c/n0 {} under {}",
                 c.mean,
                 bark_driver::gnss::CN0_FLOOR
             );

@@ -346,6 +346,16 @@ pub enum LbtRead {
     After,
 }
 
+/// `inside` or `after`, for the log, where `Debug` would cost flash.
+impl core::fmt::Display for LbtRead {
+    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+        f.write_str(match self {
+            LbtRead::Inside => "inside",
+            LbtRead::After => "after",
+        })
+    }
+}
+
 /// The phases of a listen-before-talk, for the console and the bench.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct LbtTiming {
@@ -457,18 +467,6 @@ pub enum Start {
         /// The delay programmed.
         delay: Duration,
     },
-}
-
-/// `, gap N us` for a restart's log line, nothing for a cold start's.
-struct Gap(Option<Duration>);
-
-impl core::fmt::Display for Gap {
-    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
-        match self.0 {
-            Some(g) => write!(f, ", gap {} us", g.as_micros()),
-            None => Ok(()),
-        }
-    }
 }
 
 /// Which delay a search probes.
@@ -1298,9 +1296,9 @@ impl<C: Chip, K: Clock> Sx1262<C, K> {
         }
         let lowest = search.outcome().expect("the search is over");
         let now = self.clock.now();
-        let (name, ceiling) = match which {
-            Which::Cold => ("cold", tcxo::MAX),
-            Which::Restart(_) => ("restart", self.cold.delay),
+        let ceiling = match which {
+            Which::Cold => tcxo::MAX,
+            Which::Restart(_) => self.cold.delay,
         };
         let delay = match which {
             Which::Cold => &mut self.cold,
@@ -1308,14 +1306,6 @@ impl<C: Chip, K: Clock> Sx1262<C, K> {
         };
         let temp = delay.last.and_then(|p| p.temp);
         delay.settle(lowest, ceiling, now, temp);
-        log::info!(
-            "tcxo: {} delay {} us after {} probes, lowest confirmed {:?} us{}",
-            name,
-            delay.delay.as_micros(),
-            delay.probes,
-            lowest.map(|d| d.as_micros()),
-            Gap(delay.last.and_then(|p| p.gap))
-        );
         Ok(())
     }
 
@@ -1384,7 +1374,7 @@ impl<C: Chip, K: Clock> Sx1262<C, K> {
             _ => LbtRead::After,
         };
         log::info!(
-            "radio: reading inside a CAD less listening {:?} dB over {} pairs: {:?}",
+            "radio: reading inside a CAD less listening {:?} dB over {} pairs: {}",
             diffs,
             pairs,
             self.lbt

@@ -348,6 +348,9 @@ impl Board for LinkApp<'_> {
     }
 
     fn store(&mut self, stored: &Stored) {
+        // In `Debug`, the form the bench's scenarios read: too large for
+        // a release, as the `status of` and `stored` lines.
+        #[cfg(feature = "bench")]
         log::info!("store {:?}", stored);
         crate::store::keep(*stored);
     }
@@ -418,12 +421,16 @@ impl App for LinkApp<'_> {
                 log::info!("boot relays={} first_rotation_left_s={:?}", relays, left);
                 crate::ble::booting(*ends);
             }
-            AppEvent::Heard => {
-                log::info!("heard a node");
-                crate::update::heard();
-            }
+            AppEvent::Heard => crate::update::heard(),
             AppEvent::ScanRefused(why) => {
-                log::info!("scan refused: {:?}", why);
+                log::info!(
+                    "scan refused: {}",
+                    match why {
+                        bark_proto::NoScan::NoPosition => "no position",
+                        bark_proto::NoScan::Airtime => "airtime",
+                        bark_proto::NoScan::Leaving => "leaving",
+                    }
+                );
                 // The bench's scan is no link's request.
                 if self.scanning {
                     use bark_fw_logic::link::Answer;
@@ -434,6 +441,7 @@ impl App for LinkApp<'_> {
                 }
             }
             AppEvent::Status { from, status } => {
+                #[cfg(feature = "bench")]
                 log::info!("status of {:02x?}: {:?}", from.0, status);
                 crate::ble::told_status(bark_link::Answer {
                     from: *from,
@@ -721,6 +729,7 @@ const PERSON_BOOT: bool = match option_env!("BARK_PERSON_BOOT") {
 /// What the core stored before its last reboot, as this build takes it
 /// ([`bark_fw_logic::store::as_built`]).
 pub fn as_built(stored: Option<Stored>) -> Option<Stored> {
+    #[cfg(feature = "bench")]
     log::info!("stored {:?}", stored);
     bark_fw_logic::store::as_built(stored, BUILT, crate::power::ON_BATTERY)
 }
@@ -731,7 +740,7 @@ pub fn as_built(stored: Option<Stored>) -> Option<Stored> {
 pub fn config(stored: Option<Stored>, reset: bark_fw_logic::reset::Cause) -> Config {
     let built = BUILT;
     if built.is_none() {
-        log::warn!("no BARK_LAT/BARK_LON at build time: no place until a fix");
+        log::warn!("no built-in place: none until a fix");
     }
     let position = built.unwrap_or_default();
     let own_reboot = reset.own() && !PERSON_BOOT;

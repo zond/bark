@@ -72,7 +72,7 @@ pub fn phone(utc_s: u64, offset_min: i16) -> bool {
         (u.phone(utc_s, t), changed)
     });
     log::info!(
-        "utc: phone {} s offset {} min, time {}",
+        "utc: phone {} s offset {} min, {}",
         utc_s,
         offset_min,
         if taken { "taken" } else { "kept from the gps" }
