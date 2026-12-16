@@ -444,6 +444,15 @@ class StaySilent(unittest.TestCase):
         l.stay_silent(l.s.boards)
         self.assertEqual(l.put_back, ["X"])
 
+    def test_the_port_lingers(self):
+        """Silenced is when the port has gone, not when the touch is made."""
+        l = self.live([{"b" * 12: "port"}] * 4)
+        del l.silence
+        l.reset = lambda name, do: l.put_back.append((name, do))
+        l.silence(l.s.boards[1])
+        self.assertEqual(l.put_back, [("X", "off")])
+        self.assertEqual(scenario.bench.ports(), {})
+
     def test_given_up(self):
         l = self.live([{"b" * 12: "port"}] * 100)
         with self.assertRaises(SystemExit):

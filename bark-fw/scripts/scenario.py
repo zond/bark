@@ -764,6 +764,12 @@ class Live:
         """Into the bootloader, unless it is there already."""
         if self.ids[b.name] in bench.ports():
             self.reset(b.name, "off")
+            # Its port stays a moment after the touch.
+            until = time.time() + BOOT_S
+            while self.awake([b]):
+                if time.time() > until:
+                    sys.exit(f"{b.name}: still runs {BOOT_S:.0f} s after its touch")
+                time.sleep(0.2)
 
     def stay_silent(self, boards: list[Board]) -> None:
         """Wait until every board has stayed in its bootloader for
