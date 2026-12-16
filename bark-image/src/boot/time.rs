@@ -55,7 +55,7 @@ const HASH_BLOCK_CYCLES: u64 =
 /// The loader's SHA-256 of an image of `length` bytes in the internal
 /// flash, µs, at most: its blocks with the padding, which adds a byte
 /// and the length's 8 (FIPS 180-4, 5.1.1), rounded up. 1.6 s for an
-/// image of 600 000 bytes; to be measured on a board.
+/// image of 600 000 bytes; not timed alone on a board.
 pub const fn hash_us(length: u32) -> u64 {
     ((length as u64 + 9).div_ceil(SHA_BLOCK) * HASH_BLOCK_CYCLES * 1_000_000).div_ceil(CPU_HZ)
 }
@@ -82,11 +82,13 @@ const _: () = assert!(CLOCK_START_US == crate::lfclk::START_MS as u64 * 1000);
 ///    header; the loader counts that pass, which bounds no time away
 ///    (`crate::kept::Word::Loader`).
 ///
-/// A swap, the first three: 61.5 s to 73.8 s, to be measured on a board;
-/// the bench measured 55 s where these figures gave 59.0 s, before the
-/// loader read back what it writes to the external flash and checked the
-/// slot before and after the swap (roadmap, Phase 2, "A swap"). A swap
-/// back, its pages and the fourth, takes less.
+/// A swap, the first three: 61.5 s to 73.8 s, 69.4 s for a node image
+/// of 599 888 bytes, which took 65.1 s from the reboot to the port back
+/// on a board, the bootloader and the firmware's start with it
+/// (`docs/chip-silent-2026-12-15.md`, On the boards): the figures are
+/// high by 4.3 s at least, where before the reads back and the hashes they
+/// were within half a second of the bench. A swap back, its pages and the
+/// fourth, takes less.
 ///
 /// Not counted, some 0.5 s in all: the rail's settling and the chip's
 /// identity, 10 ms, and 24 ms more for a chip that does not answer at
@@ -187,6 +189,26 @@ mod tests {
         assert_eq!(tenths(swap), 814);
         assert_eq!(tenths(to_reset_max_us(None, 0) + swap), 13_628);
         assert_eq!(reset_to_clock_max_us(None), 2_000_000);
+    }
+
+    /// The app waits `swapAway` for a node that reboots into a new image
+    /// before it looks for it as for any node: the bound, in whole seconds
+    /// rounded up.
+    #[test]
+    fn the_apps_wait_for_a_swap_is_the_bound() {
+        let dart = std::fs::read_to_string(concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/../bark-app/lib/node_link.dart"
+        ))
+        .unwrap();
+        let (_, rest) = dart
+            .split_once("const Duration swapAway = Duration(seconds: ")
+            .unwrap();
+        let seconds: u64 = rest.split_once(')').unwrap().0.parse().unwrap();
+        assert_eq!(
+            seconds,
+            reset_to_clock_max_us(Some(ACTIVE.len)).div_ceil(1_000_000)
+        );
     }
 
     #[test]
