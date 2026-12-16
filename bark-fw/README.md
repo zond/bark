@@ -422,7 +422,7 @@ needs the chip.
 |---|---|
 | an image over the mesh | none taken, `no store this boot` (Updates, below) |
 | an image from a phone | a begin refused, 7, flash (spec "Updates from the phone") |
-| the mailbox | none: no phone makes the node its home, a write of one answered 0x80, not ready; what arrives for the node stays in the core's inbox, and once that is full the core refuses what else comes for it, and gives a phone's message to the node itself back, busy (spec "Receiving DATA"); what the inbox holds is lost if the node reboots |
+| the mailbox | none: no phone makes the node its home, a write of one answered 0x80, not ready; the core is told that the application takes no messages, so it refuses every DATA addressed to the node, a phone's message to the node itself comes back no way, and nothing for the node is ACKed and then lost (spec "Receiving DATA"; `docs/core-interface.md`, the inbox) |
 | carried and tables | at a reboot what the core holds and its tables are lost, each message logged by its ID |
 | the discharge log | no samples kept |
 | the phone | told by Node's `faults`, bit 0 (spec "Phone link", The service) |
@@ -1639,6 +1639,15 @@ confirmation keeps marks queued, the next message the core delivers is
 confirmed to the core only once the queue is empty, a delay of a
 program's time, 1.3 to 3 ms, for each mark, so some seconds for a
 confirmation past the whole ring; the core keeps the message meanwhile.
+So the core's inbox, 23 messages, is full only for a moment: an item
+costs at most 7.2 ms, 256 bytes over the bus at 8 µs a byte, 2.05 ms, a
+page program of at most 3 ms (ZD25WQ16B datasheet) and its read back,
+2.1 ms; a page erase before a sector's first slot at most 12 ms (tSE)
+and its check 33 ms, twice at most in 23 slots; and a confirmation waits
+behind at most a mark of 3 ms and its 67 µs read back for each of the
+1 024 slots, 3.14 s. A place comes again within 3.14 s + 45 ms + 7.2 ms
+≈ 3.2 s, and a full inbox empties within 3.14 s + 2 × 45 ms + 23 ×
+7.2 ms ≈ 3.4 s (spec "Delivery queue").
 A record claims
 nothing from before it was made. The keys and what each record has read
 and fetched are kept with the records (Phone link, above). A fetch's
@@ -1675,8 +1684,11 @@ erase, 67 µs a mark, in parts with the executor free. An op the flash
 did not take, or refused, leaves the index true to the flash again
 (`Mailbox::op_done`): an item's slot that failed holds no item, its
 number is passed over, and the node's loop does not confirm the message
-to the core but places it again, as the core keeps an unconfirmed
-message in its inbox (`docs/core-interface.md`, the inbox); a page whose
+to the core. From that first failed write of an item the node tells the
+core that its application takes no messages, until the next boot: the
+core refuses what comes for the node, and the messages its inbox holds,
+23 at most, already ACKed, are lost at the next reset
+(`docs/core-interface.md`, the inbox; spec "Receiving DATA"); a page whose
 erase failed is read again from the flash, a slot a step, about 34 ms
 of the bus in 16 steps, while no item arrives and the counts last
 published stand, and the item to begin it is not written over what the

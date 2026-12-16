@@ -267,7 +267,7 @@ seconds left of a wait, rounded up, and why, and notifies it:
 
 | why | | wait |
 |---|---|---|
-| 0 | busy | what the refusal asked, or one ban, 1.58 s, for a message to the node itself while its inbox is full; counting down to 0; the node takes no message from the phone until it is over |
+| 0 | busy | what the refusal asked, counting down to 0; the node takes no message from the phone until it is over |
 | 1 | no neighbour | 0; ready is set again once the node has a live neighbour |
 | 2 | no way | 0 |
 
@@ -370,7 +370,11 @@ holds, 0 when none.
 A node whose external flash did not answer at boot, as Node's `faults`
 says ([the service](#the-service)), has no ring, and so no mailbox, until
 it boots with one: it is nobody's home, as a read says, and a write of 1
-is answered 0x80, not ready.
+is answered 0x80, not ready. Its application takes no messages: the core
+refuses every message addressed to the node, and gives a phone's message
+to the node itself back, no way
+([receiving DATA](protocol.md#receiving-data)). So too from the first
+write of its ring that fails, until the next boot.
 
 ### The neighbour map
 

@@ -161,8 +161,8 @@ The modulation is fixed (SF5, 125 kHz, CR 4/5, `bark-fw/parts/src/radio.rs`) and
 Every node has the same interface above the radio, in three parts by who speaks.
 The application: the readiness query `accepts_send`, the inbox's `inbox`,
 `inbox_len` and `confirm`, the commands `AppCommand::Send`,
-`AppCommand::SetPosition`, `AppCommand::ClearMapPoint`, `AppCommand::Ask` and
-`AppCommand::Scan`, and the events `AppEvent::Message`, `AppEvent::GivenBack`,
+`AppCommand::SetPosition`, `AppCommand::ClearMapPoint`, `AppCommand::Ask`,
+`AppCommand::Scan` and `AppCommand::TakesMessages`, and the events `AppEvent::Message`, `AppEvent::GivenBack`,
 `AppEvent::Boot`, `AppEvent::Heard`, `AppEvent::Status` and
 `AppEvent::ScanRefused`. The board:
 `Platform::Fix`, `Platform::NoFix`, `Platform::Signal`, `Platform::Power`,
@@ -190,7 +190,7 @@ out inside its payload. A message the node drops is reported only as `Trace::Dro
 (§3 rule 9).
 
 A node holds one message of its application's at a time, until its first hop takes it, it
-ends here, or it goes to wait for a refuser about to turn sleepy (spec "Delivery queue").
+ends here, or it goes to wait for a refuser (spec "Delivery queue").
 It accepts a message while it has a live neighbour that is a way on, which a sleepy node
 heard without an anchor only in its burst is not (spec "Neighbour table"), in its first
 rotation a relay among them (spec "Channel at boot"), for a delivery TTL after it turns anchorless none (spec
@@ -204,9 +204,10 @@ every neighbour is banned, or for a sleepy node with a live anchor, the anchor (
 event, and the first rotation's end a wakeup, after which the driver asks again; while the
 node is ready, `next_wakeup()` includes the moment its last such neighbour's entry expires,
 when it is ready no more. A message the node holds waits for bans as spec "Bans" says;
-one that ends here for another node and finds the delivery queue full is set aside until
-it has a place, at most a delivery TTL, and `next_wakeup()` includes when the queue's
-oldest turns stale (spec "Receiving DATA").
+one that ends here and finds the delivery queue full, or for this node the inbox, is set
+aside until a place comes (spec "Receiving DATA"): `next_wakeup()` includes when the
+delivery queue's oldest turns stale, and a place in the inbox comes only by a
+confirmation, after which the driver asks `next_wakeup()` again (below).
 
 The node gives its application's message back (spec "Addresses") as
 `AppEvent::GivenBack` with the message's long ID, its `tag`, `why`, and `retry_at`, with
@@ -215,9 +216,9 @@ codes are those of the phone link's Given back (spec "Sending"):
 
 | `why` | when | `retry_at` |
 |---|---|---|
-| `Busy` | the node's own gate refuses it when it is offered, or it is for the node's own ID and the inbox is full, which tells one ban (spec "Receiving DATA"); or a sleepy node's first hop refuses it (spec "A sleepy node's own message") | the end of the wait the refusal asked for; `accepts_send` stays false until then, and `next_wakeup()` includes it |
+| `Busy` | the node's own gate refuses it when it is offered (spec "Receiving DATA"), or a sleepy node's first hop refuses it (spec "A sleepy node's own message") | the end of the wait the refusal asked for; `accepts_send` stays false until then, and `next_wakeup()` includes it |
 | `NoNeighbour` | it never left the node: it still holds it when its last way on is gone, by its entry's expiry, which `next_wakeup()` includes, or by its burst without an anchor, and `accepts_send` is false until a neighbour is heard; or its search ended with no candidate left and no node had taken it or answered it seen (spec "Return to parent"), as when its only neighbour is silent, and the node is ready again once that neighbour's ban ends | now |
-| `NoWay` | its search came back to the node with no candidate left after a node had taken it (spec "Return to parent"); a sleepy node's own whenever it is returned to it, in its window from its anchor; or the application sent a message this node has a record of, which it does not search again | now |
+| `NoWay` | its search came back to the node with no candidate left after a node had taken it (spec "Return to parent"); a sleepy node's own whenever it is returned to it, in its window from its anchor; or the application sent a message this node has a record of, which it does not search again; or one for this node while the application takes no messages (below) | now |
 
 The driver hands the event to the sender the tag names, which may offer the message again
 or give it up. Busy or for no neighbour the core forgets the origin's record, so the same
@@ -353,9 +354,20 @@ application confirms it (spec "Phone link"; roadmap D122). The core announces ea
 `inbox_len()` how many wait, and `confirm(msg_id)` forgets the oldest if it is `msg_id`,
 and answers whether it was. What the driver hands a phone or the mailbox is the
 message's ID, `msg_id.wire()` (§7). The driver reads them between `handle` calls; confirming needs no
-`handle` call and changes nothing else. None makes way for another: a
-DATA for the application that finds the inbox full is refused, and the application's own
-message for this node given back busy (spec "Delivery queue"). The simulator's driver and the tests', which confirm each message at once,
+`handle` call, but frees a place in the inbox, which the application's own message set
+aside for it may be waiting for: the driver asks `next_wakeup()` again after each
+confirmation, as after a `handle`. None makes way for another: a
+message for the application that finds the inbox full is refused (spec "Delivery
+queue").
+
+`AppCommand::TakesMessages(bool)` says whether the application takes messages; it does
+from the start until the driver says otherwise, and may say so again at any time. While
+it takes none, the core refuses every DATA addressed to this node, gives the
+application's own message for this node back at once, `NoWay`, and keeps what its inbox
+holds until a reset (spec "Receiving DATA"); `accepts_send` is as before, as the
+application may still send. The firmware says it takes none when the external flash did
+not answer at boot, and when a write of its mailbox first fails (`bark-fw/README.md`,
+"Without the external flash"). The simulator's driver and the tests', which confirm each message at once,
 never fill it. The firmware's driver takes
 the application's confirmations, and its map point set and clear, as
 `bark_driver::Request`s when the application is ready. The core never inspects a

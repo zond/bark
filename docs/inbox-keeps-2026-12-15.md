@@ -1,157 +1,175 @@
 # The inbox never gives a place away (2026-12-15)
 
-Roadmap D307: the rule and three changes that make it safe, one package,
-cleared by the owner 2026-12-15.
+Roadmap D307, cleared by the owner 2026-12-15 (the inbox's rule) and
+2026-12-16 (the package below).
 
 ## What goes wrong
 
-**The rule's own fault.** A node keeps the messages for its own
+**The inbox drops what it ACKed.** A node keeps the messages for its own
 application in its inbox, 23 of them, until the application confirms
-each. The application here is the firmware's mailbox, which confirms a
-message once it is written to the external flash. The inbox followed the
-delivery queue's rule: at a full queue the oldest message, if it was
-queued the delivery TTL, 600 s, ago or longer, gives its place to the one
-arriving.
+each. On a board the application is the mailbox, which confirms a message
+once it is written to the external flash. The inbox followed the delivery
+queue's rule: at a full queue the oldest message, queued the delivery TTL,
+600 s, ago or longer, gave its place to the one arriving. A message in the
+inbox has been ACKed as delivered; when it made way nobody was told. It
+happened whenever the mailbox took nothing for 600 s while messages came:
+without limit on a node whose external flash did not answer (roadmap
+D303), from its 24th message on. Found by reading, 2026-12-15, with the
+core's own test (`the_inbox_keeps_messages_by_the_delivery_queue_s_rule`).
 
-A message in the inbox has been ACKed as delivered. When it made way
-nobody was told: the sender's app shows it delivered, and no phone ever
-gets it.
+**Refusing instead shows three more faults.** The rule "a full inbox
+refuses" was built first. Its adversarial review (scratch tests `review_*`
+in `target/claude/review-scratch/bark-proto/src/node/relay/tests.rs`)
+found that an inbox that stays full for hours, as on a node without its
+mailbox, turns a refusal into a cost without end:
 
-It happens whenever the mailbox takes nothing for 600 s while messages
-arrive. A node whose external flash did not answer at boot has no
-mailbox (roadmap D303): from its 24th message on, each one more than
-600 s after the oldest held, every arrival is ACKed and one is dropped,
-without limit. `bark-fw/README.md` said that the core then refuses.
-Found by reading, 2026-12-15, with the core's own test of the rule
-(`the_inbox_keeps_messages_by_the_delivery_queue_s_rule`).
+1. A delivery its node refuses waited the told wait, one ban, 1.58 s, and
+   outside the node's window then went again with the long preamble: for
+   one 5-byte text, 803 long frames and 28 short an hour, 209.6 s, 5.8 % of
+   the holder's time. A forward refused by the relay it is addressed to
+   goes round it, and where that relay is the last candidate waits a ban
+   and is offered again: about 2 200 short frames an hour, 57 s; to a node
+   in anchorless mode, long frames of 260 ms each ban, more than the
+   bucket's 9.83 %, so the sender's whole spare budget.
+2. The application's own message to its own node, the inbox full, is set
+   aside until a confirmation frees a place, which on such a node never
+   comes; meanwhile the node takes nothing more from its application.
+3. A DATA arriving after a place freed, before the node's next wakeup, is
+   ACKed; the message set aside then takes the place, and the DATA is
+   dropped. This predates D307, and holds for the delivery queue too.
 
-The rule alone, a full inbox refuses, was built first. Its adversarial
-review found it unsafe alone, for a full inbox now stays full for hours on
-a node with no mailbox. Its scratch tests, `review_*` in
-`target/claude/review-scratch/bark-proto/src/node/relay/tests.rs`, show
-three faults:
-
-1. **A refused delivery is offered again without end.** A refused delivery
-   waited the told wait, one ban, 1.58 s, for want of a place; outside the
-   node's window it then went again with the long preamble. A refusal is
-   no failure and counts no attempt (`refusal()` in
-   `bark-proto/src/node/relay/forward.rs`, `Refusal::Waits`, and
-   `early()`). For one 5-byte text to a sleepy node beating every 225 s:
-   an offer every 4.5 s, 803 long frames and 28 short an hour, 209.6 s of
-   airtime, 5.8 % of the holder's time, for as long as the inbox stays
-   full (`review_holder_reoffers_a_refused_delivery`).
-2. **The application's own message to its own node blocks the
-   application.** A phone's text to another phone of the same node, the
-   inbox full, was set aside inside the node (`Way::SetAside`) until a
-   place came. Only a confirmation frees a place in the inbox, so it may
-   never come, and meanwhile the node takes no message from its
-   application: `accepts_send` stays false, with no time told
-   (`review_own_to_self_held_blocks_sending_forever`).
-3. **A DATA is ACKed and dropped** (before D307 too). When a place comes
-   free, a DATA from the air before the node's next wakeup is ACKed as
-   taken; the same `handle` first releases the message set aside into that
-   place (`release_held`), and the DATA then finds none and is dropped
-   (`review_confirm_then_data_before_wakeup`).
+**Two shapes dropped.** First, three rules for the symptoms: a refused
+delivery waits for its node's next beat, the own message at a full inbox
+given back busy, the set-aside message's place reserved. They left the
+refusals by a relay or an anchorless addressee without end. Then the
+cause, a node without its mailbox returning what ends at it as a search
+with no way: the parent marks a message arrived once its addressed node
+takes it and answers the return "taken" and drops it, and an accepted
+return would leave the destination with no owner, so its search ends at
+the wrong-hop cap with nobody told. The package keeps the refusal and
+bounds its cost.
 
 ## The change
 
 | | how it is | how it will be |
 |---|---|---|
-| a message for the node's application arriving at a full inbox | takes the place of the oldest, if that is stale; else refused | refused, told one ban |
-| a message in the inbox | may be dropped once stale | stays until the application confirms it, or the node resets without keeping it |
-| a message already queued here whose destination this node comes to own, the inbox full | dropped: too late to refuse | the same |
-| a refused delivery (in the window, outside it, a flush's, to a node heard as a relay) | waits the told wait in the send queue, keeping its unanswered transmissions, then goes again, outside the window with the long preamble | ends its hand-over, as an unanswered one; its node is marked out of its window, so every message for it waits for its next beat, or heartbeat as a relay, the first heard once the told wait is over; then a fresh hand-over |
-| the heard table's entry | whether a delivery to the node went unanswered since its last beat | whether one went unanswered or was refused since then, and until when the last refusal's told wait lasts |
-| the application's own message for its own ID, the inbox full | set aside until a place comes | given back busy, with one ban's wait |
-| the application's own message that ends here for another node, the delivery queue full | set aside until a place comes | the same: within a delivery TTL the oldest turns stale and gives its place up |
-| a DATA arriving while a message is set aside | takes a place that has come free, or a stale message's, before the one set aside is released into it; ACKed and dropped if that leaves it none | needs a place beyond the one set aside, which goes in first; else refused, told one ban |
+| a DATA for the node's application at a full inbox | takes the place of the oldest, if stale; else refused | refused, one ban |
+| a message in the inbox | may be dropped once stale | stays until the application confirms it, or the node resets |
+| a message refused by the node it is addressed to, relay or sleepy, a delivery among them | a delivery waits the told wait and goes again, outside the window with the long preamble; a forward goes round the refuser, or waits a ban and goes again where it is the last candidate | waits in the delivery queue for that node; every message held for it goes at its next heartbeat or beat heard: a sleepy node's in its window, a relay's at once on its heartbeat, an anchorless node's at once on its anchorless beat with the long preamble |
+| where such a message cannot wait (no place, a sleepy node, a node about to turn sleepy) | goes round | the addressee counts as tried while it is queued there, as across a one-way link |
+| the heard table's mark | a delivery unanswered since the node's last beat | unanswered or refused |
+| the flush before a relay turns sleepy | a message whose ACK comes is done | one whose ACK takes it is done; each has its attempt whatever the others' answers |
+| a node whose application takes no messages | the inbox fills, then (D307) refuses | refuses every DATA addressed to it from the first, told one ban; relays, holds mail, answers asks, pings and update pieces as before |
+| the application's own message to its own node, the application taking none | set aside, for ever | given back at once, no way |
+| what the inbox holds when the application stops taking messages | | kept until the next reset, then lost: at most 23, ACKed |
+| the driver's say | | `AppCommand::TakesMessages(bool)`, true from the start; the firmware sends false when the external flash did not answer at boot, and at the first failed write of a mailbox item |
+| a message set aside, for the delivery queue or the inbox | released into a place once one comes, after a DATA may have been ACKed for it | has the first place that comes; a DATA is taken only for a place beyond it |
+| a confirmation | needs no `handle` | needs none, but the driver asks `next_wakeup()` again after it |
 | packets, the phone link's table, stored layouts, versions | | unchanged |
 
-### Decisions inside the change
+## Decisions
 
-- **The told wait still holds.** Every refusal is honoured for the wait
-  it tells ("Bans"); a refused delivery waits besides for a beat, as the
-  node listens only then. So the holder offers again at the first beat
-  heard once the told wait is over. For want of a place in the inbox the
-  wait is one ban, and a beat after a refusal in the window is at least
-  150 s away, so the told wait decides only where a beat falls within a
-  ban of a refusal outside the window, about 1.58 / 225 = 0.7 % of them.
-  It decides more for a return held for a sleepy parent that its gate
-  refuses with a place in its line.
-- **The whole node waits, not the one message.** A refusal for want of a
-  place, in the inbox or in the bucket, holds for every message for the
-  node; the window's one offer a beat is the bound sought. A return
-  refused at the sleepy parent's gate makes the node's messages for its
-  inbox wait a beat too: a delay of at most a beat period, 300 s.
-- **Fresh attempts.** The refused hand-over ends; the next beat opens a
-  window sized for one hand-over with all its attempts, 3.39 s, so the
-  rule that kept the transmissions across a refusal goes.
-- **The flush is not held back.** A relay about to turn sleepy sends each
-  message once with the long preamble, 41 frames at most; a refusal there
-  holds back none of the others, which keeps the flush's end as it is.
-- **One ban for the application's own message.** It is what a refusal for
-  want of a place tells ("Bans", for want of anything else): the node
-  cannot foretell a confirmation. The app offers the message again by
-  itself after each wait (phone-link "Sending"); nothing goes on the air.
-- **Setting aside stays only for the delivery queue.** `Way::SetAside`
-  arises where the application's own message ends here and
-  `has_room_for` its node is false: for its own ID the inbox, for any
-  other node the delivery queue. Only the second remains, and there time
-  makes the place.
+- **The heartbeat or beat decides, not the told wait.** A message refused
+  by its addressee goes again at that node's next heartbeat or beat heard.
+  The told wait still bans the node as a next hop for forwards and
+  returns ("Bans"), so it keeps its meaning; it decides nothing about
+  when the waiting message goes. One rule each, and the cost is bounded
+  by the hearing alone: a heartbeat heard before the wait is over costs
+  at most one refused frame.
+- **The whole node waits.** The refusals an addressee gives (no place in
+  its inbox or for the record, its bucket, an application that takes no
+  messages) hold for any message for it, so every message held for it
+  waits, and it is offered one each time it is heard.
+- **The delivery queue holds it, as for a leaving neighbour** (D186): the
+  same place, age and staleness, and a message refused by a relay goes to
+  it as to a node heard as a relay. Unlike a leaving neighbour's, it is
+  not let go when the node's entries expire: only the addressee can take
+  it, and a message for a node gone dark stays until its place is needed.
+- **Where it cannot wait, the addressee counts as tried** for it, as
+  across a one-way link: the search goes on to its next candidate or back
+  to its parent, a relay that can hold it. Going round would wait a ban
+  and offer again without end where the addressee is the last candidate.
+- **One ban for an application that takes no messages.** "Bans" tells one
+  ban for want of anything else, a place in the inbox among it. A longer
+  wait would be as true, but it bans the node as a next hop for every
+  message at every neighbour, and such a node still relays.
+- **No way for the application's own message to its own node.** Busy
+  would have the app offer it again each wait for ever, and no neighbour
+  is false. No way says the message cannot get there, which is what holds;
+  its definition widens from "its search came back" to cover it. This
+  widens give-back reason 2 and is flagged for the owner; no new code.
+- **The first failed item write stops the mailbox's taking for the boot,**
+  as the owner set it. A write that would have taken on a second try is
+  then lost to receiving until the next boot.
+- **The set-aside place covers the inbox too.** With a mailbox, the own
+  message at a momentarily full inbox is set aside as before; the fault
+  of the ACKed and dropped DATA was found on the inbox.
 
-### Cost afterwards
+## Figures
 
-From the airtime table ("Physical layer"): a DATA with a 5-byte text is
-34 bytes; 8 × 34 + 16 = 288 bits, 15 blocks of 5 symbols, 75 symbols, with
-12 of preamble and 14.25 of sync and header 101.25 symbols of 0.256 ms,
-25.92 ms; with the long preamble, 927 + 14.25 + 75 symbols, 260.16 ms.
-The measured hour checks: 803 × 260.16 ms + 28 × 25.92 ms = 209.6 s, 5.8 %.
+From "Physical layer": a DATA with a 5-byte text is 34 bytes, 8 × 34 + 16 =
+288 bits, 15 blocks of 5 symbols; with 12 symbols of preamble and 14.25
+of sync and header, 101.25 symbols of 0.256 ms, 25.92 ms; with the long
+preamble 927 + 14.25 + 75 symbols, 260.16 ms.
 
-| the node | offers an hour | the holder's airtime an hour |
-|---|---|---|
-| sleepy, with an anchor, beats 150 to 300 s apart ("Beats") | 12 to 24 short frames, 16 at the mean of 225 s | 0.31 to 0.62 s, 0.41 s at the mean: 0.011 % of the time, 1/500 of before |
-| heard as a relay, its heartbeat on the holder's channel once a rotation, 65 to 195 s ("Heartbeat") | 18 to 55, about 28 at the mean rotation of 130 s | 0.47 to 1.43 s, 0.72 s at the mean; before, one short frame each ban, about 2 200 an hour, 57 s |
-| any, the longest frame, 138.6 ms | as above | at most 55 × 138.6 ms = 7.6 s, 0.21 % |
+| a node that refuses for ever | heard | offers an hour | the holder's airtime an hour | before |
+|---|---|---|---|---|
+| sleepy, with an anchor | each beat, 150 to 300 s | 12 to 24, short | 0.31 to 0.62 s | 831 frames, 209.6 s |
+| a relay | its heartbeat on the holder's channel, once a rotation, 65 to 195 s | 18 to 55, short | 0.47 to 1.43 s | about 2 200, 57 s |
+| in anchorless mode | its anchorless beat on the holder's channel, once in 13 beats, 300 to 601 s | 6 to 12, long | 1.56 to 3.12 s | up to the bucket, 354 s |
 
-The refusing node answers each with an ACK, 17.0 ms: 0.27 s an hour at
-16 beats, more than its 16 beats take, 230 ms.
+The refusing node answers each with an ACK, 17.0 ms.
+
+A full inbox with a working mailbox, from `bark-fw/README.md`, Mailbox:
+an item costs at most 7.2 ms (2.05 ms over the bus, a 3 ms program, a
+2.1 ms read back); an erase 12 ms and its check 33 ms, at most twice in 23
+slots; a confirmation waits behind at most 1 024 marks of 3.067 ms,
+3.14 s. A place comes within about 3.2 s, the inbox empties within
+3.4 s; a message refused meanwhile waits one heartbeat or beat.
 
 ## The code
 
-The build is a later step (step 4 plans it in full); the parts reached:
+The build is a later step; the parts reached:
 
-- **Refused delivery.** `forward.rs`: `refusal()` and the `Refusal::Waits`
-  arm take the path of `Failure::Deliver` and `Failure::Direct` (the
-  hand-over leaves the send queue, the node is marked, `direct_failed`);
-  `tables/heard.rs`: the `MISSED` mark covers a refusal, the entry keeps
-  the told wait's end, `heard()` and `awake()` honour it; `early()` and
-  `try_deliver` need no change beyond the mark.
-- **Own message to its own node.** `originate` or `route`'s `way()`:
-  `Way::SetAside` only where `dst_id` is not this node; for this node a
-  full inbox gives back `Why::Busy` with `retry_at` one ban on, as the gate
-  does. `room_for` loses its inbox arm for the held message;
-  `feed_wakeup`'s note on confirmations goes.
-- **The set-aside place.** The verdict on a DATA (`has_room_for` for
-  another node) counts the held message as queued: `DeliveryQueue::room_at`
-  and `has_room` ask for one place more while a message is set aside, and
-  `release_held` takes the place first.
-- Tests: the three `review_*` tests turned into tests of the new rules.
+- **The inbox** (built): `tables/delivery.rs` `Inbox`, `has_room_for`.
+- **Refused where it ends.** `forward.rs`: `refusal()` gains a case for a
+  refusal by `out.message.dst_id()`, a forward or a delivery; the forward
+  leaves by `wait_for` as a `Holds::Here` entry for that node with no
+  `relay_home`, a delivery stays queued; both mark the node
+  (`heard.missed`, `direct_failed`). `delivery.rs`: `heard_as_relay`
+  serves a relay addressee as now; a new hearing of an anchorless beat
+  (`heartbeat.rs`, where an anchorless beat is taken) sends the node's
+  oldest at once with the long preamble, through `feed_direct`. Where it
+  cannot wait, the refuser's slot joins `passed`, the one-way mark. The
+  `Refusal::Waits` arm and its kept transmissions go. The flush's feed
+  ignores the mark, so each flushed message has its attempt.
+- **Takes no messages.** `AppCommand::TakesMessages` sets a flag on the
+  node; the verdict on a DATA (`has_room_for` for this node) refuses while
+  it is clear, told one ban; `originate` gives back `Why::NoWay` for
+  this node. `bark-fw`: `src/node.rs` sends it at boot without the chip
+  and on the first failed item in `Mailbox::op_done`.
+- **The set-aside place.** The verdict counts the held message:
+  `DeliveryQueue::room_at` and the inbox's `is_full` ask for one place
+  more while a message is set aside for them; `release_held` takes the
+  place first. `feed_wakeup` keeps its note on confirmations.
+- **Tests:** the three `review_*` turned into tests of the new rules, and
+  a relay and an anchorless addressee that refuse for an hour.
 
 ## Work
 
-1. This note and the specification of the rule, 2026-12-15.
-2. The build of the rule, 2026-12-15: the inbox is a queue of its own
-   kind, `tables/delivery.rs` `Inbox`, which has no TTL and no way to make
-   room; `has_room_for` asks whether it is full. Tests:
-   `a_full_inbox_refuses_and_keeps_every_message`,
+1. The inbox's rule and its specification, 2026-12-15.
+2. Its build, 2026-12-15: `Inbox`, which has no TTL and no way to make
+   room. Tests: `a_full_inbox_refuses_and_keeps_every_message`,
    `a_full_inbox_refuses_whatever_the_age_of_its_messages`. Its
-   adversarial review found the three faults above.
+   adversarial review found the faults above.
 3. The simulator's tests, 2026-12-15: all pass; `district-x64-install`
-   seed 2 runs to its end, after the fix of a separate fault it had
-   found, a node closing for a reboot that left its feed's wakeup due.
-4. The package, steps 1 and 2 of the protocol change, 2026-12-15: this
-   note's list and the specification ("Addresses", "Bans", "Owner",
-   "Receiving DATA", "Bounds", "Sleepy nodes", "Heard table", "Delivery
-   queue", "Delivery", the flush included), phone-link "Sending", `core-interface.md`,
-   `bark-fw/README.md`, roadmap D307. The code on the branch still has the
-   old behaviour of the three. Next: the specification's review, step 3.
+   seed 2 runs to its end, after the fix of a separate fault it found, a
+   node closing for a reboot that left its feed's wakeup due.
+4. The three symptom rules specified, 2026-12-15, then dropped.
+5. The return, worked out and dropped, 2026-12-16.
+6. This package, steps 1 and 2 of the protocol change, 2026-12-16: this
+   note and the specification ("Addresses", "Owner", "Next hop", "Bans",
+   "Receiving DATA", "Bounds", "Heard table", "Delivery queue",
+   "Delivery", "Message records", "Sleepy nodes"), phone-link "Mailbox",
+   `core-interface.md`, `bark-fw/README.md`, roadmap D307. The code on
+   the branch has the inbox's rule only. Next: the specification's review.
