@@ -51,17 +51,17 @@ The left column is `main`.
 | | how it is | how it will be |
 |---|---|---|
 | a DATA for the node's application at a full inbox | takes the place of the oldest, if stale; else refused | refused, one ban |
-| a message in the inbox | may be dropped once stale | stays until the application confirms it or the node resets; an install keeps it, now with no age |
+| a message in the inbox | may be dropped once stale | stays until the application confirms it; a reset loses it, but for an install's reboot, which keeps it, now with no age |
 | a node whose application takes no messages | the core does not know it; the inbox fills, then drops by staleness | the driver says so (`AppCommand::TakesMessages(false)`); the core refuses every DATA whose `dst_id` is its own, from the first, one ban |
 | the application's own message for its own node, the application taking none | set aside until a place comes, which never does | given back at once, no way; one set aside when the application stops is given back so too |
 | give-back reason 2, no way | its search came back with nowhere left to go | also: for this node, whose application takes no messages |
 | what the inbox holds when the application stops taking messages | | stays; `inbox()`, `inbox_len()`, `confirm` work as ever; lost at a reset but an install |
-| "Owner": a message already queued here that comes to end here, with no place | dropped at a full delivery queue or inbox | the same, and for an application that takes no messages; it may take a place a set-aside message waits for |
+| "Owner": a message already queued here that comes to end here, with no place | dropped at a full delivery queue or inbox | the same; it may take a place a set-aside message waits for |
 | a message set aside, for the delivery queue or the inbox | released into a place once one comes, after a DATA may have been ACKed for it | takes the first place that comes; a DATA from the air is taken only for a place beyond it |
 | a set-aside message at a node turning sleepy | one for the delivery queue goes back into the send queue | the same; one for the inbox stays set aside, as it ends here still |
 | a confirmation | needs no `handle` | needs none; one that frees a set-aside message's place makes `next_wakeup()` now, and the driver asks again after each |
 | "The ACK" | a taken packet is kept unless the record table, send queue or delivery queue has no place | the inbox named too; the decision holds no place until the ACK |
-| the firmware | places a message whose write failed again | at the first failed item write, and without the chip at boot, says the application takes no messages for the boot, and places nothing more |
+| the firmware | places a message whose write failed again | at the first failed item write, and without the chip at boot, says the application takes no messages for the boot, places nothing more, and is nobody's home |
 | packets, the phone link's table, stored layouts, versions | | unchanged |
 
 ## Decisions
@@ -97,8 +97,8 @@ The left column is `main`.
 
 ## The cost of a node that takes no messages
 
-Checked against the specification and the code. A ban is 155.5 ms /
-9.83 % = 1.581 s. A 5-byte text is a 34-byte DATA: 8 × 34 + 16 = 288
+Checked against the specification and the code. A ban is 155.52 ms /
+9.83 % = 1.582 s. A 5-byte text is a 34-byte DATA: 8 × 34 + 16 = 288
 bits, 15 blocks of 5 symbols, with 12 symbols of preamble and 14.25 of
 sync and header 101.25 symbols of 0.256 ms, 25.92 ms; with the long
 preamble 927 + 14.25 + 75 symbols, 260.16 ms. An ACK, 17.0 ms. A relay's
@@ -113,9 +113,9 @@ bucket fills 354 s an hour.
   and is offered again ("unless that leaves none"; `next_hop`). It never
   ends while the node is in that relay's table, and never reaches its
   origin as no way. The node tells its refusals places in one line a ban
-  apart ("Bans", for want of anything else), so it is offered at most
-  3600 / 1.581 = 2 277 times an hour whoever offers: 59.0 s of offers,
-  16.7 % of one sender's budget, and 38.7 s of refusals, 10.9 % of its
+  apart ("Bans", for want of anything else), so it is offered
+  3600 s / 1.582 s, at most 2 277 times an hour, whoever offers: 59.0 s
+  of offers, 16.7 % of one sender's budget, and 38.7 s of refusals, 10.9 % of its
   own. A full frame, 138.6 ms, would take 316 s, nearly a whole budget.
 - **A sleepy node so, from its holder.** A refused delivery waits the
   told wait and goes again, outside the window with the long preamble
@@ -123,8 +123,8 @@ bucket fills 354 s an hour.
   (`review_holder_reoffers_a_refused_delivery`): 803 long and 28 short
   frames an hour, 209.6 s, 5.8 % of the time, 59 % of the holder's
   budget. The sleepy node receives and refuses each: 831 ACKs, 14.1 s at
-  32 mA, and 209 s of reception at 5.8 mA, together about 0.46 mA more on
-  its 0.56 mA. The message stays until stale and its place is needed.
+  32 mA, and 209 s of reception at 5.8 mA, together about 0.52 mA more on
+  its 0.56 mA, 0.58 mA with the ACK listens. The message stays until stale and its place is needed.
 - **A node in anchorless mode so.** As for a relay, each offer with the
   long preamble: 2 277 × 260.16 ms = 592 s is more than a bucket fills,
   so the offers take whatever the sender's bucket spares.
@@ -153,26 +153,58 @@ and its place needed.
 
 ## The code
 
-The build is a later step; the parts reached:
+Built 2026-12-16 (Work, 7):
 
-- **The inbox** (built): `tables/delivery.rs` `Inbox`, `has_room_for`.
-- **Takes no messages.** `AppCommand::TakesMessages` sets a flag; the
-  verdict on a DATA whose `dst_id` is this node refuses while it is clear,
-  told one ban (`refusal_wait`, for want of anything else); `originate`
-  and `route` give back `Why::NoWay` for this node; setting it clear
-  gives back a message held for the inbox (`release_held`'s neighbour).
-  `arrive` drops one that comes to end here then, as at a full inbox.
-- **The set-aside place.** The verdict counts the held message:
-  `DeliveryQueue::room_at` and the inbox's `is_full` ask for a place
-  beyond it while one is set aside; `release_held` takes the place first;
-  `arrive` for "Owner"'s case does not count it. A confirmation that
-  frees its place: `next_wakeup()` now (`feed_wakeup`, `room_for`).
-- **The firmware.** `src/node.rs` sends `TakesMessages(false)` at boot
-  without the chip and on the first failed item in `Mailbox::op_done`,
-  and places nothing more.
-- **Tests:** the review's `review_*` turned into tests of the new rules;
-  a node that takes no messages refusing from the first, giving back its
-  own, keeping its inbox.
+- **The inbox**: `tables/delivery.rs` `Inbox`, which has no TTL and no
+  way to make room; `Inbox::free`.
+- **Takes no messages.** `AppCommand::TakesMessages` sets
+  `OwnMessage::takes` (in what the struct's alignment left free: the
+  node's size is unchanged). `Node::room` refuses an offered DATA whose
+  `dst_id` is this node's while it is clear, `Refused::TakesNoMessages`,
+  told one ban by `refusal_wait`'s "anything else"; a take decided
+  before is not asked again (`Taking::Taken`), and `arrive` places it as
+  "The ACK" says. `originate` gives the application's own message for
+  this node back `Why::NoWay` and makes no record, so that offered again
+  once the application takes messages it is delivered.
+  `Node::takes_messages` gives back, no way, a message set aside for the
+  inbox when the flag turns clear. `route` needs nothing: an own message
+  for this node never enters the search.
+- **The set-aside place.** `DeliveryQueue::places` counts the places a
+  run of arrivals finds, as `make_room` would make them; `Node::room`
+  asks an offered DATA for more places than the one a message set aside
+  for the same table waits for (`set_aside_for`, `places_for`). A
+  message already queued here (`route`, `arrive`), or a take already
+  ACKed, does not count it. `release_held` places the set-aside message
+  in the first place at the next `schedule`; `feed_wakeup` makes
+  `next_wakeup()` now once a confirmation frees an inbox place, as it
+  did. `turn_sleepy` keeps one set aside for the inbox set aside.
+- **The drivers.** The simulator reads a node's next wakeup after the
+  event's actions, among them its application's confirmations
+  (`bark-sim/src/sim.rs`); `bark-driver` reads it at every step, and the
+  tests' harness after every event. `Request::TakesMessages` carries the
+  firmware's word to the core.
+- **The firmware.** The mailbox stops (`Mailbox::stop`, `takes`) at the
+  first item the node placed that it does not hold once its writes are
+  done (`bark_node::app::App::placed`, `Parts::not_written`), which an
+  item's failed write and an erase that failed under it both leave; with
+  no mailbox at boot it takes none from the start. `App::takes_none`
+  then owes the core `TakesMessages(false)`, told once from the node's
+  loop (`LinkApp::request`), and `App::place` places nothing more. A
+  stopped mailbox is nobody's home: Home reads so, and a write of 1 is
+  answered 0x80 (`ble/writes.rs`, `ble/values.rs`).
+- **Tests.** `bark-proto`: `a_full_inbox_refuses_and_keeps_every_message`
+  (also the wakeup after a confirmation),
+  `a_set_aside_message_takes_the_first_place_before_a_data_from_the_air`,
+  `a_node_that_takes_no_messages_refuses_them_from_the_first_and_relays`,
+  `a_set_aside_message_goes_back_when_the_application_stops_taking`,
+  `a_message_set_aside_for_the_inbox_stays_so_as_the_node_turns_sleepy`,
+  `a_queued_message_that_comes_to_end_here_may_take_the_set_aside_place`,
+  `the_places_a_full_queue_makes_are_its_stale_oldest_and_its_returns`;
+  `bark-node`: `at_the_first_failed_write_nothing_more_is_placed_and_the_core_is_told`,
+  `without_the_mailbox_the_core_is_told_at_boot_and_nothing_is_placed`;
+  `bark-app-layer`: `a_stopped_mailbox_takes_none_and_is_nobodys_home`;
+  `bark-driver`: `a_status_goes_between_the_core_and_the_application`
+  carries the new request.
 
 ## Work
 
@@ -194,3 +226,15 @@ The build is a later step; the parts reached:
    `core-interface.md`, `bark-fw/README.md`, the manual in three
    languages, roadmap D307. The code on the branch has the inbox's rule
    only. Next: the specification's review.
+6. The specification's review, 2026-12-16, corrected: the flag decides
+   only what is refused on reception; "takes its place here"; what a
+   reset loses said once; when a message is set aside for the delivery
+   queue; the install's own message; Home for a stopped mailbox; the
+   figures' wording.
+7. The build, 2026-12-16 (The code, above). The simulator's results do
+   not move: the JSON summaries of `district`, `district-x64-install`,
+   `relay-origin`, `ring`, `ring-install`, `sleepy-only` and
+   `mesh-spread`, each against the branch before the build, are byte for
+   byte the same, as its application confirms each message at once and
+   no inbox fills. The node image 600 336 bytes, 288 more, 39 blocks.
+   Next: the build's adversarial review, then the boards and a phone.
