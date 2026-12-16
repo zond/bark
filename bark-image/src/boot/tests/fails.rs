@@ -372,3 +372,30 @@ fn a_struck_header_under_the_check_is_refused() {
     }
     assert!(cut > 0, "no cut fell between the strike and the mark");
 }
+
+/// The swap whole, the new image on trial, and the chip failing the swap
+/// back's first operation at every boot after: each boot starts the new
+/// image again on trial and writes nothing to the internal flash.
+#[test]
+fn a_chip_dead_after_the_swap_starts_the_new_image_on_trial_for_good() {
+    let (a, b) = (a(), b());
+    let Board {
+        internal,
+        external,
+        power: _power,
+    } = board(&a);
+    stage_on(&internal, &external, &b).unwrap();
+    let mut page = [0u8; PAGE as usize];
+    assert_eq!(
+        prepare(&internal, Some(&external), &mut page),
+        Ok(Boot::Trial)
+    );
+    let before = internal.lock(|f| f.borrow().bytes.clone());
+    let mut external = external.into_inner().into_inner();
+    for cycle in 0..4 {
+        let (back, boot) = boot_failing(&internal, external, 0, false, false);
+        external = back;
+        assert_eq!(boot, Ok(Boot::NotBack), "cycle {cycle}");
+    }
+    assert!(internal.lock(|f| f.borrow().bytes == before));
+}
