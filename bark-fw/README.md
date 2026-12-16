@@ -381,6 +381,9 @@ faults, below); the commands in this document leave it out:
 export RUSTC_BOOTSTRAP=1
 ```
 
+The tests that run on the host (`cargo test -p bark-fw-logic`) are built
+without it, as Cargo would otherwise build the library again for the host.
+
 Python 3.9 or later for the scripts, with the standard library alone but
 for signing an image, which takes the `cryptography` package
 (`apt install python3-cryptography`; Updates, below). No probe, objcopy or
@@ -1097,8 +1100,7 @@ confirmed itself.
   again ahead of the phone's message and the mailbox's replies, `carry:
   id=... offered again`. The region then holds that message alone until
   the core takes it, `carry: id=... kept alone until the core takes it`,
-  and is erased once it has, or at once with no such message, `carry:
-  nothing to keep; N slots erased`, so that a later reset puts back that
+  and is erased once it has, or at once with no such message, so that a later reset puts back that
   message at most (`src/carry.rs`, roadmap D201). Its neighbour table
   and its message records go last
   into the tables region, `tables: N neighbours, M records kept`, and at the first boot of the new image back to the
