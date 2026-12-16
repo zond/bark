@@ -54,12 +54,13 @@ replacement for your usual messenger.
 - **A prototype.** It works on our bench and on a few nodes in daily
   use. It has not yet been tried with many people in a real city.
 
-## Status (2026-11-23)
+## Status (2026-12-16)
 
 The node software, the Android app and a simulator of a whole city's
-network are written, and releases are published; v47 is the latest. A
-handful of nodes run it day to day and update themselves over the
-radio. Larger trials on real nodes come next.
+network are written, and releases are published; v53 is the latest. A
+few nodes run it on a bench and on a roof, and the bench's nodes
+update themselves over the radio. The next release goes first to
+neighbours in Sweden.
 
 ## The name
 
