@@ -706,9 +706,12 @@ A bench build, version 0, takes any signed version.
    1 Mbit/s measured (roadmap, Phase 2, "The external flash's bus"):
    255.7 ms a page, 58.0 s, and the hash reads the image
    over the bus, 7.4 s for one that fills the slot; a swap back as long
-   without the hashes (`bark_image::boot::time`). The bench measured 55 s
-   from the reboot to the port back, before the loader read back its
-   writes and checked the slot (step 5). Then the rail falls again.
+   without the hashes (`bark_image::boot::time`). A node image of
+   599 888 B took 65.1 s from the reboot to the port back on a board,
+   2026-12-16, its hashes (step 5) and the boot with it, where the
+   figures give 69.4 s for the swap alone
+   (`docs/chip-silent-2026-12-15.md`, On the boards). Then the rail
+   falls again.
 5. Before it starts an image a swap or a swap back put in place, it
    hashes the running slot's first `length` bytes against the header
    the record holds for it: the staged one after a swap, the one kept
@@ -736,7 +739,7 @@ A bench build, version 0, takes any signed version.
    runs from the internal flash with the instruction cache off: at most
    168 µs a 64-byte block, 1.6 s for an image of 600 000 bytes, 2.4 s
    for one that fills the slot, worked out from the instructions it runs
-   and not yet timed on the bench (`bark_image::boot::time::hash_us`);
+   and not timed alone on a board (`bark_image::boot::time::hash_us`);
    an install pays it three times: for the staged image and the running
    one in step 3, and the new one here.
 6. On the boots of step 2 it first starts the 32.768 kHz clock as the firmware
