@@ -38,6 +38,8 @@ pub struct Boot {
     /// The length of the image a swap has just put in place, at its first
     /// boot, for the time the swap took (`tables.rs`).
     pub swapped: Option<u32>,
+    /// A swap back has just put this image in place again.
+    pub back: bool,
     /// A deaf bench image (`base::DEAF`) on the boot that swapped it in:
     /// the node drops every frame it receives.
     pub deaf: bool,
@@ -47,8 +49,11 @@ pub struct Boot {
 /// (`base::started`): the image is kept, if a person staged it, or waits
 /// for the node to hear another ([`trial`]), if it came over the mesh. It
 /// runs before the phone link's controller starts.
-pub fn started(flash: &Flash) -> Boot {
-    let boot = base::started(flash);
+pub fn started(flash: &Flash, loader: bool) -> Boot {
+    let boot = base::started(flash, loader);
+    if boot.refused {
+        mesh::refused();
+    }
     match boot.standing {
         Standing::Kept => kept(),
         Standing::OnTrial => TRIAL.on_trial.signal(()),
@@ -60,6 +65,7 @@ pub fn started(flash: &Flash) -> Boot {
     }
     Boot {
         swapped: boot.swapped,
+        back: boot.back,
         deaf,
     }
 }

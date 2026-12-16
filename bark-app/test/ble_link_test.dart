@@ -1047,6 +1047,9 @@ void main() {
         // The node ends a guest's link after 30 s; the wait goes on.
         async.elapse(const Duration(seconds: 30));
         expect(ble.connects, [paired, weak]);
+        // The node back from its swap, which began a round, a second and
+        // the guest's 30 s ago.
+        async.elapse(swapAway - lookRound - const Duration(seconds: 31));
         ble.inReach.add(paired);
         async.elapse(lookRound);
         expect(ble.connects, [paired, weak, paired]);

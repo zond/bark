@@ -8,7 +8,11 @@
 //! state page only once it is whole, so a power cut is taken up again from
 //! the copy it stopped; an image not confirmed by the next boot is swapped
 //! back the same way. This module adds the check of the staged image
-//! against the header in [`RECORD`] before the swap starts.
+//! against the header in [`RECORD`] before the swap starts, and of the
+//! image a swap or a swap back leaves in [`ACTIVE`] before it starts:
+//! a copy can go wrong without a flash reporting it, through a sag in
+//! the external flash's supply too small to reset it
+//! (`docs/chip-silent-2026-12-15.md`).
 
 use core::cell::RefCell;
 
@@ -74,10 +78,23 @@ fn state<F: NorFlash>(flash: &Shared<F>) -> Result<State, FlashError> {
     Ok(BlockingFirmwareState::new(part(flash, STATE), &mut word.0).get_state()?)
 }
 
-/// Whether a swap is asked for, under way, or to be undone: the boots on
-/// which the loader arms the watchdog.
+/// Whether a swap is asked for, under way, or to be undone.
 pub fn swap_requested<F: NorFlash>(flash: &Shared<F>) -> Result<bool, FlashError> {
     Ok(state(flash)? == State::Swap)
+}
+
+/// Whether a swap back put the previous image in place, which has not
+/// yet started ([`start`] ends this).
+pub fn swapped_back<F: NorFlash>(flash: &Shared<F>) -> Result<bool, FlashError> {
+    Ok(state(flash)? == State::Revert)
+}
+
+/// Whether the loader has work at this boot ([`prepare`]): a swap is
+/// asked for, under way or to be undone, or one was undone and the image
+/// back has not started. These are the boots on which it arms the
+/// watchdog and powers the external flash.
+pub fn swap_pending<F: NorFlash>(flash: &Shared<F>) -> Result<bool, FlashError> {
+    Ok(matches!(state(flash)?, State::Swap | State::Revert))
 }
 
 /// What the loader did at this boot.
@@ -89,18 +106,33 @@ pub enum Boot {
     Trial,
     /// Swapped the previous image back, the new one not having confirmed.
     Reverted,
+    /// Swapped in the staged image, which then did not hash to its
+    /// header: the swap copied it wrongly, and the previous image was
+    /// swapped back at once, never having started it.
+    BadCopy,
+    /// The image a swap back put in place hashes neither to the header
+    /// the record kept for it nor to the new image's: nothing known whole
+    /// is in the slot. The loader starts nothing and resets, and the next
+    /// boot hashes the slot again, so that a misread passes; a swap back
+    /// that copied wrongly leaves the node to a person, who loads an
+    /// image through the board's bootloader.
+    BackNotWhole,
+    /// The slot, swapped back, holds the new image whole, which is kept
+    /// ([`back`]).
+    KeptNew,
     /// Refused the staged image and boots the running one.
     Refused(Refusal),
     /// Boots the image a swap put in place, again on trial: the swap back
-    /// needs the external flash, which did not answer.
+    /// needs the external flash, which did not answer, or failed before
+    /// the swap back's first copy was marked done.
     NotBack,
 }
 
 /// Why the loader refused a staged image.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Refusal {
-    /// The external flash did not answer, so the staged image cannot be
-    /// read.
+    /// The external flash did not answer, or failed an operation, before
+    /// the swap had touched [`ACTIVE`] ([`chip_failed`]).
     Chip,
     /// The record holds no header the loader can read.
     Header(HeaderError),
@@ -108,33 +140,42 @@ pub enum Refusal {
     Hash,
 }
 
-/// The loader's work at a boot: check a staged image against its record,
-/// then swap, go on with a swap a power cut stopped, or swap back.
-/// `external` is `None` if the external flash failed its presence check
-/// ([`without_chip`]). `page` is the copy buffer.
+/// The loader's work at a boot ([`swap_pending`]): check a staged image
+/// against its record, then swap, go on with a swap a power cut stopped,
+/// or swap back; and start no image a swap or a swap back put in place
+/// that does not hash to its header ([`back`]). `external` is `None` if
+/// the external flash failed its presence check ([`without_chip`]); one
+/// that fails in the check is the same ([`chip_failed`]), and one that
+/// fails in a swap or a swap back is taken as absent from there. `page`
+/// is the copy buffer.
 pub fn prepare<I: NorFlash, E: NorFlash>(
     internal: &Shared<I>,
     external: Option<&Shared<E>>,
     page: &mut [u8; PAGE as usize],
 ) -> Result<Boot, FlashError> {
-    prepare_with(internal, external, page, |_| Ok(()))
+    prepare_with(internal, external, page, |_| Ok(()), || false)
 }
 
 /// [`prepare`], with `before_copy` run once the staged image has passed
-/// its check, just before embassy-boot copies (`cut`).
+/// its check, just before embassy-boot copies, and `cut` saying whether a
+/// bench's cut stopped the copy, as a power cut would, rather than a flash
+/// (`cut`).
 fn prepare_with<I: NorFlash, E: NorFlash>(
     internal: &Shared<I>,
     external: Option<&Shared<E>>,
     page: &mut [u8; PAGE as usize],
     before_copy: impl FnOnce(&Shared<I>) -> Result<(), FlashError>,
+    cut: impl Fn() -> bool,
 ) -> Result<Boot, FlashError> {
-    let before = state(internal)?;
-    if before != State::Swap {
-        return Ok(Boot::Normal);
+    match state(internal)? {
+        State::Swap => {}
+        // A swap back whose image has not started, as after a cut.
+        State::Revert => return back(internal, page, Boot::Normal),
+        _ => return Ok(Boot::Normal),
     }
     let external = match external {
         Some(external) => external,
-        None => return without_chip(internal),
+        None => return without_chip(internal, page),
     };
     if let Err(why) = check(internal, external, page)? {
         return refuse(internal, why);
@@ -145,34 +186,106 @@ fn prepare_with<I: NorFlash, E: NorFlash>(
         dfu: part(external, DFU),
         state: part(internal, STATE),
     };
-    BootLoader::new(config).prepare_boot(page)?;
-    Ok(match state(internal)? {
-        State::Swap => Boot::Trial,
-        _ => Boot::Reverted,
-    })
+    let mut loader = BootLoader::new(config);
+    if let Err(e) = loader.prepare_boot(page) {
+        return match cut() {
+            true => Err(e.into()),
+            false => without_chip(internal, page),
+        };
+    }
+    if state(internal)? == State::Revert {
+        return back(internal, page, Boot::Reverted);
+    }
+    // The swap is whole. A header that no longer decodes cannot vouch for
+    // the image either.
+    if whole(internal, HEADER_AT, page)? == Some(true) {
+        return Ok(Boot::Trial);
+    }
+    // The swap back now, as the next boot would do it: the staged image
+    // is gone from the external flash, which holds the previous one.
+    loader.prepare_boot(page)?;
+    back(internal, page, Boot::BadCopy)
 }
 
-/// A swap asked for, with no external flash to swap with: whatever
+/// After a swap back, until the image back has started: `done` if it
+/// hashes to the header the record kept for it; else the new image kept
+/// ([`keep`]) if the slot holds it whole; else [`Boot::BackNotWhole`].
+/// Where the record kept no header, as when the board was flashed without
+/// one, there is nothing to check the image back against, and it is
+/// `done` unless the slot holds the new image whole.
+///
+/// The slot hashed to the kept header before the swap ([`check`]), so a
+/// mismatch is the swap back's, or the hash's: a copy gone wrong, a
+/// misread, which the next boot's hash does not repeat, or no copy at
+/// all. embassy-boot takes a state page whose progress was cleared but
+/// not yet erased as a swap done, and swaps back without copying, after a
+/// cut in the marking of the image as booted, by the firmware as it keeps
+/// it or by [`keep`]: the new image, whole in the slot, was being kept.
+/// A slot cannot hash to that image's header by chance, so one hash
+/// suffices to keep it.
+fn back<I: NorFlash>(
+    internal: &Shared<I>,
+    page: &mut [u8; PAGE as usize],
+    done: Boot,
+) -> Result<Boot, FlashError> {
+    let back_whole = whole(internal, RUNNING_AT, page)?;
+    if back_whole == Some(true) {
+        return Ok(done);
+    }
+    if whole(internal, HEADER_AT, page)? == Some(true) {
+        return keep(internal);
+    }
+    match back_whole {
+        None => Ok(done),
+        Some(_) => Ok(Boot::BackNotWhole),
+    }
+}
+
+/// Keep the new image, whole in the slot after a swap back: marked
+/// booted, so that it starts as the running image ([`Boot::KeptNew`]).
+fn keep<I: NorFlash>(internal: &Shared<I>) -> Result<Boot, FlashError> {
+    let mut word = AlignedBuffer([0u8; 4]);
+    BlockingFirmwareState::new(part(internal, STATE), &mut word.0).mark_booted()?;
+    Ok(Boot::KeptNew)
+}
+
+/// Whether [`ACTIVE`]'s first `length` bytes hash to the header at `at` in
+/// the record, of that length; `None` if no header decodes there.
+fn whole<I: NorFlash>(
+    internal: &Shared<I>,
+    at: u32,
+    page: &mut [u8; PAGE as usize],
+) -> Result<Option<bool>, FlashError> {
+    let mut bytes = [0u8; HEADER_LEN];
+    part(internal, RECORD)
+        .read(at, &mut bytes)
+        .map_err(flash_error)?;
+    match Header::decode(&bytes) {
+        Ok(h) => Ok(Some(hash(internal, ACTIVE, h.length, page)? == h.hash)),
+        Err(_) => Ok(None),
+    }
+}
+
+/// A swap asked for, with no external flash to swap with, or one that
+/// failed in it: whatever
 /// [`ACTIVE`] holds whole boots. Before the copy has touched it, the
 /// running image does, the swap cancelled; once the swap is whole and
 /// before its swap back has touched it, the new image does, again on
-/// trial, and the swap back waits for a boot that finds the chip. Between,
-/// [`ACTIVE`] holds part of each image and nothing can boot: the copy goes
-/// on at a boot that finds the chip.
-fn without_chip<I: NorFlash>(internal: &Shared<I>) -> Result<Boot, FlashError> {
-    if !was_checked(internal)? {
-        return refuse(internal, Refusal::Chip);
-    }
-    // The swap's first copy is a page of ACTIVE out to the external flash,
-    // its second the first write into ACTIVE; the swap back's the same
-    // (embassy-boot's `swap` and `revert`).
-    if !progress_done(internal, 0)? {
-        strike(internal)?;
-        return refuse(internal, Refusal::Chip);
+/// trial, and the swap back waits for a boot that finds the chip, if it
+/// hashes to its header: the boot that swapped it in may have been cut
+/// before its check. Between, or if it does not, [`ACTIVE`] holds no
+/// image whole and nothing can boot: the copy goes on at a boot that
+/// finds the chip.
+fn without_chip<I: NorFlash>(
+    internal: &Shared<I>,
+    page: &mut [u8; PAGE as usize],
+) -> Result<Boot, FlashError> {
+    if !was_checked(internal)? || !progress_done(internal, 0)? {
+        return chip_failed(internal);
     }
     let swapped = progress_done(internal, 2 * COPIES - 1)?;
     let back_begun = state_word(internal, 1)? != ERASED || progress_done(internal, 2 * COPIES)?;
-    match swapped && !back_begun {
+    match swapped && !back_begun && whole(internal, HEADER_AT, page)? == Some(true) {
         true => Ok(Boot::NotBack),
         false => Err(FlashError(NorFlashErrorKind::Other)),
     }
@@ -219,6 +332,31 @@ fn strike<I: NorFlash>(internal: &Shared<I>) -> Result<(), FlashError> {
         .map_err(flash_error)
 }
 
+/// The external flash failed, or did not answer, before the swap's first
+/// copy was marked done (progress word 0): the swap is cancelled and the
+/// running image boots, as it is. That copy is a page of [`ACTIVE`] out to
+/// the external flash; the second, after the mark, erases a page of
+/// [`ACTIVE`] first (embassy-boot's `swap`). A record checked is struck
+/// ([`strike`]), as [`start`] strikes only one unchecked; once, as a
+/// word takes two writes (`start`), and a cut may have left it struck.
+fn chip_failed<I: NorFlash>(internal: &Shared<I>) -> Result<Boot, FlashError> {
+    if was_checked(internal)? && staged_header(internal)?.is_ok() {
+        strike(internal)?;
+    }
+    refuse(internal, Refusal::Chip)
+}
+
+/// The staged header in the record, decoded.
+fn staged_header<I: NorFlash>(
+    internal: &Shared<I>,
+) -> Result<Result<Header, HeaderError>, FlashError> {
+    let mut bytes = [0u8; HEADER_LEN];
+    part(internal, RECORD)
+        .read(HEADER_AT, &mut bytes)
+        .map_err(flash_error)?;
+    Ok(Header::decode(&bytes))
+}
+
 /// Cancel the swap: the running image boots, and finds the record it
 /// left unchecked (`confirm`).
 fn refuse<I: NorFlash>(internal: &Shared<I>, why: Refusal) -> Result<Boot, FlashError> {
@@ -237,24 +375,45 @@ fn was_checked<I: NorFlash>(internal: &Shared<I>) -> Result<bool, FlashError> {
 }
 
 /// Whether the staged image may be swapped in: it was checked before, or
-/// it hashes to its record's hash now, which is then noted.
+/// it hashes to its record's hash now, which is then noted, once the
+/// header kept for the running image has been checked against the slot.
 fn check<I: NorFlash, E: NorFlash>(
     internal: &Shared<I>,
     external: &Shared<E>,
     page: &mut [u8; PAGE as usize],
 ) -> Result<Result<(), Refusal>, FlashError> {
+    let header = staged_header(internal)?;
     if was_checked(internal)? {
-        return Ok(Ok(()));
+        // A header struck after its check, by a refusal a cut stopped
+        // (`chip_failed`), vouches for nothing to swap towards. Once the
+        // swap has begun the copy goes on: no refusal struck it then.
+        return Ok(match header {
+            Err(e) if !progress_done(internal, 0)? => Err(Refusal::Header(e)),
+            _ => Ok(()),
+        });
     }
-    let mut record = part(internal, RECORD);
-    let mut bytes = [0u8; HEADER_LEN];
-    record.read(HEADER_AT, &mut bytes).map_err(flash_error)?;
-    let header = match Header::decode(&bytes) {
+    let header = match header {
         Ok(h) => h,
         Err(e) => return Ok(Err(Refusal::Header(e))),
     };
-    if hash(external, DFU, header.length, page)? != header.hash {
-        return Ok(Err(Refusal::Hash));
+    let mut record = part(internal, RECORD);
+    match hash(external, DFU, header.length, page) {
+        Ok(staged) if staged == header.hash => {}
+        Ok(_) => return Ok(Err(Refusal::Hash)),
+        Err(_) => return Ok(Err(Refusal::Chip)),
+    }
+    // The header kept for the running image is believed only if the slot
+    // hashes to it now, before the swap: then an image back that does not
+    // ([`back`]) was copied wrongly. One for other bytes, which a firmware
+    // could keep by a fault of its own, or an earlier loader that did not
+    // check its swap, is struck out, as [`strike`] does,
+    // and the swap back finds nothing to check against. A power cut after
+    // the strike and before the word below makes the next boot check
+    // again, and find no header kept.
+    if whole(internal, RUNNING_AT, page)? == Some(false) {
+        record
+            .write(RUNNING_AT, &[0; MAGIC.len()])
+            .map_err(flash_error)?;
     }
     record
         .write(CHECKED_AT, &CHECKED.to_le_bytes())
@@ -292,24 +451,34 @@ pub enum Started {
     /// The first boot of a new image gathered over the mesh, not yet
     /// confirmed: it keeps itself only once it hears a node ([`confirm`]).
     OnTrial,
-    /// The previous image is back: the new one did not confirm itself,
-    /// and is given up ([`crate::given_up`]).
+    /// The previous image is back: the new one did not confirm itself, or
+    /// the swap did not copy it whole ([`Boot::BadCopy`]); either way it is
+    /// given up ([`crate::given_up`]).
     Reverted {
         /// The version given up, if the record still names it.
         gave_up: Option<u32>,
     },
-    /// The loader refused the staged image (`Boot::Refused`), or a reset
-    /// came between its record's write and the swap's request, so that it
-    /// was never offered; its header is now struck out, and the running
-    /// image's kept.
-    Refused,
+    /// The loader refused the staged image at this boot (`Boot::Refused`);
+    /// its header is struck out, and the running image's kept.
+    Refused {
+        /// It had passed the loader's check: the external flash failed
+        /// before the swap's first copy was marked done (`chip_failed`).
+        /// Otherwise its header, its hash or the flash in the check.
+        checked: bool,
+    },
+    /// A reset came between the staged image's record and the swap's
+    /// request, so that it was never offered; its header is now struck
+    /// out, and the running image's kept.
+    Unoffered,
 }
 
 /// What the running image does at its start: keep itself if a person
 /// staged it, or wait to hear a node if it came over the mesh; after a swap
 /// back, give up the image that failed and keep the one it runs. Only the
-/// internal flash takes part.
-pub fn start<F: NorFlash>(flash: &Shared<F>) -> Result<Started, FlashError> {
+/// internal flash takes part. `loader` says whether the loader counted a
+/// pass of its own before this boot (`crate::kept::Word::Loader`), as it
+/// does at a refusal.
+pub fn start<F: NorFlash>(flash: &Shared<F>, loader: bool) -> Result<Started, FlashError> {
     let found = state(flash)?;
     let mut record = part(flash, RECORD);
     let mut bytes = [0u8; HEADER_LEN];
@@ -330,11 +499,22 @@ pub fn start<F: NorFlash>(flash: &Shared<F>) -> Result<Started, FlashError> {
         // NVMC, nWRITE: 2). A header unchecked is never the running image's,
         // which the loader checked before its swap, or `uf2.py` wrote
         // checked; the running one's is at `RUNNING_AT`.
-        if bytes[..MAGIC.len()] == MAGIC && word(&mut record, CHECKED_AT)? != CHECKED {
+        let intact = bytes[..MAGIC.len()] == MAGIC;
+        let checked = word(&mut record, CHECKED_AT)? == CHECKED;
+        if intact && !checked {
             record
                 .write(HEADER_AT, &[0; MAGIC.len()])
                 .map_err(flash_error)?;
-            return Ok(Started::Refused);
+            return Ok(match loader {
+                true => Started::Refused { checked: false },
+                false => Started::Unoffered,
+            });
+        }
+        // A record checked and struck is one the loader refused after its
+        // check (`chip_failed`): at this boot if the loader counted it,
+        // else at an earlier one.
+        if loader && checked && !intact {
+            return Ok(Started::Refused { checked: true });
         }
         return Ok(Started::Normal);
     }

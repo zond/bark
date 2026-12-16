@@ -2,9 +2,10 @@
 //! [`layout`], the external flash driver (`ext_flash`), the [`Header`] a
 //! staged image travels with, the loader's [`record`] of it, signatures
 //! (`sign`), read-out [`protect`]ion, the 32.768 kHz clock start
-//! (`lfclk`), the [`code`] of update blocks, the store of gathered pieces
-//! (`pieces`), the update [`policy`], images given up (`given_up`) and the
-//! battery's [`discharge`] log (spec "Updates over the mesh").
+//! (`lfclk`), the words [`kept`] in RAM across a reset, the [`code`] of
+//! update blocks, the store of gathered pieces (`pieces`), the update
+//! [`policy`], images given up (`given_up`) and the battery's
+//! [`discharge`] log (spec "Updates over the mesh").
 //! `docs/mesh-update-2026-10-25.md` is the design.
 
 #![no_std]
@@ -22,6 +23,7 @@ pub mod discharge;
 pub mod ext_flash;
 #[cfg(feature = "boot")]
 pub mod given_up;
+pub mod kept;
 pub mod layout;
 #[cfg(feature = "lfclk")]
 pub mod lfclk;

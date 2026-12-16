@@ -1280,7 +1280,7 @@ impl Neighbours {
             // less than an interval, at most 15 s, and a driver that keeps
             // tables starts its clock 1 200.9 s before the boot
             // (`remembered_within`). The simulator's clocks start at zero,
-            // but its swap, at least 51.6 s, outlasts the interval, so the
+            // but its swap, at least 59.0 s, outlasts the interval, so the
             // slot has passed by the boot, and `Node::remember` steps it on
             // as it would have.
             beat: match flag(SLOTTED) && at(BEAT_AT).is_some() {

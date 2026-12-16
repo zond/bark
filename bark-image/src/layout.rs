@@ -226,9 +226,9 @@ const KEPT_END: u32 = 0x2000_0400;
 /// (`bark-fw-logic`, `reset::Fault`, whose build checks the two agree).
 const FAULT_LEN: u32 = 10 * 4;
 
-/// Bytes of the words kept across a reset: four (`bark-fw-logic`,
-/// `kept::WORDS`, whose use checks the two agree).
-const KEPT_LEN: u32 = 4 * 4;
+/// Bytes of the words kept across a reset: six ([`crate::kept::WORDS`],
+/// whose build checks the two agree).
+const KEPT_LEN: u32 = 6 * 4;
 
 /// Where a panic message waits for the next boot (`panic-persist` in
 /// `bark-fw`): below every other use of RAM. The bootloader's RAM starts at
@@ -239,9 +239,9 @@ pub const PANIC_DUMP: Region = Region {
     len: KEPT_END - FAULT_LEN - KEPT_LEN - (RAM_START + MBR_RAM),
 };
 
-/// The words the node keeps across a reset: the duty bucket's level and
-/// the mark of a reset it asked for (`bark_fw_logic::kept`), beside the
-/// panic message and kept the same way.
+/// The words kept across a reset: the duty bucket's level, the mark of a
+/// reset the node asked for, and the loader's count of its work
+/// ([`crate::kept`]), beside the panic message and kept the same way.
 pub const KEPT: Region = Region {
     start: PANIC_DUMP.end(),
     len: KEPT_LEN,

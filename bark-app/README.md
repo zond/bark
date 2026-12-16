@@ -1219,8 +1219,8 @@ failure is the reboot, not an error. The search then looks for that
 node alone: it connects to no other paired node and no public node, so
 texts written meanwhile wait on the phone, and the connection line says
 "ID … is installing version N, back in about a minute", and "not back
-yet" once the swap's 55 s (`swapAway`) are over. It waits as long as
-the node's firmware may take, about 12 minutes (`backWithin`): the
+yet" once the swap's 82 s (`swapAway`) are over. It waits as long as
+the node's firmware may take, about 13 minutes (`backWithin`): the
 swap, an image that hangs until the loader's watchdog resets it after
 600 s, and the swap back (`bark-fw/README.md`, "Updates"); then one
 more round, as a round with the screen off may miss the node. A node
@@ -1257,16 +1257,16 @@ itself. The restart comes once its phones' exchanges and the node's
 radio are done, 30 s and half a second at most each time its power
 allows the swap. When the node ends the link to reboot, the line says "ID … is
 installing version N, back in about a minute", and the search waits
-for it as for a node the phone updated (above), but only for 55 s
-(`swapAway`), from a reboot into an image of 227 pages
-to the node back on the bench, 2026-11-06, the loader's hash and swap
-of 51.6 to 59.0 s by the datasheets (`bark_image::boot::time::swap_us`) and
-the boot, and then the first of the two rounds that call a node out of
+for it as for a node the phone updated (above), but only for 82 s
+(`swapAway`), the loader's bound on a swap with the board's bootloader,
+81.4 s for an image that fills the slot at the flash's maxima
+(`bark_image::boot::time`, roadmap D308; 65.1 s measured on the bench
+for a node image of 599 888 bytes, 2026-12-16), and then the first of the two rounds that call a node out of
 reach, as a round with the screen off may miss it. Meanwhile it looks
 for that node alone: it connects to no other paired node and no public
 node, so texts written
 meanwhile wait on the phone. The second round is an ordinary one,
-which uses a public node if it misses the node too, about 85 s after
+which uses a public node if it misses the node too, about 112 s after
 the link ended. A node the person taps connects at once, and their
 link to another paired node ends the wait (`waitsForInstall`). A node
 that comes back on a version that it and the app do not serve ends the

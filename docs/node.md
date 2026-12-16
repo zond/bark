@@ -152,8 +152,13 @@ few words in it below what the images use, beside the fault record:
 the duty bucket's level with its check, written as each frame is paid
 for and before it is sent ([duty cycle cap](protocol.md#duty-cycle-cap)); written last before
 a reset the node asks for, a mark and the time since it took what it
-keeps, which the next boot reads and clears. A word that fails its check
-is taken as not there.
+keeps, which the next boot reads and clears; and, written by the loader,
+a count of its passes that ended in a reset, its own or the watchdog's
+it waited for, or in a refusal or another pass whose work the mark does
+not bound, which spaces its tries and which the next boot reads and
+clears too: the time away is then not known but from the clock chip, and
+a refusal is known as one. A word that
+fails its check is taken as not there.
 
 **The board's clock chip**, a PCF8563 on the I2C bus, counts seconds on
 its own crystal. Its supply comes through a diode from the nRF52840's
