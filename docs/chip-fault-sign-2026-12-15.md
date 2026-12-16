@@ -89,3 +89,10 @@ Built 2026-12-16:
   not the person's; `_phonesLoop` reads Home, then Node; Settings' Home
   shows its reason on the person's home too. The fake node answers Home
   as such a node does.
+- `bark-app`, leaving: `Mailbox._takeUp` keeps the record of a home
+  left when its Home reads not the person's on a node whose flash fails,
+  reading Node again as `keepHome` does: the node keeps the key, and a
+  leave is taken up once it boots with a flash that works.
+- `docs/phone-link.md` and `bark-app/README.md`: no update is certain for
+  a flash absent at boot, and the likely end for a ring that failed
+  since, as a write that fails refuses its stage.

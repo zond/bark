@@ -199,8 +199,10 @@ Home). One whose flash did not answer at boot also takes no update from
 the phone ([updates from the phone](#updates-from-the-phone)) or over the
 mesh, and at its next reset loses the messages it holds and what else it
 would keep ([updates over the mesh](protocol.md#updates-over-the-mesh),
-the install). The other bits are 0, for later faults; a reader ignores
-those it does not know (roadmap D309, D311).
+the install); on one whose ring failed since, an update is the likely
+end too, as a write that fails refuses its stage. The other bits are 0,
+for later faults; a reader ignores those it does not know (roadmap D309,
+D311).
 
 **Recipient.** The app writes it as it connects, after reading Node: the
 person's recipient tag at this node ([the payload](#the-payload)); the

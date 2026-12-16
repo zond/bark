@@ -263,6 +263,34 @@ void main() {
     });
   });
 
+  test('a home left whose flash fails is not forgotten as left: it keeps '
+      'the key', () {
+    run((async, app) {
+      final f = app.fakeNode!;
+      said(async, app.mailbox.makeHome(app.session.address!));
+      final home = app.me.home!;
+      app.session.disconnect();
+      async.flushMicrotasks();
+      f.homeAnswers = false;
+      said(async, app.mailbox.noHome());
+      app.connectFake();
+      async.flushMicrotasks();
+      async.elapse(Sending.fetchAnswerWait * 3 + const Duration(minutes: 1));
+      expect(app.me.leaving, isNull);
+      expect(app.me.left.single.home.toString(), home.toString());
+      app.session.disconnect();
+      async.flushMicrotasks();
+
+      // Back on it as its flash fails: Home reads no home.
+      f.flashFails = true;
+      app.connectFake();
+      async.flushMicrotasks();
+      expect(app.me.left.single.home.toString(), home.toString());
+      expect(app.me.leaving, isNull);
+      expect(f.homeRecords, isNotEmpty);
+    });
+  });
+
   test('a home left that no longer holds the key is forgotten as left', () {
     run((async, app) {
       final f = app.fakeNode!;

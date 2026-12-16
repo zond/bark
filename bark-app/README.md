@@ -333,8 +333,10 @@ ended, says "Still busy with the last tap. Wait a moment."
     no-place line when that holds, and under it, on a node whose
     external flash does not work, as it did not answer at boot or failed
     to write mail since (Node's faults, spec "Phone link", The service),
-    "Memory chip not working. No mailbox or updates on this node.", then the nodes the phone is
-    paired with, then one button that stops the phone using a node until
+    "Memory chip not working. No mailbox or updates on this node.": no
+    update is certain for a flash absent at boot, and the likely end
+    otherwise, as a write that fails refuses its stage; then the nodes the
+    phone is paired with, then one button that stops the phone using a node until
     the person taps a node's row again: **Disconnect** while a link is
     up, which stops the search too, or **Stop looking** while the search
     only looks, and none when it does neither; apart from the rows so

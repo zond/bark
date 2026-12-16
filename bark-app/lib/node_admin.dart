@@ -159,7 +159,7 @@ class NodeAdmin {
       if (key != null) {
         final h = await link.readHome();
         // The flash may have failed since Node was read.
-        final fails = !h.mine && (await _readNode(link)).flashFails;
+        final fails = !h.mine && (await readNode(link)).flashFails;
         final kept =
             rs != null &&
             rs.any((r) => r.home && !r.mine && r.tag != null && r.tag == tag);
@@ -180,7 +180,7 @@ class NodeAdmin {
   }
 
   /// Reads Node again, and keeps it while `link` is the session's.
-  Future<NodeInfo> _readNode(NodeLink link) async {
+  Future<NodeInfo> readNode(NodeLink link) async {
     final n = await link.readNode();
     if (session.link == link && listEquals(n.id, session.node?.id)) {
       session.node = n;
@@ -237,7 +237,7 @@ class NodeAdmin {
           // Home before Node: a flash that fails reads as no home, and
           // Node, read after, then says why.
           final h = await link.readHome();
-          final n = await _readNode(link);
+          final n = await readNode(link);
           if (session.link == link) {
             // A phone paired with the node removed the home while this
             // one was linked.
