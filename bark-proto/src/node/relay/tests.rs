@@ -4053,8 +4053,8 @@ fn a_node_that_takes_no_messages_refuses_them_from_the_first_and_relays() {
 }
 
 /// The application's message set aside for a full inbox goes back, no
-/// way, as the application stops taking messages; the inbox is kept
-/// (spec "Receiving DATA").
+/// way, as the application stops taking messages, and is new to the node
+/// once it takes them again; the inbox is kept (spec "Receiving DATA").
 #[test]
 fn a_set_aside_message_goes_back_when_the_application_stops_taking() {
     use crate::event::Why;
@@ -4073,6 +4073,11 @@ fn a_set_aside_message_goes_back_when_the_application_stops_taking() {
         r.accepts_send(now),
         "it holds none of its application's now"
     );
+    // Taking again, the same message is new to it: set aside again, not
+    // given back as one it has had.
+    command(&mut r, now, AppCommand::TakesMessages(true));
+    assert!(command(&mut r, now, to_myself(me, b"aside")).is_empty());
+    assert!(r.queue.iter().any(|o| o.held() && o.msg_id() == aside));
 }
 
 /// A node turning sleepy keeps its application's message set aside for

@@ -1897,6 +1897,10 @@ impl Node {
         let id = h.msg_id();
         let tag = self.records.get(id).and_then(Record::tag);
         debug_assert!(tag.is_some(), "the application's own keeps its tag");
+        // Its record goes, as one sent now makes none (`originate`): it
+        // never reached the inbox, and offered again once the application
+        // takes messages it is delivered.
+        self.records.forget(id);
         self.give_back(id, tag.unwrap_or(0), Why::NoWay, now, emit);
     }
 
