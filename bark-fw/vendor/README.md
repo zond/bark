@@ -130,6 +130,10 @@ without the `central` feature, 6 KB the image has no room for
   code that serves a channel is left out. The firmware, which has no room
   for one, builds without it: 2 600 B of flash less. The channel manager's
   test opens channels and runs only with the feature.
+- `src/attribute.rs`: a characteristic's attributes are pushed into the
+  table by a function apart from the value's type
+  (`ServiceBuilder::push_characteristic`), which the table builder of each
+  type had inlined: 1 104 B of flash less for the firmware's table.
 - The unit tests of `pairing` and `pairing::peripheral` pair against the
   central's side, so they run only with `central`.
 
