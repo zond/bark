@@ -51,7 +51,7 @@ The left column is `main`.
 | | how it is | how it will be |
 |---|---|---|
 | a DATA for the node's application at a full inbox | takes the place of the oldest, if stale; else refused | refused, one ban |
-| a message in the inbox | may be dropped once stale | stays until the application confirms it; a reset loses it, but for an install's reboot, which keeps it, now with no age |
+| a message in the inbox | may be dropped once stale | stays until the application confirms it; a reset loses it, but for an install's reboot, which keeps it and its age, as before; the age now only places it among the delivered messages |
 | a node whose application takes no messages | the core does not know it; the inbox fills, then drops by staleness | the driver says so (`AppCommand::TakesMessages(false)`); the core refuses every DATA whose `dst_id` is its own, from the first, one ban |
 | the application's own message for its own node, the application taking none | set aside until a place comes, which never does | given back at once, no way; one set aside when the application stops is given back so too |
 | give-back reason 2, no way | its search came back with nowhere left to go | also: for this node, whose application takes no messages |
@@ -91,6 +91,10 @@ The left column is `main`.
 - **The firmware's first failed item write** ends taking for the boot,
   as the owner set it; a write that would have taken on a second try is
   lost to receiving until the next boot.
+- **The inbox's messages after the first failed write are the one loss
+  left.** Up to 23 messages the node ACKed and holds in its inbox are
+  never placed in the mailbox that boot, as the mailbox takes no more,
+  and a reset other than an install's loses them (owner, 2026-12-16).
 - **The cost is accepted.** Senders treat this node's refusals as any.
   No rule bounds the cost until such a node is seen in the field and
   measured (owner, 2026-12-16).
@@ -148,6 +152,25 @@ and its place needed.
   chip does not work", set at boot as now and at the first failed write
   too; Node is read once a connection, so a phone linked at the failure
   learns it at its next connection.
+- **A stopped mailbox reads to the person's phones as a home removed.**
+  The node reads as nobody's home once its mailbox stops (spec "Phone
+  link", Home), while its records still hold the person's key. The app
+  (`bark-app/lib/node_admin.dart`, `keepHome` and `_phonesLoop`) does
+  this, unchanged:
+  - *One phone per person.* At its next link Home reads not theirs, and
+    no other record of the person's holds a home, so the app tells the
+    person their home no longer keeps their mail and to set it again;
+    Settings then offers to set it, and the write is refused, not ready,
+    which Settings shows as a failed setting.
+  - *A phone linked as the mailbox stops.* Nothing tells it; it reads
+    Home again only when the node's records change during the link,
+    and then says the home was removed as above, or at its next link,
+    as above or below.
+  - *Another phone of the person holding the home.* Another record of
+    the person's holds the key, so the app writes the key again, silently;
+    the write is refused, which it notes in its log only, and the person
+    is told nothing.
+  After the next boot, with the chip working, Home reads theirs again.
 - The Swedish and Ukrainian manual's three new sentences want a native
   reading.
 
@@ -167,7 +190,8 @@ Built 2026-12-16 (Work, 7):
   this node back `Why::NoWay` and makes no record, so that offered again
   once the application takes messages it is delivered.
   `Node::takes_messages` gives back, no way, a message set aside for the
-  inbox when the flag turns clear. `route` needs nothing: an own message
+  inbox when the flag turns clear, and forgets its record for the same
+  reason. `route` needs nothing: an own message
   for this node never enters the search.
 - **The set-aside place.** `DeliveryQueue::places` counts the places a
   run of arrivals finds, as `make_room` would make them; `Node::room`
@@ -182,7 +206,9 @@ Built 2026-12-16 (Work, 7):
   event's actions, among them its application's confirmations
   (`bark-sim/src/sim.rs`); `bark-driver` reads it at every step, and the
   tests' harness after every event. `Request::TakesMessages` carries the
-  firmware's word to the core.
+  firmware's word to the core; `bark-driver`'s first step serves the
+  application's requests after the boot's wakeup, so that a node with no
+  mailbox says so before its kept own message is offered or a DATA heard.
 - **The firmware.** The mailbox stops (`Mailbox::stop`, `takes`) at the
   first item the node placed that it does not hold once its writes are
   done (`bark_node::app::App::placed`, `Parts::not_written`), which an
@@ -199,12 +225,21 @@ Built 2026-12-16 (Work, 7):
   `a_set_aside_message_goes_back_when_the_application_stops_taking`,
   `a_message_set_aside_for_the_inbox_stays_so_as_the_node_turns_sleepy`,
   `a_queued_message_that_comes_to_end_here_may_take_the_set_aside_place`,
+  `a_take_decided_before_the_application_stops_taking_is_placed`,
+  `a_data_for_the_delivery_queue_is_taken_only_beyond_the_set_aside_place`,
   `the_places_a_full_queue_makes_are_its_stale_oldest_and_its_returns`;
   `bark-node`: `at_the_first_failed_write_nothing_more_is_placed_and_the_core_is_told`,
   `without_the_mailbox_the_core_is_told_at_boot_and_nothing_is_placed`;
   `bark-app-layer`: `a_stopped_mailbox_takes_none_and_is_nobodys_home`;
   `bark-driver`: `a_status_goes_between_the_core_and_the_application`
-  carries the new request.
+  carries the new request,
+  `the_application_s_first_word_reaches_the_core_before_any_work`.
+  Each of the code review's three mutations fails a test: the
+  reservation kept for the inbox alone, and a delivery queue's places
+  counted as one, fail the delivery-queue test; the flag asked of a take
+  already decided fails the decided-take test. Dropping the record's
+  forgetting fails `a_set_aside_message_goes_back_when_the_application_stops_taking`;
+  the driver's first step without the requests fails its test.
 
 ## Work
 
