@@ -1221,6 +1221,7 @@ impl Node {
                     emit(Action::App(AppEvent::ScanRefused(why)));
                 }
             }
+            AppCommand::TakesMessages(takes) => self.takes_messages(takes, now, emit),
             AppCommand::SetPosition { position } => {
                 // A sleepy node's position is no news, but a change of
                 // its carried flag is.

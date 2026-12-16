@@ -405,7 +405,9 @@ pub trait Core {
     fn inbox_len(&self) -> usize;
 
     /// The application has the oldest message, `msg_id`, and the node may
-    /// forget it; another ID changes nothing and returns false.
+    /// forget it; another ID changes nothing and returns false. The place
+    /// it frees may be one a message set aside waits for, which makes
+    /// `next_wakeup()` now: the driver re-reads it after each call.
     fn confirm(&mut self, msg_id: MsgId) -> bool;
 
     /// Whether the GPS is to run all the time now; the driver re-reads it

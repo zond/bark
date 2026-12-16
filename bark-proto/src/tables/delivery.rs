@@ -295,7 +295,16 @@ impl<const N: usize> DeliveryQueue<N> {
     /// one a stale message, queued a TTL ago or longer, or a return held
     /// for a sleepy parent would make.
     pub fn has_room(&self, now: Instant) -> bool {
-        self.room_at() <= now
+        self.places(now) > 0
+    }
+
+    /// How many messages arriving at `now`, one after another, find a
+    /// place: the free ones, and those [`Self::make_room`] would make in
+    /// turn, the stale messages from the oldest and then every return.
+    pub fn places(&self, now: Instant) -> usize {
+        let stale = self.iter().take_while(|q| self.stale(q, now)).count();
+        let returns = self.iter().skip(stale).filter(|q| q.returns()).count();
+        N - self.len() + stale + returns
     }
 
     /// When a message arriving finds a place ([`Self::has_room`]): at
@@ -364,6 +373,11 @@ impl Inbox {
     /// Whether a new message would be refused.
     pub fn is_full(&self) -> bool {
         self.entries.is_full()
+    }
+
+    /// How many places are free.
+    pub fn free(&self) -> usize {
+        INBOX - self.len()
     }
 
     /// Messages held, oldest first.
@@ -457,11 +471,38 @@ mod tests {
         // Full, the oldest not yet stale: no room.
         assert!(!q.has_room(at(599)));
         assert_eq!(q.make_room(at(599)), None);
+        assert_eq!(q.places(at(599)), 0);
         // The oldest stale: it makes way, and only it.
         assert!(q.has_room(at(600)));
+        assert_eq!(q.places(at(600)), 1);
+        assert_eq!(q.places(at(700)), 2);
         assert_eq!(q.make_room(at(800)).unwrap().msg_id, MsgId::test(0));
         assert_eq!(q.make_room(at(800)), None);
         assert_eq!(q.len(), 3);
+    }
+
+    /// A full queue makes as many places, one after another, as
+    /// `make_room` would: the stale messages from the oldest, then every
+    /// return.
+    #[test]
+    fn the_places_a_full_queue_makes_are_its_stale_oldest_and_its_returns() {
+        let mut q = DeliveryQueue::<4>::from_config(&Config::default());
+        for i in 0..4 {
+            let mut m = msg(i, i as u8, 100 * i as u64);
+            if i == 2 {
+                m.node = leaf(9);
+            }
+            q.push(m);
+        }
+        assert_eq!(q.places(at(100)), 1, "the return");
+        assert_eq!(q.places(at(700)), 3, "two stale and the return");
+        assert_eq!(q.places(at(800)), 3, "the stale return counted once");
+        let mut made = 0;
+        while q.make_room(at(800)).is_some() {
+            made += 1;
+            q.push(msg(10 + made, 1, 800));
+        }
+        assert_eq!(made, 3);
     }
 
     #[test]

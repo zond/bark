@@ -418,7 +418,12 @@ impl Node {
         self.mode = self.sleepy_by_power();
         self.motion.turned_sleepy();
         self.heard.clear();
-        let held = self.queue.iter().position(Outgoing::held);
+        // One set aside for the inbox stays so: it still ends here.
+        let me = self.id;
+        let held = self
+            .queue
+            .iter()
+            .position(|o| o.held() && o.message.dst_id() != me);
         if let Some(h) = held.and_then(|i| self.queue.remove(i)) {
             // Its application's message for a node it owned: routed on, as
             // a sleepy node owns no other node's message, and its own
