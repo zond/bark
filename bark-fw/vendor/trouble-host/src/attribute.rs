@@ -549,6 +549,20 @@ impl<'d, M: RawMutex, const MAX: usize> AttributeTable<'d, M, MAX> {
         self.with_attribute(attribute, |att| att.uuid)
     }
 
+    // Apart from the builders, which are generic over a value's type, so
+    // that a table of many types holds these once.
+    fn set_read_permission(&self, attribute: u16, read: PermissionLevel) {
+        self.with_attribute_mut(attribute, |att| att.permissions.read = read);
+    }
+
+    fn set_write_permission(&self, attribute: u16, write: PermissionLevel) {
+        self.with_attribute_mut(attribute, |att| att.permissions.write = write);
+    }
+
+    fn last_handle(&self) -> u16 {
+        self.with_inner(|t| t.next_handle() - 1)
+    }
+
     pub(crate) fn set_ro(&self, attribute: u16, new_value: &'d [u8]) -> Result<(), Error> {
         self.with_attribute_mut(attribute, |att| match &mut att.data {
             AttributeData::ReadOnlyData { value, .. } => {
@@ -1360,15 +1374,13 @@ impl<'r, 'd, T: AsGatt + ?Sized, M: RawMutex, const MAX: usize> CharacteristicBu
 
     /// Set the read permission for this characteristic
     pub fn read_permission(self, read: PermissionLevel) -> Self {
-        self.table
-            .with_attribute_mut(self.handle.handle, |att| att.permissions.read = read);
+        self.table.set_read_permission(self.handle.handle, read);
         self
     }
 
     /// Set the write permission for this characteristic
     pub fn write_permission(self, write: PermissionLevel) -> Self {
-        self.table
-            .with_attribute_mut(self.handle.handle, |att| att.permissions.write = write);
+        self.table.set_write_permission(self.handle.handle, write);
         self
     }
 
@@ -1380,8 +1392,7 @@ impl<'r, 'd, T: AsGatt + ?Sized, M: RawMutex, const MAX: usize> CharacteristicBu
             panic!("Can't set CCCD permission on characteristics without notify or indicate properties.");
         };
 
-        self.table
-            .with_attribute_mut(handle, |att| att.permissions.write = write);
+        self.table.set_write_permission(handle, write);
         self
     }
 
@@ -1402,7 +1413,7 @@ impl<'r, 'd, T: AsGatt + ?Sized, M: RawMutex, const MAX: usize> CharacteristicBu
     }
     /// Return the built characteristic.
     pub fn build(mut self) -> Characteristic<T> {
-        self.handle.end_handle = self.table.with_inner(|t| t.next_handle() - 1);
+        self.handle.end_handle = self.table.last_handle();
         self.handle
     }
 }
