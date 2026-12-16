@@ -52,8 +52,10 @@ struct Done {
 /// to `0xFF`, a write can only clear bits, as on the nRF52840 (Product
 /// Specification, NVMC) and the external chip. The operation the power is
 /// cut in is cut half way: the first half of the page erased, or the
-/// first half of the writes done, which is one of the states a real cut
-/// can leave.
+/// first half of the writes done. That is one of the states a real cut
+/// can leave, not all: a cut erase leaves every cell of the page
+/// undetermined, which these tests do not try
+/// (`docs/chip-silent-2026-12-15.md`, What is not covered).
 struct RamFlash<const W: usize> {
     bytes: Vec<u8>,
     side: Side,

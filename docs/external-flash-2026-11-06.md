@@ -104,16 +104,11 @@ saving.
 A chip that stops answering, its supply dipped or a joint open, drives
 nothing on DO, which the pull-down then reads as zeros: zeros as data,
 and a status of zero, "not busy", so that a program or an erase would
-seem to end at once and do nothing; and a dip shorter than a read
-leaves the chip answering again by its end. So the driver sends Write
-Enable, `06h`, before every read, and after it reads the status, `05h`:
-the write enable latch, which only a power-up clears of all the chip
-meets in between (datasheet, "Write Disable (WRDI)"), must still be set
-and no write in progress, else the read fails; then Write Disable,
-`04h`. After a program or an erase it asks the chip's ID, `BA 60 15`,
-which a chip silent then fails, though a chip that reset during the
-operation answers too; and it reads back what it programs, each bit a program clears read clear, or, for a write onto
+seem to end at once and do nothing. So after a read, a program or an
+erase the driver asks the chip's ID, `BA 60 15`, which a chip silent
+then fails, though a chip that reset during the operation answers too;
+and it reads back what it programs, each bit a program clears read clear, or, for a write onto
 erased bytes, each byte as sent, which also fails an erase the chip did
-not finish (`docs/chip-silent-2026-12-15.md`, roadmap D308). The checks
-of a read cost four bytes on the bus, the read back the bytes
+not finish (`docs/chip-silent-2026-12-15.md`, roadmap D308). The ID
+after a read costs four bytes on the bus, the read back the bytes
 programmed again.

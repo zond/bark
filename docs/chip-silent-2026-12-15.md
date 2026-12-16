@@ -1,17 +1,19 @@
 # The external flash believed only while it answers, 2026-12-15
 
-Roadmap D308. The change: the driver reads only from a chip it finds
-powered from before the read to after it, asks the chip's ID after a
-program or an erase, and reads back what it programs; the loader starts no
-image a swap or a swap back put in place before it hashes to its
-header; and a bench loader drops the chip's rail in a swap to prove it
-on a board.
+Roadmap D308. The change: the driver asks the chip's ID after every
+read, program and erase, and reads back what it programs; the loader
+cancels a swap whose chip fails before the swap has touched the running
+slot, starts no image a swap or a swap back put in place before it
+hashes to its header, and spaces its tries when a flash keeps failing;
+and a bench loader drops the chip's rail in a swap to prove it on a
+board. Revised 2026-12-16 after a second review: the write enable latch
+and the loader's swap of the new image again are gone.
 
 ## What goes wrong
 
 The board drives the ZD25WQ16B by software on six pins
 (`external-flash-2026-11-06.md`). Its DO has a pull-down: a chip that
-stops answering, its supply dipped or a joint open, drives nothing, and
+stops answering, a joint open or the part dead, drives nothing, and
 every byte reads `00h`. The driver believed it:
 
 - a read returned zeros as the chip's data;
@@ -29,41 +31,33 @@ back, it left the wrong image running as the reverted one. Silent while
 the loader hashed the staged slot before the swap, it refused a good
 image. On a board each is a node that a person must fetch.
 
-A supply dip is short. A page's read takes about 32 ms; a dip of a few
-milliseconds inside it resets the chip, which then drives nothing for
-the rest of the read, or for a stretch of it, and answers again by its
-end. An ID asked after the read is answered, and the read would pass
-with bytes that are not the chip's.
-
 ## What the datasheet says
 
 The ZD25WQ16B datasheet as LCSC serves it (read 2026-12-15; its table
 of program and erase times is numbered 4-4 there, where the driver's
 comments say 4-3):
 
-- **"Status Register", WEL bit:** the write enable latch, bit 1, read
-  only; set, the chip takes program, erase and status writes.
-- **"Write Disable (WRDI)":** the latch is cleared at power-up, by Write
-  Disable, and at the end of a status write, a program, an erase, a
-  security register's program or erase, and a reset. Nothing else is
-  listed: not a read, a status read, deep power-down or its release.
-- **"Write Enable (WREN)", `06h`:** sets the latch.
 - **"Power Up/Down and Voltage Drop"** (4.5, "Operation Conditions"):
   the chip's power-up is ensured only when its supply falls below
-  VPWD, 1 V, for at least tPWD, 300 µs; after it the chip is in standby,
-  not deep power-down ("Deep Power-down (DP)").
-- **4.5, "At Device Power-Up and Power-Down":** CS# should follow the
-  supply as it rises, so that the chip is not selected.
+  VPWD, 1 V, for at least tPWD, 300 µs.
+- **"Write Disable (WRDI)":** the write enable latch, the status
+  register's bit 1, is cleared at power-up, by Write Disable, and at the
+  end of a program or an erase; nothing a read does clears it. A program
+  or an erase is taken only with it set ("Write Enable (WREN)").
 
-So a latch set before a read and found set after it shows that the chip
-met no power-up between. A chip that does not answer at all gives the
-status DO's pull leaves: `00h`, the latch clear, or `FFh`, a write in
-progress; either fails. The ID after a read is then not needed, and is
-dropped: a chip back by then would answer it anyway.
-
-What the datasheet does not say: what a sag that stays above 1 V, or
-below it for less than 300 µs, does. Such a sag may garble a read
-without clearing the latch.
+A first version of this change set the latch before every read and
+failed a read that did not find it still set after, as a chip that met
+a power-up in between would show. It was dropped. With the latch set,
+a read whose command byte the chip mishears as a Page Program, `03h`
+against `02h`, one bit, could program zeros at the read's address: in
+the firmware, over a carried message or a mailbox slot. And the dip it
+caught is not one these boards show: the console's `railfall` (below)
+found the chip's supply up through every drop of its rail. The fault to
+expect is a chip gone silent, which the ID after a read catches; a read
+garbled by a chip that answers again by its end passes the driver, and
+is caught end to end by the hashes (The slot checked before it starts).
+The console still uses the latch to measure: `Chip::latch` and
+`Chip::latched`, which nothing else calls.
 
 ## The change
 
@@ -71,7 +65,7 @@ In `bark-image/src/ext_flash.rs`:
 
 | | before | now |
 |---|---|---|
-| a read | `03h`, the bytes, sleep | `06h`, `03h` and the bytes, `05h` and the status, `04h`, sleep; a status without the latch set, or with a write in progress, fails the read with `Error::Unpowered` |
+| a read | `03h`, the bytes, sleep | the same, then `9Fh`, the ID, before the sleep; another answer than `BA 60 15` fails the read with `Error::Absent` |
 | the end of a program or an erase | the status's busy bit clear | the same, then `9Fh`, by the operation's owner only (`Chip::finish`) |
 | a write, `NorFlash::write` | page programs, each waited out | the same, then the bytes read back: each as sent, else `Error::NotWritten` |
 | a program in steps, `Chip::programmed` | none | the bytes read back: each bit the program cleared read clear, else `Error::NotWritten` |
@@ -96,9 +90,10 @@ Each user of the driver:
   chip at 374–377, `update_progress` at 379). Every error returns with
   `?` before `update_progress`, and the page a copy reads from is not
   written until the next copy's progress word is. So a failed copy is
-  made again whole at the next boot, and no progress word follows a
-  write the chip did not take. The loader resets on any flash error, as
-  before.
+  made again whole at a later boot, and no progress word follows a
+  write the chip did not take. What the loader does on an error is in
+  The swap's failures, below.
+
 - **The firmware's stepped path** (`bark-fw/src/ext_flash.rs`): an erase
   ends with `finish`, a program's every chunk with `programmed`. The
   mailbox and the carried messages already read back what they wrote;
@@ -128,24 +123,23 @@ Each user of the driver:
   takes, and a block's decode 1 017 steps more, 137 599 for one from
   none of its data pieces.
 
-A read's checks take four bytes on the bus, as many as the ID would
-have, 32 µs at the bus's 8 µs a byte; the ID after an end takes as many.
-A read of `CHUNK`, 16 bytes, takes 219 µs, a
-program's read back as much, within the firmware's stretch of 250 µs
-without an await. A swap moves three pages over the bus for each of
-the slot's 227, where it moved two: 255.7 ms a page instead of 223.0 ms
+A read's ID takes four bytes on the bus, 32 µs at the bus's 8 µs a
+byte, as the latch's three commands did; the ID after an end takes as
+many. A read of `CHUNK`, 16 bytes, takes 219 µs, a program's read back
+as much, within the firmware's stretch of 250 µs without an await. A
+swap moves three pages over the bus for each of the slot's 227, where
+it moved two: 255.7 ms a page instead of 223.0 ms
 (`bark_image::boot::time`). Its cost with the slot's check, below, is
 given there.
 
 ## The slot checked before it starts
 
-The latch shows only a power-up. A sag that stays above 1 V, or falls
-below it for less than 300 µs, may garble a read with the chip answering
-throughout and its latch kept, and no check of the driver's sees it.
-The record holds what is needed to see it after the copy: the staged
-image's header, with its length and SHA-256, and the header of the
-image that ran when it was staged (`bark-image/src/record.rs`,
-`RUNNING_AT`).
+A read can come back wrong from a chip that answers: one silent for
+part of the read and back by its end, or one whose supply sags without
+a power-up. No check of the driver's sees it. The record holds what is
+needed to see it after the copy: the staged image's header, with its
+length and SHA-256, and the header of the image that ran when it was
+staged (`bark-image/src/record.rs`, `RUNNING_AT`).
 
 So the loader hashes the running slot's first `length` bytes, in
 internal flash, before it starts an image a swap or a swap back put in
@@ -154,7 +148,7 @@ place (`bark_image::boot`, `whole`):
 | the boot | the header | if it does not match |
 |---|---|---|
 | a swap just whole, `Boot::Trial` | the staged one | the previous image swapped back at once, `Boot::BadCopy` |
-| a swap back just whole, and every boot after it until the image back starts (`State::Revert`, `back`) | the one kept for the image that ran | the new image kept, if whole in the slot or on the chip, `Boot::KeptNew`; else nothing started and the loader resets, `Boot::BackNotWhole` |
+| a swap back just whole, and every boot after it until the image back starts (`State::Revert`, `back`) | the one kept for the image that ran | the new image kept if the slot holds it whole, `Boot::KeptNew`; else nothing started, and the loader resets and hashes again at its next try, `Boot::BackNotWhole` |
 | a swap whole, found by a boot without the chip (`without_chip`) | the staged one | nothing started; the loader resets until the chip answers |
 
 A swap whole whose image never started, its check cut short by a reset,
@@ -202,86 +196,113 @@ copy.
 page k to the chip's page k, then the chip's page k + 1, which holds the
 previous image's page k since the swap, to the slot's page k; the next
 step overwrites the chip's page k + 1. At its end the chip holds the
-new image, as the slot held it, and of the previous image only its last
-page. An image back that does not match has no whole copy anywhere, and
-starting it would run code that is not the image's. But the new image is
-whole on the chip, as it was whole in the slot after its swap, which
-hashed it: on the host, after every page of a swap back copied wrongly,
-the chip held it whole. So the loader hashes the chip's first `length`
-bytes against the staged header, still at the record's first place, and
-if they match asks the swap again as the firmware asks one: embassy-boot's
-`mark_updated`, which clears the progress, erases the state page and
-writes the swap's magic, so that `prepare_boot` runs a swap from its
-first copy. The record is not touched: its check word stays, so the
-swap is not checked again, and the header kept for the image back stays
-too, though it no longer matches anything whole. After the swap the
-loader hashes the slot against the staged header, and if it matches
-marks the image booted (`mark_booted`), kept, not on trial: the swap
-put the previous image on the chip as the swap back left it, so a swap
-back after a trial that failed would bring the same wrong copy back,
-and a trial could only fail into the same swap back and swap again,
-every ten minutes or so for a node that hears no other. That cycle,
-about 12.5 minutes a round, would erase each page of the slot twice a
-round, 230 times a day, and so reach the internal flash's 10 000 erases
-(nRF52840 Product Specification, NVMC) in about 43 days, and the chip's
-100 000 (ZD25WQ16B datasheet, Features) in about 435. Kept, the image
-costs one swap more, once: each page of the slot and each sector of the
-staged slot erased once more, and the state page twice. The image's
-first start sees no swap and keeps it as a running image; nothing gives
-its version up. The loader counts that swap for the firmware (**The
-time away**, below).
+new image, and of the previous image only its last page. So an image
+back that does not match has no whole copy anywhere, and starting it
+would run code that is not the image's. The loader starts nothing and
+resets, and its next try hashes the slot again: a misread passes, and
+the image back starts. **After a trial that failed, a swap back that
+truly copied wrongly leaves the node to a person**, who loads an image
+through the board's bootloader, which runs first at every reset and
+still takes a double press of the reset button.
 
-The same check also finds the new image whole in the slot itself. A cut
-in the marking of an image as booted, by the firmware as it keeps its
-image or by the loader here, after `set_magic` cleared the progress and
-before it erased the state page, leaves the swap's magic with a cleared
-progress, which embassy-boot reads as a swap done: the next boot swaps
-back without copying a page, and the slot still holds the new image.
-Its kept header does not match, and before this the loader would have
-reset for ever; with no header kept it started the new image as the
-image back and gave its own version up. Now it marks it booted, as it
-was being.
+One case is kept. A cut in the marking of an image as booted, by the
+firmware as it keeps its image, after `set_magic` cleared the progress
+and before it erased the state page, leaves the swap's magic with a
+cleared progress, which embassy-boot reads as a swap done: the next
+boot swaps back without copying a page, and the slot still holds the
+new image. Its kept header does not match, but the staged header, still
+at the record's first place, does: the loader marks the image booted,
+as it was being (`keep`), and the firmware starts it as its running
+image. A slot cannot hash to that header by chance, so one hash
+suffices to keep it. With no header kept for the image back, as after a
+board flashed without one (`bark-fw/scripts/uf2.py` without `--header`)
+and only until its first update, there is nothing to check the image
+back against, and it starts unless the slot holds the new image whole.
 
-A boot without the chip cannot reach the copy, and resets until the
-chip answers. Where neither copy is whole, as when a swap copied the
-new image wrongly (`Boot::BadCopy`) and the swap back then copied the
-previous image wrongly too, or the swap again copied wrongly, the loader
-starts nothing and resets at every boot, each a hash of the slot and
-none an erase, until a person loads an image through the board's
-bootloader, which runs first at every reset and still takes a double
-press of the reset button. A reset is chosen over a halt so that a
-check misled once, by a fault that passes, is made again. With no
-header kept for the image back, as after a board flashed without one
-(`bark-fw/scripts/uf2.py` without `--header`) and only until its first
-update, there is nothing to check against, and it starts unless the
-slot holds the new image whole.
+## The swap's failures
 
-A power cut in the swap again: before the state page's erase, the next
-boot finds the swap back's state and does it all again; in the erase,
-or in the write of the swap's magic after it, see What is not covered;
-in the swap, the next boot goes on with it as with any swap, and starts
-the image on trial, as it cannot tell this swap from another, so a
-trial that fails swaps back and the loader swaps again; in the marking
-as booted, the slot is kept as above.
+**Before the first copy is marked done.** The swap's first copy is the
+slot's last page out to the chip's page beyond the staged image; its
+progress word, word 0, is written once that copy is whole, and only the
+second copy, after it, erases a page of the slot (embassy-boot's
+`swap`). Until word 0 is written the running image is whole, so any
+failure of the chip there cancels the swap as a missing chip does: in
+the check's hash of the staged slot, a read that fails; in the first
+copy, its erase or its write and the write's read back. The loader
+cancels the swap as it cancels a refused one,
+`Boot::Refused(Refusal::Chip)`, after striking the staged header if it
+had checked it; the running image boots, and the version is not given
+up (`bark_image::boot`, `chip_failed`). Before
+this a chip that answered its ID and then failed its reads made every
+boot reset with the running image whole.
+
+**After it.** An error of the chip in a copy is taken as the chip absent
+from there (`without_chip`): before the swap back's first copy is
+marked done, the new image, whole in the slot, boots again on trial; in
+between, where neither image is whole, the loader resets, and the copy
+goes on from where it stopped at a later boot. A bench's cut stands for
+a power cut, not a chip, and only resets.
+
+**Tries spaced.** embassy-boot erases the slot's page before it reads
+the chip's: a chip whose reads keep failing mid-swap cost one erase of
+that page and one of a chip sector at every reset, a second or two
+apart, so the page's 10 000 cycles (nRF52840 Product Specification,
+NVMC) in hours. So the loader counts in RAM each of its passes that ends
+in a reset, and tries only at the first pass and after 1, 2, 4, ..., 128
+passes, then after every 128 (`bark_image::kept::acts`). At the passes
+between it counts the pass and does nothing more: no flash is touched,
+the rail stays down as the reset left its enables, and the processor
+sleeps until the watchdog resets it, about 3 µA for the processor
+(nRF52840 Product Specification, System ON with RAM kept and the
+32.768 kHz clock running), with the board's other draws not measured.
+
+- The watchdog runs at every pass that waits: the loader starts it, or
+  takes up one running, at every boot with a swap to do or a swap back
+  whose image has not started, before it reads the count, and waits
+  only on those boots. A watchdog the firmware started runs on through
+  the loader's soft resets; the watchdog's own reset stops it, and the
+  next pass starts it again.
+- A wait ends within 600 s (`bark_image::TRIAL_SECONDS`), so tries come
+  after waits that double up to 128 × 600 s, 21.3 h: a chip that
+  answers again, or one a person mends, is taken up within that.
+- The board's bootloader runs first at every reset, so a double press
+  of the reset button still reaches it.
+- The count is a sealed word, as the mark is (`bark_image::kept`): RAM
+  as a power-up leaves it fails the check, so the pass tries, and the
+  count starts from 1. The count stops at the most a word holds, 2^32 − 1 passes,
+  some 82 000 years of waits; there the loader would wait for ever, and
+  a double press would still reach the bootloader.
+- Every image clears the count as it boots, the firmware and the
+  console alike, so that a later swap starts at once.
+
+In the worst case, a chip that answers its ID and fails every read from
+a swap's middle on, a year holds some 52 560 waits and 418 tries, each
+at most one erase of the slot's page and one of a sector
+(`kept::tests::the_loader_tries_ever_further_apart`,
+`fails::a_swap_under_way_with_reads_failing_erases_a_page_a_boot`): the
+page's 10 000 cycles in 24 years, the chip's 100 000 (ZD25WQ16B
+datasheet, Features) in 239. A swap back that does not hash, the other
+state that resets, erases nothing.
+
+## The time away and the cost
 
 **The time away.** A swap and a swap back in one boot keep the node off
 the air for two swaps, and the image back finds the mark its own image
 left before the reboot, which the new image never took. A bound from
 that mark would count one swap. So after a swap back, as the state page
 read before the image's start shows, the firmware does not use the
-mark. A reset of the loader's, its answer to a flash fault in a swap or
-a swap back, and the swap again add a bootloader and copies that the
-firmware cannot see: it would find a soft reset and one swap, or none.
-So the loader counts them in a word of the RAM that a soft reset keeps,
-beside the mark and sealed as it is (`bark_image::kept`), and the
-firmware's next boot reads and clears it: with a count the time away is
-not known. In both cases a reading of the clock chip still measures it
-(spec "Updates over the mesh", the install). RAM rather than the
-record: the count lives exactly as long as the soft resets it counts, a
-power cut, which loses it, is itself a cause that bounds nothing, and
-the firmware clears it without an erase. Before the first deployment
-every board is flashed together; an older firmware would read the new
-word's place as the end of its panic message's region.
+mark. The loader's passes that end in a reset, its own or the
+watchdog's it waited for, and one that keeps the new image after a swap
+back, add a bootloader, copies, waits or hashes that the firmware cannot
+see: it would find a soft reset and one swap, or none. The count above
+tells it: with a count the time away is not known. In both cases a
+reading of the clock chip still measures it (spec "Updates over the
+mesh", the install). RAM rather than the record: the count lives exactly
+as long as the resets it counts, a power cut, which loses it, is itself
+a cause that bounds nothing, and an image clears it without an erase.
+Before the first deployment every board is flashed together; an older
+firmware would read the word's place as the end of its panic message's
+region.
 
 **The cost.** The loader runs the hash from the internal flash with the
 instruction cache off. Its compression of a 64-byte block runs 3 151
@@ -291,53 +312,102 @@ cycle and the flash's 2 wait states at most (nRF52840 Product
 Specification, CPU, WFLASH), each load a cycle more, and the block's 16
 words read from the slot, that is at most 10 746 cycles, 168 µs a block
 at 64 MHz: 1.6 s for an image of 600 000 bytes, 2.4 s for one that fills
-the slot (`bark_image::boot::time::hash_us`). Not yet timed on a board.
+the slot (`bark_image::boot::time::hash_us`), to be measured on a board.
 An install pays it three times, in order: the staged image read over
 the bus, the running image in the slot, counted at the slot's longest,
 both before the swap, and the new image after it. A full slot's swap is
 then 73.8 s by the datasheets' typical times, where it was 59.0 s before
 this change, and the bound on the time away after an install 81.4 s at
 the slot's longest, where it was 66.7 s (spec "Updates over the mesh",
-the install). A swap back pays its copies and the hash of the image
-back. The loader grows from 9 376 B to 12 476 B of its 16 384; the
-firmware is 598 352 B, 39 blocks over the mesh as before.
+the install); both are to be measured on a board. Not counted, some
+0.5 s: the rail's settling and the chip's ID, 10 ms, 24 ms more for a
+chip that does not answer at once, and embassy-boot's search for its
+progress before each copy, which reads the state page's progress words
+from the first, about 10^5 word reads in a swap, 0.5 s at 300 cycles
+each, an estimate. A swap back pays its copies and the hash of the image
+back, and a second hash where that fails. The loader grows from 9 376 B
+to 11 952 B of its 16 384; the firmware is 599 024 B, 39 blocks over the
+mesh as before.
+
+## The states at a boot
+
+What the loader without a bench does at each boot, against
+`bark_image::boot::prepare` and the loader's `main`. "Checked" is the
+record's check word; the progress is embassy-boot's in the state page;
+"fails" is a chip that answers its ID and then fails an operation;
+"old" and "new" mean the slot hashes to the header kept for the running
+image or to the staged one. Every row but the first two is a try
+(Tries spaced); an error and `BackNotWhole` reset, counted.
+
+| state page | checked | progress | chip | slot | the loader | `Boot` |
+|---|---|---|---|---|---|---|
+| any | | | | | a swap to do or a swap back unstarted, at a pass that is not a try: counts it, touches nothing, sleeps until the watchdog | none, reset |
+| Boot, or a magic torn or erased | | | not powered | as it is | nothing | `Normal` |
+| Revert | | whole back | not used | old, or no header kept | starts it; its start gives the new version up | `Normal` |
+| Revert | | whole back | not used | new | marks it booted, counts the pass | `KeptNew` |
+| Revert | | whole back | not used | neither | starts nothing, resets | `BackNotWhole` |
+| Swap | no | none | silent, or fails in the check | old | cancels | `Refused(Chip)` |
+| Swap | no | none | answers | old; no header staged, or the staged slot does not hash | cancels | `Refused(Header)`, `Refused(Hash)` |
+| Swap | no | none | answers | old | strikes the kept header unless the slot hashes to it, notes the check, then as the next rows | |
+| Swap | yes | none | silent, or fails before word 0 | old | strikes the staged header, cancels | `Refused(Chip)` |
+| Swap | yes | none, or part of the swap | answers | | swaps; the new image hashes | `Trial` |
+| Swap | yes | none, or part of the swap | answers | | swaps; it does not: swaps back in the same boot, then old or no header kept | `BadCopy` |
+| Swap | yes | none, or part of the swap | answers | | as above, the image back neither | `BackNotWhole` |
+| Swap | yes | part of the swap | silent or fails | neither | resets | error |
+| Swap | yes | whole swap, back not begun | silent, or fails before the back's first word | new | starts it again on trial | `NotBack` |
+| Swap | yes | whole swap, back not begun | silent or fails | not new | resets | error |
+| Swap | yes | whole swap, or part of the back | answers | | swaps back, then as the Revert rows at this boot | `Reverted`, `KeptNew`, `BackNotWhole` |
+| Swap | yes | part of the back | silent or fails | neither | resets | error |
+| Swap | yes | whole swap, cleared (word 1 written) | silent or fails | new | resets until the chip answers | error |
+| Swap | yes | whole swap, cleared (word 1 written) | answers | new | swaps back without a copy, keeps it | `KeptNew` |
+| Swap | no | none, cleared (word 1 written) | silent, or fails in the check | old | cancels | `Refused(Chip)` |
+| Swap | no | none, cleared (word 1 written) | answers | old | checks, then swaps back without a copy | `Reverted` |
+
+The last four rows follow a cut in a confirmation and in the loader's
+own refusal (After a swap back; What is not covered). The firmware's
+start then ends each state: after `Trial` and `NotBack` it keeps the
+image or waits for a node, after `Reverted`, `BadCopy` and a `Normal`
+boot in Revert it gives the new version up, after `Refused` it strikes
+an unchecked header.
 
 ## Proof
 
 On the host (`cargo test -p bark-image`):
 
 - `ext_flash::tests`: a chip that stops answering, DO low or high,
-  fails every operation; a read and a program's check with the supply
-  dipped inside and back before their end fail; a program the chip lost
-  and a write over an erase it did not finish are `NotWritten`; a mark
-  over written bytes is programmed.
+  fails every operation; a read it is silent through the end of fails,
+  and one it answers again before its end passes with the bytes it
+  lost; no read sends Write Enable; a program the chip lost and a write
+  over an erase it did not finish are `NotWritten`; a mark over written
+  bytes is programmed.
+- `boot::tests::fails`: a chip that fails at each of the operations
+  before word 0, the check's reads, the first copy's erase and its
+  write, for good or once: the swap is cancelled, the slot unchanged,
+  and the next boot swaps nothing. A chip that fails as the swap back
+  begins: the new image boots again on trial, and the swap back runs
+  once the chip is whole. A chip whose reads fail for good mid-swap:
+  every boot fails, erasing at most a page of each flash. One bit
+  misread as the image back is hashed: that boot starts nothing, the
+  next starts it and gives the new version up.
 - `boot::tests::silent`: the fake chip's supply cut at the start of
   every operation of a swap and of a swap back on the staged slot, or
   half way through its bytes, DO low or high, the chip back 64 bytes
   later in the same command, at the next boot, or after two boots
   without it. No boot runs an image that is not whole, or another than
-  the one it names, and the phase ends with each image whole where it
-  belongs once the chip is back. With the ID asked after a read in place
-  of the latch, the dips fail: a swap back reverted with the wrong image
-  in place, and a good image refused by its hash.
+  the one it names. Once the chip is back the phase ends with each
+  image whole where it belongs, or the swap cancelled; but a dip inside
+  a read, which the ID after it does not see, refuses the image at its
+  check or gives it up after its swap, and in a swap back leaves a slot
+  that hashes to no image, at that boot and the next.
 - `boot::tests::sag`: one bit of a page coming wrong in the read that
   copies it into the slot, the chip answering throughout, for every
   page of a swap and of a swap back of images that fill the slot. A
   swap never starts the image, swaps back at once and leaves the
   previous image whole and running; a swap back never starts the image
-  back, and swaps the new image in again and keeps it, for every page.
-  A swap back found by a later boot is checked again, and one found not
-  whole by a boot without the chip waits for one with it; a swap whole
-  but never checked does not start without the chip. With the new image
-  garbled in the slot before the swap back, as a swap's bad copy leaves
-  it, the dead end: nothing starts, with the chip or without. And the
-  power cut at every operation of the internal flash in the boot that
-  swaps back wrongly and swaps again, sampled, and at every one of the
-  state page, then boots until one ends: each starts the image it names,
-  whole, but for four cuts, the erase of the state page and the write of
-  its magic, in the swap back and in the swap again (What is not
-  covered). Those of a swap and of the image back fail with the slot's
-  check removed; those that keep the new image, without the keeping.
+  back, at that boot or after, with the chip or without. A swap back
+  found by a later boot is checked again, and a misread there passes
+  at the next; a swap whole but never checked does not start without
+  the chip.
 - `boot::tests::kept`: the header kept for the image back over a
   board's histories: flashed with its header, then a trial that fails;
   an image confirmed, then a second whose trial fails; two swaps back in
@@ -346,9 +416,10 @@ On the host (`cargo test -p bark-image`):
   starts the image back. Without the strike that last one ends
   `BackNotWhole` on a healthy board. A cut in the keeping of a new image
   that leaves its progress cleared: the new image is kept, with a header
-  kept or without; it ended `BackNotWhole`, or started as the image back
-  and gave its own version up, before. The swap back is known from the
-  state page until the image back starts.
+  kept or without. The swap back is known from the state page until the
+  image back starts.
+- `kept::tests`: the loader's count from no word, and its tries at the
+  first pass and after 1, 2, 4, ..., 128 passes, then every 128.
 - `pieces::tests`: the fake chip's supply dipped as the store programs
   into the staged slot, the first time and the fortieth, and as it
   erases there over an image staged before, the first and the third
@@ -359,8 +430,8 @@ On the host (`cargo test -p bark-image`):
   programmed.
 - `a_dropped_rail_never_lets_a_wrong_image_boot`: the bench loader's
   rail, below, on the fake chip, at moments drawn as it draws them, in
-  60 swaps and 60 swaps back, falling in reads among others; it fails
-  the same way with the ID in place of the latch.
+  60 swaps and 60 swaps back, falling in reads among others; a drop
+  for a while inside a read may end as a dip does above.
 
 On a board, a bench loader built with `BARK_LOADER_BENCH=rail`
 (`bark_image::boot::cut`, `Railed`) drops the chip's rail once in each
@@ -408,30 +479,52 @@ the proof for a chip that loses its supply.
 ## What is not covered
 
 - **A chip gone for good part way through a swap.** The running slot
-  then holds part of each image, and the loader resets until the chip
-  answers (roadmap D303). A person must bring the board back over USB.
-- **Two copies gone wrong in one install**, through a sag that garbles
-  a read without the chip's power-up, or an erase cut short whose page
-  the following write happens to match: a swap's and then its swap
-  back's, or a swap back's and then the swap again's. The slot's check
-  keeps either image from starting, but nothing whole is left: a person
-  must bring the board back over USB. One such fault in a swap costs
-  only the new image, which is given up; one in a swap back costs the
-  previous image, and the new one is kept.
+  then holds part of each image, and the loader tries again, ever
+  further apart, until the chip answers (roadmap D303). A person must
+  bring the board back over USB.
+- **A copy gone wrong in a swap back**, through a read garbled by a
+  chip that answers by its end or a sag, or an erase cut short whose
+  page the following write happens to match. The slot's check keeps the
+  image back from starting, but nothing whole is left: a person must
+  bring the board back over USB. In a swap, the same fault costs only
+  the new image, which is given up; in the check, a refusal, and the
+  image is gathered again.
+- **A cut in the loader's refusal.** The refusal marks the image booted
+  as the firmware does: it clears the progress, then erases the state
+  page. A cut between leaves the swap's magic with the progress cleared;
+  the next boot that finds the chip checks the staged image, and
+  embassy-boot swaps back without a copy: the running image starts, but
+  its start gives up the staged version, which never ran. The window is
+  the page's erase, 85 ms at most.
 - **A cut between the erase of the state page and the write of its
-  magic.** embassy-boot ends a swap back by erasing the state page and
-  then writing the swap back's magic; the loader's swap again erases it
-  and writes the swap's. A power cut in the erase, or in the magic's
-  write, leaves a page that reads as no swap asked for, so the loader
-  starts the slot unchecked. After a swap back that copied right, the
-  image back starts whole, but its start does not give the new image's
-  version up, so the node gathers it once more. After a swap back that
-  copied wrongly, the previous image starts as the copy left it. The
-  window is the page's erase, 85 ms at most (nRF52840 Product
-  Specification, NVMC, tERASEPAGE), and one word's write, once in a
-  swap back and once in the rarer swap again; closing it needs a word
-  the loader writes before the erase and clears after, in a page a
-  person's UF2 also resets.
+  magic** at a swap back's end. A power cut in the erase, or in the
+  magic's write, leaves a page that reads as no swap asked for, so the
+  loader starts the slot unchecked. After a swap back that copied
+  right, the image back starts whole, but its start does not give the
+  new image's version up, so the node gathers it once more. After a
+  swap back that copied wrongly, the previous image starts as the copy
+  left it. The window is the page's erase, 85 ms at most (nRF52840
+  Product Specification, NVMC, tERASEPAGE), and one word's write, once
+  in a swap back; closing it needs a word the loader writes before the
+  erase and clears after, in a page a person's UF2 also resets.
+- **A cut erase as it really is.** The host's tests cut an erase half
+  way, its first half erased; a real cut leaves every cell of the page
+  undetermined. Run on the state page as two partial erases leave it,
+  the swap's magic kept, word 1 erased and the progress words from word
+  k on erased, the loader does this:
+
+  | the erase cut | k | the boot after |
+  |---|---|---|
+  | the confirmation's, after a swap | 1, 100, 300 | `KeptNew`, the new image |
+  | the confirmation's, after a swap | 453 | `Trial`, the new image again |
+  | the swap back's end | 0, 1, 300 | `Trial`, the new image again |
+  | the swap back's end | 453, 454, 455, 600, 681 | `BackNotWhole` at every boot, neither image |
+  | the swap back's end | 906 | `Reverted`, the previous image |
+
+  Every boot that starts an image starts one whole, but a cut in the
+  swap back's end with the progress so read leaves the node to a person.
+  The windows are each one page's erase, 85 ms at most, on boards that
+  run on a cell and reset only on an error or the watchdog.
 - **A program into the store's head or staged slot that clears a bit
   it sets**, as a program whose bytes or address a sag garbled on the
   bus might. Only an erase mends it, and the sector holds the decoded
