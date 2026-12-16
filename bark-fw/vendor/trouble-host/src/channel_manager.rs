@@ -676,7 +676,8 @@ impl<'d, P: PacketPool> ChannelManager<'d, P> {
                     self.handle_disconnect_response(res.scid)
                 }
                 L2capSignalCode::CONN_PARAM_UPDATE_REQ => {
-                    if manager.role_by_handle(conn) != Some(LeConnRole::Central) {
+                    // Without `central` the host is never a link's central.
+                    if !cfg!(feature = "central") || manager.role_by_handle(conn) != Some(LeConnRole::Central) {
                         warn!(
                             "[l2cap][conn = {:?}] rejecting connection param update request: not Central",
                             conn

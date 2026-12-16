@@ -118,6 +118,10 @@ without the `central` feature, 6 KB the image has no room for
   `connection-params-update`, the features that unmask them, and LE Frame
   Space Update Complete, which no feature unmasks, not at all. 1 096 B of
   flash less.
+- `src/channel_manager.rs`: without `central`, an L2CAP Connection
+  Parameter Update Request is answered with Command Reject without looking
+  up the link's role, which is never central: only a central takes the
+  request (Vol 3 Part A §4.20). 632 B of flash less.
 - The unit tests of `pairing` and `pairing::peripheral` pair against the
   central's side, so they run only with `central`.
 
