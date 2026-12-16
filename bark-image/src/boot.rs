@@ -337,12 +337,24 @@ fn strike<I: NorFlash>(internal: &Shared<I>) -> Result<(), FlashError> {
 /// running image boots, as it is. That copy is a page of [`ACTIVE`] out to
 /// the external flash; the second, after the mark, erases a page of
 /// [`ACTIVE`] first (embassy-boot's `swap`). A record checked is struck
-/// ([`strike`]), as [`start`] strikes only one unchecked.
+/// ([`strike`]), as [`start`] strikes only one unchecked; once, as a
+/// word takes two writes (`start`), and a cut may have left it struck.
 fn chip_failed<I: NorFlash>(internal: &Shared<I>) -> Result<Boot, FlashError> {
-    if was_checked(internal)? {
+    if was_checked(internal)? && staged_header(internal)?.is_ok() {
         strike(internal)?;
     }
     refuse(internal, Refusal::Chip)
+}
+
+/// The staged header in the record, decoded.
+fn staged_header<I: NorFlash>(
+    internal: &Shared<I>,
+) -> Result<Result<Header, HeaderError>, FlashError> {
+    let mut bytes = [0u8; HEADER_LEN];
+    part(internal, RECORD)
+        .read(HEADER_AT, &mut bytes)
+        .map_err(flash_error)?;
+    Ok(Header::decode(&bytes))
 }
 
 /// Cancel the swap: the running image boots, and finds the record it
@@ -370,16 +382,21 @@ fn check<I: NorFlash, E: NorFlash>(
     external: &Shared<E>,
     page: &mut [u8; PAGE as usize],
 ) -> Result<Result<(), Refusal>, FlashError> {
+    let header = staged_header(internal)?;
     if was_checked(internal)? {
-        return Ok(Ok(()));
+        // A header struck after its check, by a refusal a cut stopped
+        // (`chip_failed`), vouches for nothing to swap towards. Once the
+        // swap has begun the copy goes on: no refusal struck it then.
+        return Ok(match header {
+            Err(e) if !progress_done(internal, 0)? => Err(Refusal::Header(e)),
+            _ => Ok(()),
+        });
     }
-    let mut record = part(internal, RECORD);
-    let mut bytes = [0u8; HEADER_LEN];
-    record.read(HEADER_AT, &mut bytes).map_err(flash_error)?;
-    let header = match Header::decode(&bytes) {
+    let header = match header {
         Ok(h) => h,
         Err(e) => return Ok(Err(Refusal::Header(e))),
     };
+    let mut record = part(internal, RECORD);
     match hash(external, DFU, header.length, page) {
         Ok(staged) if staged == header.hash => {}
         Ok(_) => return Ok(Err(Refusal::Hash)),

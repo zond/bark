@@ -279,3 +279,53 @@ fn a_misread_of_the_image_back_passes_at_the_next_boot() {
         Ok(Boot::Normal)
     );
 }
+
+/// A refusal after the check cut after its strike, before the state page
+/// is marked: the next boot, the chip whole, refuses the struck header
+/// rather than swap towards it, and the slot is never touched.
+#[test]
+fn a_struck_header_under_the_check_is_refused() {
+    let (a, b) = (a(), b());
+    let reads = b.len().div_ceil(PAGE as usize);
+    let mut cut = 0;
+    for budget in 0..6 {
+        let what = std::format!("cut at internal operation {budget}");
+        let Board {
+            internal,
+            external,
+            power,
+        } = board(&a);
+        stage_on(&internal, &external, &b).unwrap();
+        power.borrow_mut().budget = Some(budget);
+        let external = external.into_inner().into_inner();
+        let (external, _) = boot_failing(&internal, external, reads, false, false);
+        // Cut after the strike, before the state page read as no swap.
+        let dead = power.borrow().dead;
+        *power.borrow_mut() = Power::default();
+        let between = dead
+            && staged_header(&internal).unwrap().is_err()
+            && state(&internal) == Ok(State::Swap);
+        let (_, boot) = boot_failing(&internal, external, usize::MAX, false, false);
+        if !between {
+            continue;
+        }
+        cut += 1;
+        assert!(
+            matches!(boot, Ok(Boot::Refused(Refusal::Header(_)))),
+            "{what}: {boot:?}"
+        );
+        let erased = power
+            .borrow()
+            .log
+            .iter()
+            .filter(|d| {
+                d.side == Side::Internal && d.op == Op::Erase && d.page != STATE.start / PAGE
+            })
+            .count();
+        assert_eq!(erased, 0, "{what}: the slot was touched");
+        let at = ACTIVE.start as usize;
+        let slot = internal.lock(|f| f.borrow().bytes[at..at + a.len()].to_vec());
+        assert!(slot == a, "{what}");
+    }
+    assert!(cut > 0, "no cut fell between the strike and the mark");
+}
