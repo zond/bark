@@ -2398,7 +2398,11 @@ copy only from an external flash that answers for it, so that a chip
 silent part way, whose silence reads as zeros, never leaves a slot that
 is not whole (roadmap D308). A chip that fails before the swap has
 touched the running image cancels the swap, and the running image
-boots; one that fails part way makes the loader reset and go on from
+boots; after any refusal of the loader's the node keeps the image
+gathered, serves it, and stages it again only 21.3 h later, the
+loader's longest spacing, so that a chip that keeps failing does not
+wear the internal flash out with a staging and a reboot a minute. One
+that fails part way makes the loader reset and go on from
 that copy, its tries ever further apart, up to a day. Nor does the
 loader start an image a swap or a swap back put in place before the
 image hashes to its header, as a read can still come back wrong from a

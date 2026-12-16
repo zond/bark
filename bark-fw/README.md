@@ -218,7 +218,7 @@ Verified on the host:
   order inside `0x01000..0xEA000`; the loader's at `0x01000`, the rest
   of the old SoftDevice's pages erased, the firmware's at `0x06000`, the
   erased state page and record.
-- The loader builds to 11 952 B at `0x01000` (2026-12-16), and
+- The loader builds to 12 340 B at `0x01000` (2026-12-16), and
   `cargo clippy --release -- -D warnings` passes in `../bark-loader`.
 - The swap, on a flash in RAM with the board's layout
   (`cargo test -p bark-image` in the host workspace): a staged image is
@@ -397,7 +397,7 @@ Inside:
 | Region | Start | Size | Why |
 |---|---|---|---|
 | MBR | `0x00000` | 4 KiB | the chip's first code; the bootloader's linker script |
-| loader | `0x01000` | 16 KiB, 4 pages | where the bootloader jumps with no SoftDevice; 11.7 KiB as built, the fourth page room to grow, since the layout cannot move once boards are in the field; a UF2 with the loader erases what is left of the SoftDevice up to `0x26000` |
+| loader | `0x01000` | 16 KiB, 4 pages | where the bootloader jumps with no SoftDevice; 12.1 KiB as built, the fourth page room to grow, since the layout cannot move once boards are in the field; a UF2 with the loader erases what is left of the SoftDevice up to `0x26000` |
 | loader state | `0x05000` | 4 KiB | the swap's request, progress and confirmation (embassy-boot's state page: 2 + 4 words a slot page, 910 of its 1024); a UF2 writes it erased |
 | firmware, running | `0x06000` | 908 KiB, 227 pages | the CPU runs from internal flash; everything up to the record |
 | staged image's record | `0xE9000` | 4 KiB | its header, the loader's word that it matched it, and the header of the image that ran when it was staged, which a swap back finds again (`bark_image::record`); inside, since it holds the hash the firmware checked before it staged, and the last page the bootloader's drive writes, so every UF2 writes it: erased, or with `uf2.py --header` holding the header of the image the UF2 carries, checked |
@@ -665,9 +665,16 @@ A bench build, version 0, takes any signed version.
    there.
 3. It checks the staged slot's first `length` bytes against the record's
    SHA-256. If they differ, if the record holds no header, or if the
-   chip fails the reads, it cancels the swap and the running firmware boots, which logs `update: the staged
-   image was refused, or a reset kept it from the loader` and clears the
-   header's magic, keeping the running image's header beside it. If they
+   chip fails the reads, it cancels the swap and the running firmware
+   boots, and learns of the refusal from the loader's count (step 2):
+   it logs `update: the loader refused the staged image: its header or
+   hash was wrong, or the external flash failed as it was checked` and
+   clears the header's magic, keeping the running image's header beside
+   it. A record a reset kept from the loader, with no count, logs
+   `update: a reset kept the staged image from the loader` instead. A
+   record checked whose header is now struck, as a refusal a power cut
+   stopped leaves it, is refused as having no header, unless the swap
+   has begun. If they
    match, it hashes the running slot against the header the record keeps
    for the running image, if one, and strikes out that header's magic if
    the slot does not hash to it, so that a swap back later checks against
@@ -685,7 +692,10 @@ A bench build, version 0, takes any signed version.
    the chip its ID after each read and erase and reads back each write,
    so that a chip gone silent, whose silence reads as zeros, fails the
    copy before its progress word, and the loader resets and goes on from
-   that copy at its next try (roadmap D308).
+   that copy at its next try (roadmap D308). A chip that fails before
+   the swap's first copy is marked done cancels the swap, its header
+   struck, and the running firmware logs `update: the loader refused the
+   staged image: the external flash failed before the swap began`.
    The previous image ends on the external flash, ready for the swap
    back. Each of the 227 pages costs an internal erase of 85 ms and 1024
    word writes of 41 µs (nRF52840 Product Specification, NVMC), an
@@ -740,7 +750,13 @@ A bench build, version 0, takes any signed version.
 7. It write-protects `0x00000..0x05000` (the MBR and itself) and `0xF4000..0x100000` (the bootloader, its settings and the
    MBR's parameters) through two ACL regions, until the next reset
    (Product Specification, ACL).
-8. It jumps to the firmware at `0x06000`.
+8. It counts the pass if it refused the staged image, started the new
+   one again with no chip to swap back with, or kept the new image
+   after a swap back: each spent hashes or copies the firmware cannot
+   see. It feeds the watchdog if it runs, so that a trial gets its whole
+   600 s even after a pass that wrote no flash, and jumps to the
+   firmware at `0x06000`. A panic or a fault in the loader resets,
+   counted, as an error of a swap does.
 
 **The firmware** at its start, once its core is set up and its radio is
 up (`update::started`, `bark_image::boot::start`), reads in the record
@@ -1012,12 +1028,26 @@ confirmed itself.
   takes no more, and the core is told (`UpdateStore::Rejected`). The
   store reads back what it erases and programs in the staged slot and
   its head, so a write the chip lost there is a flash error as it
-  happens, `update: the store's flash failed: NotWritten`, done again
-  until it reads back right, and never fails the image's hash
+  happens, `update: the store's flash failed: NotWritten`, done again,
+  ever further apart (below), until it reads back right, and never fails the image's hash
   (`docs/chip-silent-2026-12-15.md`). A
   staging that the flash or the node's state cut short is no verdict on
   the image: it stays whole in the store, `update: version N not staged
-  (Flash); staged again in 60 s`, and the core is told nothing. Once
+  (Flash); staged again in 60 s`, and the core is told nothing. Nor is a
+  refusal by the loader, at the boot after the staging: the store
+  resumes the image whole, keeps it, serves it and goes on as any node,
+  but stages it again only 21.3 h later, `update: version N is not
+  staged again for 76800 s, as the loader refused it`, the loader's own
+  longest spacing of its tries (`bark_fw_logic::mesh::refused_wait_s`):
+  a chip that fails every swap would otherwise bring a staging and a
+  reboot every minute or so, three erases of the internal flash each,
+  the state page's 10 000 cycles in days; spaced, 12 years. A store
+  whose flash keeps failing is stepped again after a second, then
+  twice as long after each failed step, up to the same 21.3 h, until a
+  step comes to an outcome, `update: the store's flash failed: E (N more
+  since the last line); stepped again in S s`: a sector that will not
+  erase is erased some 430 times a year, not once a second
+  (`bark_fw_logic::mesh::store_again_s`). Once
   staged, and while its power allows a swap, the node is about to reboot
   (spec "Updates over the mesh", the install; roadmap D286;
   `bark_node::install`). Its core takes no message from its application,
