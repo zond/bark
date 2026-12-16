@@ -59,10 +59,6 @@ cortex-m = "=0.7.9"
 # `set-vtor`: point VTOR at our vector table in the reset handler, so
 # interrupts reach us directly instead of through MBR/SoftDevice forwarding.
 cortex-m-rt = { version = "=0.7.7", features = ["set-vtor"] }
-# With no debugger attached, a panic must survive into the next boot to be
-# seen at all: panic-persist writes it to RAM (PANDUMP in memory.x) and
-# soft-resets; main logs it over USB.
-panic-persist = { version = "=0.3.0", features = ["utf8"] }
 # The flash traits embassy-nrf's NVMC driver implements, for the stored
 # state (src/store.rs), and the partitions that share the NVMC between it
 # and the update (src/update.rs); their async forms, which the update's

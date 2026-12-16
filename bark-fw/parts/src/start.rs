@@ -70,12 +70,10 @@ pub fn banner(image: &str, serial: &str) -> crate::protect::State {
     protection
 }
 
-/// The last reset's causes, and the previous boot's panic or fault.
-pub fn causes(reset: Cause, previous_panic: Option<&str>, previous_fault: Option<Fault>) {
+/// The last reset's causes, and the previous boot's fault, a panic among
+/// them.
+pub fn causes(reset: Cause, previous_fault: Option<Fault>) {
     log::info!("reset: {}", reset);
-    if let Some(msg) = previous_panic {
-        log::error!("previous boot panicked: {}", msg);
-    }
     if let Some(fault) = previous_fault {
         log::error!("previous boot faulted: {}", fault);
     }

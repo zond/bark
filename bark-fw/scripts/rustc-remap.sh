@@ -20,7 +20,11 @@
 # library's source, which generic code from it compiled here names, and
 # the toolchain's compiled library, which names it `/rustc/<commit>`, map
 # alike.
+#
+# The firmware's panics are traps, an option rustc takes on the stable
+# toolchain only with RUSTC_BOOTSTRAP set (`bark-fw/.cargo/config.toml`).
 set -eu
+export RUSTC_BOOTSTRAP=1
 root=$(cd "$(dirname "$0")/../.." && pwd)
 home=${CARGO_HOME:-$HOME/.cargo}
 std="$("$1" --print sysroot)/lib/rustlib/src/rust"

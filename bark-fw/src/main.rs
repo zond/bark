@@ -46,7 +46,6 @@ use embassy_nrf::config::{Config, HfclkSource};
 use embassy_nrf::usb::vbus_detect;
 use embassy_nrf::{bind_interrupts, peripherals, spim, usb};
 use embassy_usb::class::cdc_acm::CdcAcmClass;
-use panic_persist as _;
 
 /// What the build has at the places a bench build adds to the node: the
 /// bench's commands, logs and timings (`bench.rs`), or nothing
@@ -118,8 +117,7 @@ async fn main(spawner: Spawner) {
     // spawned before then, the log's with its console among them, would
     // otherwise read them unset.
     bark_parts::start::cache();
-    // Read before anything else can panic or fault and overwrite them.
-    let previous_panic = panic_persist::get_panic_message_utf8();
+    // Read before anything else can fault and overwrite it.
     let previous_fault = bark_parts::fault::previous();
     let cause = bark_parts::fault::read_cause();
     // What the RAM kept across the reset, taken as the cause is, before
@@ -150,7 +148,7 @@ async fn main(spawner: Spawner) {
     );
     boot::note(|f| f.protection = Some(protection));
     log_lfclk(clocks.lf_found);
-    bark_parts::start::causes(cause, previous_panic, previous_fault);
+    bark_parts::start::causes(cause, previous_fault);
     boot::note(|f| f.reset = Some(cause));
     spawner.spawn(touch_task().expect("spawned once"));
     // After the 32.768 kHz clock's probe, as the watchdog holds the clock;

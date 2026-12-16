@@ -79,7 +79,7 @@ impl LocalPlane {
         LocalPlane {
             centre,
             north_per_count: UNIT_M as f32,
-            east_per_count: (UNIT_M * libm::cos(lat_rad)) as f32,
+            east_per_count: (UNIT_M * cos_latitude(lat_rad)) as f32,
         }
     }
 
@@ -112,6 +112,22 @@ impl LocalPlane {
     pub fn distance_m(&self, a: Position, b: Position) -> f32 {
         self.point(a).distance_m(self.point(b))
     }
+}
+
+/// The cosine of a latitude in radians, at most a quarter turn either way:
+/// its power series to the 18th power, whose first term left out is under
+/// 4e-15 there. A library's cosine takes any angle, and the reduction of
+/// large ones costs 5 KB of the image.
+fn cos_latitude(x: f64) -> f64 {
+    let x2 = x * x;
+    // 1 - x²/(1·2) (1 - x²/(3·4) (1 - ...)), from the inside out.
+    let mut sum = 1.0;
+    let mut n = 18;
+    while n > 0 {
+        sum = 1.0 - sum * x2 / f64::from(n * (n - 1));
+        n -= 2;
+    }
+    sum
 }
 
 #[cfg(test)]
@@ -188,6 +204,20 @@ mod tests {
     impl Position {
         fn degrees(self) -> (f64, f64) {
             (self.lat_deg(), self.lon_deg())
+        }
+    }
+
+    /// Every 1024th latitude and the two ends give the metres a library's
+    /// cosine gives, to the last bit but one.
+    #[test]
+    fn the_cosine_of_a_latitude_is_a_librarys() {
+        let end = 1i32 << 24;
+        for lat in (-end..=end).step_by(1024) {
+            let x = lat as f64 * UNIT_DEG * (core::f64::consts::PI / 180.0);
+            let (ours, theirs) = (super::cos_latitude(x), libm::cos(x));
+            assert!((ours - theirs).abs() < 1e-14, "{lat}: {ours} {theirs}");
+            let (a, b) = ((UNIT_M * ours) as f32, (UNIT_M * theirs) as f32);
+            assert!(lat.abs() == end || a.to_bits().abs_diff(b.to_bits()) <= 1, "{lat}: {a} {b}");
         }
     }
 

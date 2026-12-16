@@ -121,10 +121,13 @@ The firmware and the loader, each its own workspace, so that the host
 workspace never cross-compiles:
 
 ```
-rustup target add thumbv7em-none-eabihf
-(cd bark-fw && cargo build --release)
+(cd bark-fw && RUSTC_BOOTSTRAP=1 cargo build --release)
 (cd bark-loader && cargo build --release)
 ```
+
+`rustup` fetches the compiler each names (`rust-toolchain.toml`). The
+variable lets that stable compiler take the options that make a panic a
+trap (`bark-fw/.cargo/config.toml`); every build of the firmware needs it.
 
 A build for the bench alone, which also takes images signed by the bench
 key, is made with `BARK_BENCH_ONLY=1`

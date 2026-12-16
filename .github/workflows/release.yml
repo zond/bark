@@ -158,15 +158,17 @@ jobs:
       # BARK_LON: a released node takes its place from its GPS or from the
       # phone, never from the build.
       BARK_IMAGE_VERSION: ${{ needs.version.outputs.n }}
+      # A panic in the firmware is a trap (bark-fw/.cargo/config.toml).
+      RUSTC_BOOTSTRAP: "1"
       ELF: target/thumbv7em-none-eabihf/release/bark-fw
       CONSOLE_ELF: target/thumbv7em-none-eabihf/release/bark-console
       LOADER: ../bark-loader/target/thumbv7em-none-eabihf/release/bark-loader
     steps:
       - uses: actions/checkout@v7
 
-      - uses: dtolnay/rust-toolchain@stable
-        with:
-          targets: thumbv7em-none-eabihf
+      # The compiler the firmware and the loader name, rust-toolchain.toml.
+      - run: rustup toolchain install
+        working-directory: bark-fw
 
       # Two workspaces, each its own target directory: the firmware and the
       # loader are not members of the host workspace (DEVELOPING.md, "Building").
