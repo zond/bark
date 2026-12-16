@@ -241,10 +241,14 @@ fn everywhere(start: &Start, back: bool, a: &[u8], b: &[u8], when: When, gone: G
                 break;
             }
         }
-        // A swap the chip was gone for before it began is cancelled: the
-        // running image stays, and nothing was moved.
+        // A swap the chip failed in before its first copy was marked done
+        // is cancelled: the running image stays as it was.
         if !back && boots.contains(&Ok(Boot::Refused(Refusal::Chip))) {
-            assert_eq!(boots.last(), Some(&Ok(Boot::Normal)), "{what}");
+            assert!(
+                matches!(boots.last(), Some(Ok(Boot::Refused(_) | Boot::Normal))),
+                "{what}: {boots:?}"
+            );
+            assert_eq!(active_on(&flash, a.len()), a, "{what}");
             continue;
         }
         assert_eq!(boots.last(), Some(&Ok(done)), "{what}: {boots:?}");
@@ -448,7 +452,13 @@ fn a_dropped_rail_never_lets_a_wrong_image_boot() {
                     break;
                 }
             }
-            assert_eq!(last, Some(done), "back {back}, round {round}");
+            // A rail fallen before the swap's first copy was marked done
+            // cancels the swap.
+            let cancelled = !back && last == Some(Boot::Refused(Refusal::Chip));
+            assert!(
+                last == Some(done) || cancelled,
+                "back {back}, round {round}: {last:?}"
+            );
             let noted = recorded(&flash).unwrap()[usize::from(back)].unwrap();
             assert!(matches!(noted.stop, Stop::Rail | Stop::RailWhile));
             if let Some(f) = noted.fell {
@@ -496,13 +506,17 @@ fn a_round_under_the_rail_loader(holds: bool) {
                     &std::format!("round {round}: {seen:x?}"),
                 );
             }
-            if boot == Ok(Boot::Reverted) {
+            // The round ends swapped back, or with the swap cancelled by a
+            // rail fallen before its first copy was marked done.
+            if matches!(boot, Ok(Boot::Reverted | Boot::Refused(Refusal::Chip))) {
                 break;
             }
         }
-        assert_eq!(
-            seen.last().map(|s| s.1),
-            Some(Ok(Boot::Reverted)),
+        assert!(
+            matches!(
+                seen.last().map(|s| s.1),
+                Some(Ok(Boot::Reverted | Boot::Refused(Refusal::Chip)))
+            ),
             "round {round}: {seen:x?}"
         );
     }

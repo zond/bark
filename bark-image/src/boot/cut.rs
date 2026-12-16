@@ -896,7 +896,13 @@ where
     // A chosen moment counts from the boot's first operation, the
     // record's word among them, as the host test counts.
     arm_chosen(internal, plan)?;
-    let boot = prepare_with(internal, external, page, |i| arm(i, plan));
+    let boot = prepare_with(
+        internal,
+        external,
+        page,
+        |i| arm(i, plan),
+        || plan.fell().is_some(),
+    );
     plan.armed.set(None);
     match plan.fell() {
         Some((phase, fell)) => {
@@ -918,7 +924,8 @@ pub fn prepare_railed<I: NorFlash, E: NorFlash>(
     page: &mut [u8; PAGE as usize],
     plan: &Plan,
 ) -> Result<Boot, FlashError> {
-    let boot = prepare_with(internal, external, page, |i| arm(i, plan));
+    // A rail dropped is a chip silent, not a power cut.
+    let boot = prepare_with(internal, external, page, |i| arm(i, plan), || false);
     plan.armed.set(None);
     if let Some((phase, fell)) = plan.fell() {
         write_word(internal, at_of(phase) + 4, fell.encode())?;
