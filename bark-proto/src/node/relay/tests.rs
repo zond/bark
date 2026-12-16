@@ -4080,6 +4080,115 @@ fn a_set_aside_message_goes_back_when_the_application_stops_taking() {
     assert!(r.queue.iter().any(|o| o.held() && o.msg_id() == aside));
 }
 
+/// A DATA for this node whose take was decided before its application
+/// stopped taking messages is placed in the inbox once its ACK has gone:
+/// the flag decides only on reception (spec "The ACK", "Receiving DATA").
+#[test]
+fn a_take_decided_before_the_application_stops_taking_is_placed() {
+    use crate::event::AppEvent;
+    use crate::wire::Data;
+    let (mut r, mut now, _) = with_every_neighbour_banned();
+    let me = (r.id(), r.config.node.position);
+    let payload = [9u8; 8];
+    let d = Data {
+        wrong: 0,
+        sender_home: Channel::new(5).unwrap(),
+        dst_hop: r.id(),
+        src_hop: name(1),
+        dst_pos: me.1,
+        dst_id: me.0,
+        hops: 1,
+        payload: &payload,
+    };
+    let id = d.msg_id();
+    let f = mac::frame(&Packet::Data(d), r.home, MIN_PREAMBLE_SYMBOLS).unwrap();
+    let event = Event::Received {
+        channel: r.home,
+        rssi_dbm: -80,
+        snr_db: 10,
+        bytes: &f.bytes[..f.len as usize],
+    };
+    let mut pending = Vec::new();
+    r.handle(event, now, &mut |a| {
+        if matches!(a, Action::Lbt(_) | Action::Rssi(_) | Action::Transmit(_)) {
+            pending.push(a);
+        }
+    });
+    // Between the decision and the ACK.
+    command(&mut r, now, AppCommand::TakesMessages(false));
+    let (mut arrived, mut dropped, mut acked) = (false, false, None);
+    let until = now + Duration::from_millis(100);
+    drive_all(&mut r, &mut now, until, pending, &mut |_, a| match a {
+        Action::App(AppEvent::Message { msg_id }) if msg_id == id => arrived = true,
+        Action::Trace(Trace::Dropped { msg_id, .. }) if msg_id == id => dropped = true,
+        Action::Transmit(f) => {
+            if let Ok(Packet::Ack(ack)) = Packet::decode(f.payload()) {
+                if ack.msg_id == id.wire() {
+                    acked = Some(ack.outcome);
+                }
+            }
+        }
+        _ => {}
+    });
+    assert_eq!(acked, Some(Outcome::Taken));
+    assert!(arrived && !dropped, "arrived {arrived}, dropped {dropped}");
+    assert_eq!(r.inbox().map(|(m, _)| m), Some(id));
+}
+
+/// A relay with its delivery queue full holds its application's message
+/// for a node it owns set aside. A DATA from the air for that node, which
+/// arrives as one place comes free, is refused for it; with two free, it
+/// takes the second, and the set-aside message the first (spec "Delivery
+/// queue", "Receiving DATA").
+#[test]
+fn a_data_for_the_delivery_queue_is_taken_only_beyond_the_set_aside_place() {
+    use crate::tables::delivery::{Queued, DELIVERY_QUEUE};
+    let (mut r, mut now, _) = with_every_neighbour_banned();
+    now += r.config.numbers.delivery_ttl;
+    let t = now;
+    drive(&mut r, &mut now, t);
+    let at = r.config.node.position;
+    let leaf = NodeId([7; 6]);
+    for k in 0..DELIVERY_QUEUE as u32 {
+        let q = Queued::new(MsgId::test(k), at, NodeId([8; 6]), &[1], now).unwrap();
+        r.delivery.push(q);
+    }
+    assert!(r.accepts_send(now));
+    let send = AppCommand::Send {
+        dst_pos: at,
+        dst_id: leaf,
+        payload: b"aside",
+        tag: 3,
+    };
+    assert!(command(&mut r, now, send).is_empty());
+    let aside = MsgId::of(at, leaf, b"aside");
+    assert!(r.queue.iter().any(|o| o.held() && o.msg_id() == aside));
+    // One place free: it is the set-aside message's.
+    r.delivery.remove(MsgId::test(0));
+    let o = offer_mine(&mut r, &mut now, (leaf, at), 1);
+    assert_eq!(o.refused, Some(Refused::DeliveryFull));
+    assert!(r.delivery.iter().any(|q| q.msg_id == aside));
+    assert!(r.delivery.iter().all(|q| q.msg_id != o.id));
+    // Set aside again, and two places free: the DATA takes the second.
+    let again = AppCommand::Send {
+        dst_pos: at,
+        dst_id: leaf,
+        payload: b"again",
+        tag: 3,
+    };
+    let t = now + Duration::from_secs(2);
+    drive(&mut r, &mut now, t);
+    assert!(command(&mut r, now, again).is_empty());
+    let again = MsgId::of(at, leaf, b"again");
+    assert!(r.queue.iter().any(|o| o.held() && o.msg_id() == again));
+    r.delivery.remove(MsgId::test(1));
+    r.delivery.remove(MsgId::test(2));
+    let o = offer_mine(&mut r, &mut now, (leaf, at), 2);
+    assert_eq!(o.outcome, Some(Outcome::Taken));
+    assert!(r.delivery.iter().any(|q| q.msg_id == again));
+    assert!(r.delivery.iter().any(|q| q.msg_id == o.id));
+}
+
 /// A node turning sleepy keeps its application's message set aside for
 /// the inbox set aside: it still ends here (spec "Sleepy nodes", Turning
 /// sleepy).
