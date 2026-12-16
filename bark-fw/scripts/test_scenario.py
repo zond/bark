@@ -5,12 +5,15 @@ for each board, run.json and actions.jsonl."""
 
 from __future__ import annotations
 
+import itertools
 import json
 import re
 import sys
 import tempfile
 import unittest
 from pathlib import Path
+from types import SimpleNamespace
+from unittest import mock
 
 sys.dont_write_bytecode = True
 HERE = Path(__file__).resolve().parent
@@ -415,6 +418,45 @@ class SeenAt(unittest.TestCase):
         self.assertIn("seen_at, no board D",
                       bad(f'duration_s = 1\n{BOARDS}[[pass]]\nboard = "A"\nline = "(?P<v>x)"\n'
                           'seen_at = { boards = ["D"], line = "(?P<v>x)" }\n'))
+
+
+class StaySilent(unittest.TestCase):
+    """A board that leaves its bootloader is put back, and voids the run
+    once it has begun."""
+
+    def live(self, seen):
+        """A runner whose ports are, look after look, those of `seen`."""
+        l = scenario.Live.__new__(scenario.Live)
+        l.s = SimpleNamespace(boards=[SimpleNamespace(name="A", silent=False), SimpleNamespace(name="X", silent=True)])
+        l.ids = {"A": "a" * 12, "X": "b" * 12}
+        l.said, l.put_back, l.woken = [], [], set()
+        l.say = l.said.append
+        l.silence = lambda b: l.put_back.append(b.name)
+        looks = iter(seen)
+        self.enterContext(mock.patch.object(scenario.bench, "ports", lambda: next(looks, {})))
+        clock = itertools.count()
+        self.enterContext(mock.patch.object(scenario.time, "time", lambda: float(next(clock))))
+        self.enterContext(mock.patch.object(scenario.time, "sleep", lambda _: None))
+        return l
+
+    def test_put_back(self):
+        l = self.live([{}, {}, {"b" * 12: "port"}])
+        l.stay_silent(l.s.boards)
+        self.assertEqual(l.put_back, ["X"])
+
+    def test_given_up(self):
+        l = self.live([{"b" * 12: "port"}] * 100)
+        with self.assertRaises(SystemExit):
+            l.stay_silent(l.s.boards)
+        self.assertEqual(len(l.put_back), scenario.SILENT_TRIES)
+
+    def test_void(self):
+        self.live([{"a" * 12: "port"}]).all_quiet()
+        with self.assertRaises(SystemExit):
+            self.live([{"b" * 12: "port"}]).all_quiet()
+        woken = self.live([{"b" * 12: "port"}])
+        woken.woken.add("X")
+        woken.all_quiet()
 
 
 if __name__ == "__main__":

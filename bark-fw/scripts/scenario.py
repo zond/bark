@@ -134,6 +134,10 @@ NOWHERE_M = 2000.0
 # boot, and the first 10 s report, which repeats the banner's version for a
 # host that reopened the port late (bark-fw/src/boot.rs); with room.
 BOOT_S = 60.0
+# A board sent to its bootloader has been seen to run its image again 5 s
+# later (a89b, 2026-12-16): watched twice as long, and put back twice.
+SILENT_S = 10.0
+SILENT_TRIES = 3
 # A board answers `forget` within a second of reading it, and a second
 # boot comes within 3 s of the first; said at most four times.
 FORGET_S = 15.0
@@ -698,6 +702,7 @@ class Live:
 
     def __init__(self, s: Scenario, ids: dict[str, str], out: Path, built: dict[str, bench.Built]):
         self.s, self.ids, self.out, self.built = s, ids, out, built
+        self.woken: set[str] = set()  # boards an image was copied to
         self.vars = board_vars(ids, {k: v.version for k, v in built.items()}, s.boards)
         self.record = open(out / "actions.jsonl", "a", buffering=1)
         self.label = {node: label for label, node in ids.items()}
@@ -751,6 +756,7 @@ class Live:
         else:
             # Noted once copied: the judge reads the board's log from here,
             # and the old image's last lines come before it.
+            self.woken.add(label)
             bench.on(node, self.built[label].uf2)
             self.note(board=label, do=do, name=name, resets=True)
 
@@ -758,6 +764,36 @@ class Live:
         """Into the bootloader, unless it is there already."""
         if self.ids[b.name] in bench.ports():
             self.reset(b.name, "off")
+
+    def stay_silent(self, boards: list[Board]) -> None:
+        """Wait until every board has stayed in its bootloader for
+        `SILENT_S`; one that left it, its image running again, is put back."""
+        since = time.time()
+        for _ in range(SILENT_TRIES):
+            while time.time() < since + SILENT_S:
+                time.sleep(0.2)
+                back = self.awake(boards)
+                if back:
+                    break
+            else:
+                return
+            for b in back:
+                self.say(f"{b.name}: left its bootloader; put back")
+                self.silence(b)
+            since = time.time()
+        sys.exit(f"boards leave their bootloader: {SILENT_TRIES} tries")
+
+    def all_quiet(self) -> None:
+        """End the run if a board it keeps silent runs: it is heard by the
+        others, and the run shows nothing."""
+        back = self.awake([b for b in self.s.boards if b.silent and b.name not in self.woken])
+        if back:
+            sys.exit(f"{back[0].name}: kept silent, but its image runs; the run is void")
+
+    def awake(self, boards: list[Board]) -> list[Board]:
+        """Those of `boards` whose image runs."""
+        ports = bench.ports()
+        return [b for b in boards if self.ids[b.name] in ports]
 
     def flash(self, b: Board) -> None:
         """The board's UF2 copied to its bootloader, and its version read."""
@@ -913,6 +949,7 @@ def run_cmd(a: argparse.Namespace) -> None:
         # together.
         for b in s.boards:
             live.silence(b)
+        live.stay_silent(s.boards)
         for b in s.boards:
             if not b.silent:
                 live.forget(b)
@@ -928,12 +965,14 @@ def run_cmd(a: argparse.Namespace) -> None:
         for at, action, board, n in timeline(s):
             while time.time() < start + min(at, s.duration_s):
                 live.on_boot()
+                live.all_quiet()
                 time.sleep(0.2)
             if at > s.duration_s:
                 break
             live.act(action, board, n)
         while time.time() < start + s.duration_s:
             live.on_boot()
+            live.all_quiet()
             time.sleep(0.2)
     finally:
         meta["end"] = time.time()
