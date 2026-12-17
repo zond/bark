@@ -1,4 +1,6 @@
 //! GATT server and client implementation.
+// Most imports serve the client too, which `gatt-client` leaves out.
+#![cfg_attr(not(feature = "gatt-client"), allow(unused_imports))]
 use core::cell::RefCell;
 use core::future::Future;
 use core::marker::PhantomData;
@@ -956,7 +958,7 @@ pub(crate) fn assemble<'stack, P: PacketPool>(
     let mut tx = P::allocate().ok_or(Error::OutOfMemory)?;
     let mut w = WriteCursor::new(tx.as_mut());
     let (mut header, mut data) = w.split(4)?;
-    data.write(Att::Server(att))?;
+    data.write(att)?;
 
     let mtu = conn.get_att_mtu();
     data.truncate(mtu as usize);
@@ -1018,12 +1020,14 @@ impl<P: PacketPool> Drop for Reply<'_, P> {
     }
 }
 
+#[cfg(feature = "gatt-client")]
 /// Notification listener for GATT client.
 pub struct NotificationListener<'lst, const MTU: usize> {
     handle: Option<u16>,
     listener: pubsub::DynSubscriber<'lst, Notification<MTU>>,
 }
 
+#[cfg(feature = "gatt-client")]
 impl<'lst, const MTU: usize> NotificationListener<'lst, MTU> {
     #[allow(clippy::should_implement_trait)]
     /// Get the next (len: u16, Packet) tuple from the rx queue
@@ -1038,13 +1042,17 @@ impl<'lst, const MTU: usize> NotificationListener<'lst, MTU> {
     }
 }
 
+#[cfg(feature = "gatt-client")]
 const MAX_NOTIF: usize = config::GATT_CLIENT_NOTIFICATION_MAX_SUBSCRIBERS;
+#[cfg(feature = "gatt-client")]
 const NOTIF_QSIZE: usize = config::GATT_CLIENT_NOTIFICATION_QUEUE_SIZE;
+#[cfg(feature = "gatt-client")]
 const NOTIF_MTU: usize = config::GATT_CLIENT_NOTIFICATION_MTU;
 
 /// BT Core Spec Vol 3, Part F, Section 3.3.3: ATT transaction timeout.
 pub(crate) const ATT_TRANSACTION_TIMEOUT: Duration = Duration::from_secs(30);
 
+#[cfg(feature = "gatt-client")]
 /// A GATT client capable of using the GATT protocol.
 pub struct GattClient<'reference, T: Controller, P: PacketPool, const MAX_SERVICES: usize> {
     known_services: RefCell<Vec<ServiceHandle, MAX_SERVICES>>,
@@ -1056,6 +1064,7 @@ pub struct GattClient<'reference, T: Controller, P: PacketPool, const MAX_SERVIC
     notifications: PubSubChannel<NoopRawMutex, Notification<NOTIF_MTU>, NOTIF_QSIZE, MAX_NOTIF, 1>,
 }
 
+#[cfg(feature = "gatt-client")]
 /// A notification payload.
 #[derive(Debug, PartialEq, Clone)]
 #[cfg_attr(feature = "defmt", derive(defmt::Format))]
@@ -1066,6 +1075,7 @@ pub struct Notification<const MTU: usize> {
     indication: bool,
 }
 
+#[cfg(feature = "gatt-client")]
 impl<const MTU: usize> Notification<MTU> {
     /// The characteristic value handle this notification is for.
     pub fn handle(&self) -> u16 {
@@ -1078,12 +1088,14 @@ impl<const MTU: usize> Notification<MTU> {
     }
 }
 
+#[cfg(feature = "gatt-client")]
 impl<const MTU: usize> AsRef<[u8]> for Notification<MTU> {
     fn as_ref(&self) -> &[u8] {
         &self.data[..self.len]
     }
 }
 
+#[cfg(feature = "gatt-client")]
 /// Handle for a GATT service.
 #[cfg_attr(feature = "defmt", derive(defmt::Format))]
 #[derive(Debug, PartialEq, Eq, Clone)]
@@ -1093,6 +1105,7 @@ pub struct ServiceHandle {
     uuid: Uuid,
 }
 
+#[cfg(feature = "gatt-client")]
 impl ServiceHandle {
     /// Get the attribute handles that belong to this service
     pub fn handle_range(&self) -> core::ops::RangeInclusive<u16> {
@@ -1105,11 +1118,13 @@ impl ServiceHandle {
     }
 }
 
+#[cfg(feature = "gatt-client")]
 pub(crate) struct Response<P> {
     pdu: Pdu<P>,
     handle: ConnHandle,
 }
 
+#[cfg(feature = "gatt-client")]
 /// Trait with behavior for a gatt client.
 pub(crate) trait Client<'d, E, P: PacketPool> {
     /// Perform a gatt request and return the response.
@@ -1117,6 +1132,7 @@ pub(crate) trait Client<'d, E, P: PacketPool> {
     fn command(&self, cmd: AttCmd<'_>) -> impl Future<Output = Result<(), BleHostError<E>>>;
 }
 
+#[cfg(feature = "gatt-client")]
 impl<'reference, T: Controller, P: PacketPool, const MAX_SERVICES: usize> Client<'reference, T::Error, P>
     for GattClient<'reference, T, P, MAX_SERVICES>
 {
@@ -1149,6 +1165,7 @@ impl<'reference, T: Controller, P: PacketPool, const MAX_SERVICES: usize> Client
     }
 }
 
+#[cfg(feature = "gatt-client")]
 impl<'reference, T: Controller, P: PacketPool, const MAX_SERVICES: usize> GattClient<'reference, T, P, MAX_SERVICES> {
     async fn send_att_data(&self, data: Att<'_>) -> Result<(), BleHostError<T::Error>> {
         let header = L2capHeader {
@@ -1167,6 +1184,7 @@ impl<'reference, T: Controller, P: PacketPool, const MAX_SERVICES: usize> GattCl
     }
 }
 
+#[cfg(feature = "gatt-client")]
 impl<'reference, C: Controller, P: PacketPool, const MAX_SERVICES: usize> GattClient<'reference, C, P, MAX_SERVICES> {
     /// Creates a GATT client capable of processing the GATT protocol using the provided table of attributes.
     pub async fn new(

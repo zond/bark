@@ -109,8 +109,8 @@ until the node is carried or a fix is near again.
 ## Implementation notes
 
 **Rust stack:** `embassy-nrf` (nRF52840); the SX1262 driven by
-`bark-driver`'s sequencer, its commands encoded by a vendored copy of
-`lora-phy` (roadmap D4, D88); TrouBLE with the Nordic controller for BLE
+`bark-driver`'s sequencer, its commands encoded in `bark-fw/parts`
+from the datasheet (roadmap D88); TrouBLE with the Nordic controller for BLE
 (D5); the stock UF2 bootloader for flashing (D6), and a loader of our own
 behind it that swaps in a new image and back if it does not confirm itself
 (D79). The protocol core does no I/O of its own and owns its routing and

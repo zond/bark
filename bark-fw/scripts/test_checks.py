@@ -367,11 +367,11 @@ class Anchor(unittest.TestCase):
 
 
 class Clock(unittest.TestCase):
-    def boot(self, ppm: float, hours: float, lfclk: str = "crystal, started in 105 ms",
-             name: str = "c") -> checks.Log:
+    def boot(self, ppm: float, hours: float, lfclk: str = "crystal in 105 ms",
+             name: str = "c", line: str = "boot: lfclk={} display=shown in 2091 ms gps=rest") -> checks.Log:
         """A boot whose uptime runs `ppm` fast of the host's clock, its
-        lines read 1 to 3 ms late."""
-        lines = [(1000.002, 0.3, f"lfclk: {lfclk}")]
+        lines read 1 to 3 ms late, and its clock `lfclk` on `line`."""
+        lines = [(1000.002, 0.3, line.format(lfclk))]
         for i in range(1, int(hours * 360) + 1):
             host = 1000.0 + 10 * i
             lines.append((host + 0.001 + (i % 3) * 0.001, 0.3 + 10 * i * (1 + ppm * 1e-6), f"uptime {10 * i} s"))
@@ -380,6 +380,10 @@ class Clock(unittest.TestCase):
     def test_the_rate_against_the_hosts_clock(self):
         (r,) = checks.rates(self.boot(130, 2))
         self.assertAlmostEqual(r.ppm, 130, delta=1)
+        self.assertEqual(r.lfclk, "crystal in 105 ms")
+
+    def test_the_clock_as_older_firmware_logged_it(self):
+        (r,) = checks.rates(self.boot(130, 2, "crystal, started in 105 ms", line="lfclk: {}"))
         self.assertEqual(r.lfclk, "crystal, started in 105 ms")
 
     def test_boards_alike_far_from_the_host_pass(self):
@@ -387,7 +391,7 @@ class Clock(unittest.TestCase):
         self.assertEqual(checks.clocks([self.boot(114, 2, name="a"), self.boot(130, 2, name="b")]), [])
 
     def test_a_board_on_the_rc_oscillator_fails_against_the_others(self):
-        rc = self.boot(-543, 2, "RC oscillator, calibrated", name="s")
+        rc = self.boot(-543, 2, "rc", name="s")
         got = checks.clocks([self.boot(114, 2, name="a"), self.boot(130, 2, name="b"), rc])
         self.assertEqual(sorted(f.board for f in got), ["a", "b", "s", "s"])
         self.assertTrue(all(f.kind == checks.FAIL for f in got))
@@ -401,7 +405,7 @@ class Clock(unittest.TestCase):
         self.assertEqual(len(checks.clocks([self.boot(-110, 8, name="a"), self.boot(110, 8, name="b")])), 2)
 
     def test_one_board_alone_is_not_judged(self):
-        self.assertEqual(checks.clocks([self.boot(-543, 2, "RC oscillator, calibrated")]), [])
+        self.assertEqual(checks.clocks([self.boot(-543, 2, "rc")]), [])
 
     def test_a_boot_under_an_hour_is_not_judged(self):
         self.assertEqual(checks.rates(self.boot(500, 0.9)), [])

@@ -16,7 +16,7 @@ carried, behind a loader that swaps in new images, which reach a node
 signed from the phone, from its neighbours over the mesh, or over USB.
 A node serves up to eight paired phones and, unless they make it
 private, any other phone as a guest. Releases carry the firmware and
-the app, v53 the latest (Releases, below).
+the app, v54 the latest (Releases, below).
 
 The bench has measured the radio's timings, capture and a still link's
 fading (`docs/bench-*.md`), the swap under resets, pairing, and updates
@@ -74,9 +74,9 @@ bark-log/     no_std: the `log` crate as the firmware and bark-driver call
 bark-sim/     discrete-event simulator and scenario runner (std, host): an
               engine and the parts around it (simulator-design.md,
               "Architecture").
-bark-fw/      T-Echo firmware: embassy-nrf and a vendored lora-phy around
-              bark-driver and bark-proto, and the phone link's BLE stack
-              (TrouBLE over Nordic's controller).
+bark-fw/      T-Echo firmware: embassy-nrf around bark-driver and
+              bark-proto, and the phone link's BLE stack (TrouBLE over
+              Nordic's controller).
               Its own Cargo workspace, cross-compiled. In it,
               `board/` is the board's pins and its external flash on
               them, which the loader uses too; `parts/` what the
@@ -121,10 +121,13 @@ The firmware and the loader, each its own workspace, so that the host
 workspace never cross-compiles:
 
 ```
-rustup target add thumbv7em-none-eabihf
-(cd bark-fw && cargo build --release)
+(cd bark-fw && RUSTC_BOOTSTRAP=1 cargo build --release)
 (cd bark-loader && cargo build --release)
 ```
+
+`rustup` fetches the compiler each names (`rust-toolchain.toml`). The
+variable lets that stable compiler take the options that make a panic a
+trap (`bark-fw/.cargo/config.toml`); every build of the firmware needs it.
 
 A build for the bench alone, which also takes images signed by the bench
 key, is made with `BARK_BENCH_ONLY=1`

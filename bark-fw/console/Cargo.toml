@@ -33,7 +33,6 @@ embassy-sync = "=0.8.0"
 log = { version = "=0.4.34", features = ["max_level_info", "release_max_level_info"] }
 cortex-m = "=0.7.9"
 cortex-m-rt = { version = "=0.7.7", features = ["set-vtor"] }
-panic-persist = { version = "=0.3.0", features = ["utf8"] }
 embedded-storage = "=0.3.2"
 embassy-embedded-hal = "=0.6.0"
 # The critical section alone, the one the node runs under: it masks every

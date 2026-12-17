@@ -413,9 +413,9 @@ pub fn ask_reboot(step: Reboot) -> bool {
                 "update: about to reboot: the node takes no message from its application"
             ),
             Reboot::Closing => {
-                log::info!("update: closing for the reboot: the node sends nothing but its ACKs and the attempt under way")
+                log::info!("update: closing for the reboot: ACKs only")
             }
-            Reboot::Off => log::info!("update: the power allows no swap: open until it does"),
+            Reboot::Off => log::info!("update: no swap on this power; open"),
         }
     }
     sent
@@ -431,7 +431,7 @@ pub async fn yield_to_phone() -> bool {
     match forget().await {
         Some(held) => {
             if held {
-                log::info!("update: the phone's update replaces the image gathered");
+                log::info!("update: the phone's image replaces the one gathered");
             }
             true
         }
@@ -658,7 +658,7 @@ async fn running(flash: &super::Flash) -> Option<(Image, [u8; 4])> {
                 Some(t) => t,
                 None => {
                     log::warn!(
-                        "update: the running image's header proves nothing here ({:?}); it serves none",
+                        "update: the running image's header unproven ({:?}); none served",
                         e
                     );
                     return None;
@@ -727,9 +727,7 @@ async fn running(flash: &super::Flash) -> Option<(Image, [u8; 4])> {
         r.checked.then(|| r.table.image())
     });
     let Some(image) = image else {
-        log::warn!(
-            "update: the running image does not hash to its record's header; it serves none"
-        );
+        log::warn!("update: the running image does not hash to its header; none served");
         RUNNING.lock(|r| *r.borrow_mut() = None);
         return None;
     };
@@ -1062,11 +1060,11 @@ impl Pass {
                 why.text()
             ),
             logic::Gather::NotProven => log::info!(
-                "update: gather of version {} asked, its table not held proven; not answered",
+                "update: gather of version {} asked, table unproven; not answered",
                 i.version
             ),
             logic::Gather::Older => log::warn!(
-                "update: gather of version {} asked while the store gathers a newer one; not answered",
+                "update: gather of version {} asked, a newer gathered; not answered",
                 i.version
             ),
             logic::Gather::Gathers => {
@@ -1077,8 +1075,8 @@ impl Pass {
                 .await;
             }
             logic::Gather::Begin => {
-                let begun = STORE
-                    .lock(|st| SOUGHT.lock(|s| st.borrow_mut().begin(&s.borrow().table)));
+                let begun =
+                    STORE.lock(|st| SOUGHT.lock(|s| st.borrow_mut().begin(&s.borrow().table)));
                 match begun {
                     // Not reached: the store opens before the loop, and
                     // one that could not is not used, nor offered to.
@@ -1454,7 +1452,7 @@ async fn install(internal: &'static SharedFlash, i: &Image, power: Power) -> Res
     match super::commit(&mut staging, power).await {
         Ok(h) => {
             log::info!(
-                "update: version={} length={} whole and checked: the loader swaps it in at the next boot",
+                "update: version={} length={} whole and checked; swapped in at the next boot",
                 h.version,
                 h.length
             );

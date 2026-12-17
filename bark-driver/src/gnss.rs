@@ -34,9 +34,6 @@ const IN_VIEW: usize = USED;
 /// 9600 bps carries.
 pub const OUTPUT: &[u8] = b"$PCAS03,1,0,1,1,1,0,0,0,0,0,,,0,0*02\r\n";
 
-/// Sentence addresses kept for the bench, the kinds the receiver sent.
-const ADDRESSES: usize = 8;
-
 /// The lowest mean C/N0, dB-Hz, of the satellites of a fix that is taken
 /// (spec "Position", O18): the level at which the L76K can still acquire a
 /// satellite, 18 dB below the open sky's 40 dB-Hz
@@ -81,10 +78,6 @@ pub struct Cn0 {
     pub mean: u8,
     /// The highest, dB-Hz; 0 with none.
     pub max: u8,
-    /// Satellites the GSA sentences name as used.
-    pub listed: u8,
-    /// Satellites the GSV sentences report a C/N0 for.
-    pub in_view: u8,
 }
 
 impl Cn0 {
@@ -253,8 +246,6 @@ pub struct Nmea {
     n_seen: usize,
     satellites: u8,
     hdop_tenths: u16,
-    /// The addresses of the sentences taken, in the order first seen.
-    addresses: [[u8; 5]; ADDRESSES],
     /// Sentences dropped for their checksum or their length.
     pub bad: u32,
 }
@@ -272,7 +263,6 @@ impl Default for Nmea {
             n_seen: 0,
             satellites: 0,
             hdop_tenths: 0,
-            addresses: [[0; 5]; ADDRESSES],
             bad: 0,
         }
     }
@@ -468,7 +458,6 @@ impl Nmea {
         if head.len() != 5 {
             return None;
         }
-        self.note(head);
         let (talker, kind) = head.split_at(2);
         let mut f = [&[][..]; 20];
         let mut n = 0;
@@ -546,29 +535,8 @@ impl Nmea {
         }
     }
 
-    /// Note a sentence's address among those seen.
-    fn note(&mut self, head: &[u8]) {
-        if self.addresses.iter().any(|a| a == head) {
-            return;
-        }
-        if let Some(a) = self.addresses.iter_mut().find(|a| a[0] == 0) {
-            a.copy_from_slice(head);
-        }
-    }
-
-    /// The addresses of the sentences taken, such as `GNRMC`, in the
-    /// order first seen.
-    pub fn addresses(&self) -> impl Iterator<Item = &[u8]> + Clone {
-        self.addresses.iter().filter(|a| a[0] != 0).map(|a| &a[..])
-    }
-
     /// The C/N0 of the satellites used, as last reported.
     fn cn0(&self) -> Cn0 {
-        let lists = Cn0 {
-            listed: self.n_used as u8,
-            in_view: self.n_seen as u8,
-            ..Cn0::default()
-        };
         let mut c = Cn0 {
             min: u8::MAX,
             ..Cn0::default()
@@ -586,14 +554,10 @@ impl Nmea {
             }
         }
         if c.count == 0 {
-            return lists;
+            return Cn0::default();
         }
         c.mean = (sum / u32::from(c.count)) as u8;
-        Cn0 {
-            listed: lists.listed,
-            in_view: lists.in_view,
-            ..c
-        }
+        c
     }
 }
 
@@ -647,8 +611,6 @@ mod tests {
                 min: 19,
                 mean: 24,
                 max: 30,
-                listed: 10,
-                in_view: 12,
             },
         };
         let line = FixLine {
@@ -693,8 +655,6 @@ mod tests {
                     min: u8::MAX,
                     mean: u8::MAX,
                     max: u8::MAX,
-                    listed: u8::MAX,
-                    in_view: u8::MAX,
                 },
             },
             position: Position::from_degrees(-90.0, -180.0),
@@ -729,8 +689,6 @@ mod tests {
                 min: 31,
                 mean: 37,
                 max: 44,
-                listed: 5,
-                in_view: 6,
             }
         );
         assert!(f.cn0.real());
@@ -781,12 +739,8 @@ $GPTXT,01,01,01,ANTENNA OPEN*25\r\n";
                 min: 42,
                 mean: 43,
                 max: 44,
-                listed: 4,
-                in_view: 28,
             }
         );
-        let addresses: Vec<_> = n.addresses().collect();
-        assert_eq!(addresses.len(), 8, "every kind noted");
     }
 
     #[test]
@@ -853,8 +807,6 @@ $GPTXT,01,01,01,ANTENNA OPEN*25\r\n";
                 min: 29,
                 mean: 35,
                 max: 41,
-                listed: 6,
-                in_view: 7,
             }
         );
     }
@@ -864,7 +816,6 @@ $GPTXT,01,01,01,ANTENNA OPEN*25\r\n";
         let mut n = <Nmea>::default();
         let f = fixes(&mut n, &four_systems(false))[0];
         assert_eq!(n.bad, 0);
-        assert_eq!(f.cn0.listed, 6);
         // A combined GSA without its system matches by number alone, so
         // its GPS 13 and BeiDou 13 each take the first 13 in view, GPS's.
         assert_eq!(f.cn0.count, 6);

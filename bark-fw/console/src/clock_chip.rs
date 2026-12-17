@@ -11,7 +11,7 @@ use core::fmt;
 
 use bark_fw_logic::clock_chip::{self as chip, Kept, Mark, Registers, MARK_WORDS};
 use bark_fw_logic::reset::Cause;
-use bark_image::layout::PANIC_DUMP;
+use bark_image::layout::SPARE_RAM;
 use bark_parts::clock_chip::wait_us;
 pub use bark_parts::clock_chip::Error;
 use embassy_nrf::gpio::{OutputDrive, Pull};
@@ -302,16 +302,14 @@ async fn sleep_until(clock: &Clock, at: u64) {
 /// every millisecond of the second before one repeats.
 const SEARCH_PHASE_MS: u64 = 137;
 
-/// The kept mark's words: the last of the panic message's region, below
-/// every other use of RAM, which a reset through the board's bootloader
-/// and the loader leaves as it was (`bark_image::layout`, PANIC_DUMP). A
-/// panic message long enough to reach them spoils the mark, which its
-/// check then says. Not GPREGRET or GPREGRET2, which hold a byte each and
+/// The kept mark's words: the last of the RAM nothing else uses, which a
+/// reset through the board's bootloader and the loader leaves as it was
+/// (`bark_image::layout`, SPARE_RAM). Not GPREGRET or GPREGRET2, which hold a byte each and
 /// the first the bootloader's own (`bark_parts::touch`).
 fn mark_words() -> *mut u32 {
     const BYTES: u32 = (4 * MARK_WORDS) as u32;
-    const _: () = assert!(PANIC_DUMP.end().is_multiple_of(4) && PANIC_DUMP.len > 4 * BYTES);
-    (PANIC_DUMP.end() - BYTES) as *mut u32
+    const _: () = assert!(SPARE_RAM.end().is_multiple_of(4) && SPARE_RAM.len > 4 * BYTES);
+    (SPARE_RAM.end() - BYTES) as *mut u32
 }
 
 fn read_mark() -> Kept {

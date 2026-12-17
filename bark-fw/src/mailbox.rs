@@ -145,7 +145,7 @@ pub fn arrive(msg_id: WireId, payload: &[u8]) -> Option<Arrival> {
             ..
         }) => {
             log::info!(
-                "mailbox: fetch id={:08x} taken for record {}, whose home was removed: told so, nothing run",
+                "mailbox: fetch id={:08x} record {}: home removed, nothing run",
                 msg_id.0,
                 person
             );
@@ -155,14 +155,15 @@ pub fn arrive(msg_id: WireId, payload: &[u8]) -> Option<Arrival> {
             person, command, ..
         }) => {
             log::info!(
-                "mailbox: fetch id={:08x} taken for record {}, command {:?}",
+                "mailbox: fetch id={:08x} record {} {:?}",
                 msg_id.0,
                 person,
                 command.map(|c| c.op())
             );
             crate::phones::fetched(person, command);
         }
-        Some(a) => log::info!("mailbox: id={:08x} {:?}", msg_id.0, a),
+        Some(Arrival::Refused) => log::info!("mailbox: id={:08x} refused", msg_id.0),
+        Some(Arrival::Busy) => log::info!("mailbox: id={:08x} busy", msg_id.0),
         None => {}
     }
     a
@@ -237,10 +238,19 @@ async fn work() {
                 }
             };
             if !ok {
-                log::error!(
-                    "mailbox: the flash did not take {:?}; the ring follows it",
-                    op
-                );
+                // The op's offset and length: its bytes would make a long
+                // line and its `Debug` costs flash.
+                match op {
+                    Op::Erase { offset } => log::error!(
+                        "mailbox: the flash did not take the erase at {:#x}; the ring follows it",
+                        offset
+                    ),
+                    Op::Write { offset, len, .. } => log::error!(
+                        "mailbox: the flash did not take {} bytes at {:#x}; the ring follows it",
+                        len,
+                        offset
+                    ),
+                }
             }
             with(|m| m.op_done(ok));
             // A page whose erase failed is read again, a slot a step.

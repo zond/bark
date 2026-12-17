@@ -78,6 +78,9 @@ jobs:
 
       - run: cargo test --workspace
 
+      # The driver's trace lines, which only the bench build writes.
+      - run: cargo test -p bark-driver --features bench
+
   # The firmware and the loader are each their own workspace, outside the
   # host one (DEVELOPING.md, "Building"), so nothing above checks them. Clippy
   # builds each for the board's target, set in their .cargo/config.toml,
@@ -85,13 +88,15 @@ jobs:
   firmware:
     name: Firmware and loader (fmt, clippy)
     runs-on: ubuntu-latest
+    env:
+      # A panic in the firmware is a trap (bark-fw/.cargo/config.toml).
+      RUSTC_BOOTSTRAP: "1"
     steps:
       - uses: actions/checkout@v7
 
-      - uses: dtolnay/rust-toolchain@stable
-        with:
-          targets: thumbv7em-none-eabihf
-          components: rustfmt, clippy
+      # The compiler the firmware and the loader name, rust-toolchain.toml.
+      - run: rustup toolchain install
+        working-directory: bark-fw
 
       - uses: Swatinem/rust-cache@v2
         with:
@@ -117,7 +122,8 @@ jobs:
         working-directory: bark-loader
 
       - name: host tests of the firmware's decisions
-        run: cargo test -p bark-fw-logic --target x86_64-unknown-linux-gnu
+        # Without the variable, as Cargo would build `core` again for the host.
+        run: env -u RUSTC_BOOTSTRAP cargo test -p bark-fw-logic --target x86_64-unknown-linux-gnu
         working-directory: bark-fw
 
       - name: clippy, node

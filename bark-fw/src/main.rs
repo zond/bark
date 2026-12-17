@@ -46,7 +46,6 @@ use embassy_nrf::config::{Config, HfclkSource};
 use embassy_nrf::usb::vbus_detect;
 use embassy_nrf::{bind_interrupts, peripherals, spim, usb};
 use embassy_usb::class::cdc_acm::CdcAcmClass;
-use panic_persist as _;
 
 /// What the build has at the places a bench build adds to the node: the
 /// bench's commands, logs and timings (`bench.rs`), or nothing
@@ -118,8 +117,7 @@ async fn main(spawner: Spawner) {
     // spawned before then, the log's with its console among them, would
     // otherwise read them unset.
     bark_parts::start::cache();
-    // Read before anything else can panic or fault and overwrite them.
-    let previous_panic = panic_persist::get_panic_message_utf8();
+    // Read before anything else can fault and overwrite it.
     let previous_fault = bark_parts::fault::previous();
     let cause = bark_parts::fault::read_cause();
     // What the RAM kept across the reset, taken as the cause is, before
@@ -149,8 +147,7 @@ async fn main(spawner: Spawner) {
         core::str::from_utf8(hex).expect("hex digits are ASCII"),
     );
     boot::note(|f| f.protection = Some(protection));
-    log_lfclk(clocks.lf_found);
-    bark_parts::start::causes(cause, previous_panic, previous_fault);
+    bark_parts::start::fault(previous_fault);
     boot::note(|f| f.reset = Some(cause));
     spawner.spawn(touch_task().expect("spawned once"));
     // After the 32.768 kHz clock's probe, as the watchdog holds the clock;
@@ -279,24 +276,6 @@ fn start_usb_and_log(
     }
     spawner.spawn(log_sink(class).expect("spawned once"));
     hex
-}
-
-/// The 32.768 kHz clock's source and how it got there, so that one boot
-/// says whether the crystal runs (`bark_image::lfclk`).
-fn log_lfclk(found: lfclk::Found) {
-    use lfclk::Source::{Crystal, Rc};
-    match (found.source, found.started_ms, found.held) {
-        (Crystal, Some(ms), Some(Rc)) => log::info!(
-            "lfclk: crystal, started in {} ms, moved from the RC oscillator the watchdog held",
-            ms
-        ),
-        (Crystal, Some(ms), _) => log::info!("lfclk: crystal, started in {} ms", ms),
-        (Crystal, None, _) => log::info!("lfclk: crystal, already running under the watchdog"),
-        (Rc, _, None) => log::warn!("lfclk: no crystal started; RC oscillator, calibrated"),
-        (Rc, _, Some(_)) => {
-            log::warn!("lfclk: no crystal started under the watchdog; RC oscillator, calibrated")
-        }
-    }
 }
 
 /// What the node takes of the chip beside the board's pins and its

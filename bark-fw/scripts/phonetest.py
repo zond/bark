@@ -272,13 +272,14 @@ def build(a: argparse.Namespace) -> None:
 
 
 def prepare(phone: Phone, a: argparse.Namespace) -> None:
-    out = phone.run("install", "-r", "-t", str(APK), check=False)
-    if "Success" not in out:
+    try:
+        # -d: a test build's number is below that of an app built to be used.
+        phone.run("install", "-r", "-d", "-t", str(APK))
+    except RuntimeError as e:
         # Never uninstalled: that would delete the person's identity.
         sys.exit(
-            f"installing failed: {out.strip()}\nAn app signed with another key is "
-            "installed (a release build?). Back up its words, uninstall it by hand, "
-            "and run again."
+            f"installing failed: {e}\nIf the app installed has another key (a release "
+            "build's), back up its words, uninstall it by hand, and run again."
         )
     for p in PERMISSIONS:
         phone.shell(f"pm grant {PACKAGE} {p}", check=False)

@@ -604,7 +604,9 @@ RATE_END_S = 60.0
 # (±2 %, nRF52840 Product Specification, LFRC): lines the host read
 # long after the board logged them, a capture that was not live.
 RATE_IMPOSSIBLE_PPM = 50_000
-LFCLK = re.compile(r"^lfclk: (.*)$")
+# The 32.768 kHz clock as the boot's facts give it (`src/boot.rs`), or as
+# older firmware logged it on a line of its own.
+LFCLK = re.compile(r"^(?:boot: lfclk=(.*?) display=|lfclk: (.*)$)")
 
 
 @dataclass
@@ -637,7 +639,7 @@ def rates(log: Log) -> list[Rate]:
         if abs(ppm) > RATE_IMPOSSIBLE_PPM:
             continue
         bound = 2 * (LOG_DRAIN_S + 0.001) / span * 1e6
-        lf = next((m.group(1) for x in boot.lines if (m := LFCLK.match(x.text))), None)
+        lf = next((m.group(1) or m.group(2) for x in boot.lines if (m := LFCLK.match(x.text))), None)
         out.append(Rate(boot, ppm, span, bound, lf))
     return out
 

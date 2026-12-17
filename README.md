@@ -57,7 +57,7 @@ replacement for your usual messenger.
 ## Status (2026-12-16)
 
 The node software, the Android app and a simulator of a whole city's
-network are written, and releases are published; v53 is the latest. A
+network are written, and releases are published; v54 is the latest. A
 few nodes run it on a bench and on a roof, and the bench's nodes
 update themselves over the radio. The next release goes first to
 neighbours in Sweden.

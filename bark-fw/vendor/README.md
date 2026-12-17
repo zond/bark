@@ -1,44 +1,5 @@
 # Vendored crates
 
-## lora-phy
-
-The SX1262 driver, copied from https://github.com/lora-rs/lora-rs, directory
-`lora-phy`, at revision `7a9c2ec4f6f926cae053ea8f7095dcf77e5d4185` (2026-10-06).
-Licensed MIT or Apache-2.0, at the user's choice; both licence texts are in the
-directory.
-
-It is a copy, not a git dependency, because the firmware needs a change the
-library does not offer (roadmap D20). Changes from the upstream revision:
-
-- `Cargo.toml`: `lora-modulation` and `lorawan-device`, which upstream takes from
-  sibling directories, come from the same git revision.
-- `src/sx126x/mod.rs`: two fields in `Config`. `tcxo_delay_us` replaces the fixed
-  10 ms TCXO start (`BRD_TCXO_WAKEUP_TIME`). `standby_xosc` makes the chip idle in
-  STDBY_XOSC instead of STDBY_RC once its clock is configured, end TX and RX there
-  (SetRxTxFallbackMode), and return there after image calibration, which runs from
-  STDBY_RC. With `standby_xosc: false` and `tcxo_delay_us: 10_000` the driver sends
-  the same commands as upstream; the upstream tests pass with those values.
-- `src/sx126x/mod.rs`, duty-cycled receive (`RxMode::DutyCycle`): the chip is put in
-  STDBY_RC before SetRxDutyCycle, the mode the datasheet starts the cycle from
-  (§13.1.7), and the receive timer is not stopped at a preamble, so that the chip's own
-  bound on the wait for the header applies (§13.1.6, §13.1.7). Other receive modes send
-  the same commands as before.
-
-- `src/sx126x/mod.rs`, an `impl Sx126x` block of one-command methods (`standby`,
-  `tcxo`, `device_errors`, `rx_continuous`, `start_cad`, `irq_status`, ...) and
-  `iv_mut`, for a caller that keeps track of what the chip holds and sends only what
-  changes (`bark-driver/src/sx1262.rs`, roadmap D88). They add to the crate and change
-  nothing in it.
-
-- `src/mod_params.rs`: `RadioError` implements `Display`, the text its `Debug`
-  writes, which the firmware's log uses: the derived `Debug` and the formatter's
-  tuple builder it alone needed cost 380 B more of flash. It adds to the crate
-  and changes nothing in it.
-
-To move to a newer upstream revision: replace the directory with that revision's
-`lora-phy`, reapply the changes listed here, and review the upstream diff as for
-any driver update.
-
 ## trouble-host
 
 The BLE host, version 0.8.0 as published on crates.io, which is
@@ -111,13 +72,63 @@ without the `central` feature, 6 KB the image has no room for
 - `src/packet_pool.rs`: a buffer of the pool is marked taken rather than
   free, so that a new pool is all zeros and the default pool's static needs
   no initial value in flash: 4 024 B of flash less, the same RAM.
+- `src/host.rs`: the receive loop handles only the LE events the host
+  unmasks (Bluetooth Core Vol 4 Part E §7.8.1), which are all a controller
+  sends: LE Connection Rate Change only with `shorter-connection-intervals`
+  and LE Remote Connection Parameter Request only with
+  `connection-params-update`, the features that unmask them, and LE Frame
+  Space Update Complete, which no feature unmasks, not at all. 1 096 B of
+  flash less. LE Connection Complete is neither unmasked nor handled: LE
+  Enhanced Connection Complete, which is, takes its place (Vol 4 Part E
+  §7.7.65.10), and the nRF's controller sends it
+  (`nrf-sdc-sys`, `sdc_hci_cmd_le.h`). 800 B of flash less.
+- `src/channel_manager.rs`: without `central`, an L2CAP Connection
+  Parameter Update Request is answered with Command Reject without looking
+  up the link's role, which is never central: only a central takes the
+  request (Vol 3 Part A §4.20). 632 B of flash less.
+- `Cargo.toml` and `src/channel_manager.rs`: a feature, `l2cap-channels`,
+  among the defaults, for L2CAP's connection-oriented channels (Vol 3
+  Part A §10). Without it the host has no slot for one, whatever room its
+  resources hold, and the compiler sees that: a channel a peer names is
+  unknown and its request for one is refused, as with no room, and the
+  code that serves a channel is left out. The firmware, which has no room
+  for one, builds without it: 2 600 B of flash less. The channel manager's
+  test opens channels and runs only with the feature.
+- `src/attribute.rs`: a characteristic's attributes are pushed into the
+  table by a function apart from the value's type
+  (`ServiceBuilder::push_characteristic`), which the table builder of each
+  type had inlined: 1 104 B of flash less for the firmware's table. So
+  are a characteristic's permissions set and its last handle read
+  (`AttributeTable::set_read_permission`, `set_write_permission`,
+  `last_handle`): 544 B less; and a value's storage made
+  (`AttributeData::stored`, `small`): 520 B less.
+- `src/att.rs`, `src/gatt.rs` and `src/host.rs`: what a server sends, its
+  own PDUs and the confirmation of an indication, is encoded as those
+  types (`AttServer`, `AttCfm`) rather than through `Att`, whose encoding
+  holds the client's requests too, which then only a GATT client links
+  in. The bytes sent are the same: 536 B of flash less.
+- `Cargo.toml`, `src/gatt.rs`, `src/connection.rs`,
+  `src/connection_manager.rs` and `src/host.rs`: a feature, `gatt-client`,
+  among the defaults, for the GATT client. Without it a link has no queue
+  for the client's PDUs, and a server PDU from the peer, which answers no
+  request the node sent, is dropped, but for an indication, which is
+  still confirmed (Vol 3 Part F §3.4.7.2), and an MTU exchange's response,
+  whose MTU is still taken. The firmware builds without it: 280 B of flash
+  and 1 504 B of static RAM less.
+- `src/attribute.rs`: `Characteristic::notify` returns `notify_raw`'s
+  future rather than an async function's of its own around it, one for
+  each value type: 264 B of flash less for the firmware's three.
+- `src/att.rs`: a list response (Find By Type Value, Find Information,
+  Read By Type, Read By Group Type), which only decoding makes, is
+  encoded as the bytes it was decoded from rather than item by item; a
+  test in `att.rs` checks both give the same bytes. 816 B of flash less.
 - The unit tests of `pairing` and `pairing::peripheral` pair against the
   central's side, so they run only with `central`.
 
-The tests: `cargo test --lib --features security` runs all 65, and
+The tests: `cargo test --lib --features security` runs all 66, and
 `cargo test --lib --no-default-features --features
 peripheral,gatt,derive,default-packet-pool,security` the 50 without
-`central`. The integration tests in `tests/` do not build with
+`central` and `l2cap-channels`. The integration tests in `tests/` do not build with
 `security`, as published.
 
 To move to a newer version: replace the directory with that version's published

@@ -346,6 +346,16 @@ pub enum LbtRead {
     After,
 }
 
+/// `inside` or `after`, for the log, where `Debug` would cost flash.
+impl core::fmt::Display for LbtRead {
+    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+        f.write_str(match self {
+            LbtRead::Inside => "inside",
+            LbtRead::After => "after",
+        })
+    }
+}
+
 /// The phases of a listen-before-talk, for the console and the bench.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct LbtTiming {
@@ -457,18 +467,6 @@ pub enum Start {
         /// The delay programmed.
         delay: Duration,
     },
-}
-
-/// `, gap N us` for a restart's log line, nothing for a cold start's.
-struct Gap(Option<Duration>);
-
-impl core::fmt::Display for Gap {
-    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
-        match self.0 {
-            Some(g) => write!(f, ", gap {} us", g.as_micros()),
-            None => Ok(()),
-        }
-    }
 }
 
 /// Which delay a search probes.
@@ -636,10 +634,9 @@ impl<C: Chip, K: Clock> Sx1262<C, K> {
                 // one: a TCXO's frequency settles after it starts.
                 self.set_tcxo(tcxo::MAX).await?;
                 self.held.note(self.chip.calibrate().await)?;
-                let (errors, _) = self.held.note(self.chip.errors().await)?;
+                let (errors, _) = self.take_errors().await?;
                 if errors != 0 {
                     log::warn!("radio: calibration errors {:#x}", errors);
-                    self.held.note(self.chip.clear_errors().await)?;
                 }
                 self.last_start = Start::Running;
                 self.unread = Start::Running;
@@ -686,10 +683,7 @@ impl<C: Chip, K: Clock> Sx1262<C, K> {
             self.held.note(self.chip.wake().await)?;
         }
         self.held.note(self.chip.standby(false).await)?;
-        let (errors, status) = self.held.note(self.chip.errors().await)?;
-        if errors != 0 {
-            self.held.note(self.chip.clear_errors().await)?;
-        }
+        let (errors, status) = self.take_errors().await?;
         if status::mode(status) != status::STBY_RC {
             self.held = Held::UNKNOWN;
             return Err(Error::NotStandby(status));
@@ -725,8 +719,7 @@ impl<C: Chip, K: Clock> Sx1262<C, K> {
             Mode::Sniff => self.leave_cycle().await?,
             _ => return Ok(()),
         }
-        let flags = self.held.note(self.chip.irq_status().await)?;
-        self.held.note(self.chip.clear_irq().await)?;
+        let flags = self.take_flags().await?;
         if flags & (irq::RX_DONE | irq::CRC_ERR | irq::HEADER_ERR) == irq::RX_DONE {
             *match why {
                 Left::Moving => &mut self.stats.lost_moving,
@@ -751,6 +744,37 @@ impl<C: Chip, K: Clock> Sx1262<C, K> {
         }
         debug_assert_eq!(self.held.mode, Mode::StandbyRc);
         Ok(())
+    }
+
+    /// The interrupt flags, read and cleared.
+    async fn take_flags(&mut self) -> Result<u16, Error<C::Error>> {
+        let flags = self.held.note(self.chip.irq_status().await)?;
+        self.held.note(self.chip.clear_irq().await)?;
+        Ok(flags)
+    }
+
+    /// The end of an operation that lasts `takes`: its interrupt, for
+    /// [`IRQ_SLACK`] more at most, and its flags, read and cleared, which
+    /// must hold `done`.
+    async fn finish(&mut self, takes: Duration, done: u16) -> Result<u16, Error<C::Error>> {
+        self.held
+            .note(self.chip.await_irq(Some(takes + IRQ_SLACK)).await)?;
+        let flags = self.take_flags().await?;
+        if flags & done == 0 {
+            self.held = Held::UNKNOWN;
+            return Err(Error::NotDone(flags));
+        }
+        Ok(flags)
+    }
+
+    /// The error word and the status byte read with it, the word cleared
+    /// if any bit is set.
+    async fn take_errors(&mut self) -> Result<(u16, u8), Error<C::Error>> {
+        let (errors, status) = self.held.note(self.chip.errors().await)?;
+        if errors != 0 {
+            self.held.note(self.chip.clear_errors().await)?;
+        }
+        Ok((errors, status))
     }
 
     async fn set_frequency(&mut self, channel: Channel) -> Result<(), Error<C::Error>> {
@@ -837,11 +861,8 @@ impl<C: Chip, K: Clock> Sx1262<C, K> {
     /// stepped up if it failed. Returns whether it started cleanly, and
     /// the status byte read with the word.
     async fn start_errors(&mut self, start: Start) -> Result<(bool, u8), Error<C::Error>> {
-        let (errors, status) = self.held.note(self.chip.errors().await)?;
+        let (errors, status) = self.take_errors().await?;
         self.unread = Start::Running;
-        if errors != 0 {
-            self.held.note(self.chip.clear_errors().await)?;
-        }
         let failed = errors & START_ERRORS != 0;
         if failed {
             self.start_failed(start).await;
@@ -1058,10 +1079,7 @@ impl<C: Chip, K: Clock> Sx1262<C, K> {
             wake,
             read,
         } = sampled?;
-        self.held
-            .note(self.chip.await_irq(Some(CAD_TIME + IRQ_SLACK)).await)?;
-        let flags = self.held.note(self.chip.irq_status().await)?;
-        self.held.note(self.chip.clear_irq().await)?;
+        let flags = self.finish(CAD_TIME, irq::CAD_DONE).await?;
         let ended = self.clock.now();
         self.held.mode = Mode::StandbyRc;
         // The oscillator stopped at the CAD's end, no sooner than its
@@ -1069,10 +1087,6 @@ impl<C: Chip, K: Clock> Sx1262<C, K> {
         // restart timed from it could find the oscillator cold
         // (`docs/radio-recovery-2026-11-10.md`).
         self.held.osc_stopped = Some((sent + CAD_SAMPLING).min(ended));
-        if flags & irq::CAD_DONE == 0 {
-            self.held = Held::UNKNOWN;
-            return Err(Error::NotDone(flags));
-        }
         self.after_start(start).await?;
         Ok(CadRun {
             busy: flags & irq::CAD_DETECTED != 0,
@@ -1171,16 +1185,9 @@ impl<C: Chip, K: Clock> Sx1262<C, K> {
         self.held.mode = Mode::Tx;
         let started = self.clock.now();
         let airtime = time_on_air(frame.len, frame.preamble_symbols);
-        self.held
-            .note(self.chip.await_irq(Some(airtime + IRQ_SLACK)).await)?;
-        let flags = self.held.note(self.chip.irq_status().await)?;
-        self.held.note(self.chip.clear_irq().await)?;
+        self.finish(airtime, irq::TX_DONE).await?;
         // The fallback mode set in the configuration.
         self.held.mode = Mode::StandbyXosc;
-        if flags & irq::TX_DONE == 0 {
-            self.held = Held::UNKNOWN;
-            return Err(Error::NotDone(flags));
-        }
         self.after_start(start).await?;
         Ok(TxTiming {
             prepare: started.since(t0),
@@ -1241,10 +1248,7 @@ impl<C: Chip, K: Clock> Sx1262<C, K> {
         self.held.note(self.chip.rx().await)?;
         self.held.mode = Mode::Rx;
         self.held.osc_stopped = None;
-        let (errors, _) = self.held.note(self.chip.errors().await)?;
-        if errors != 0 {
-            self.held.note(self.chip.clear_errors().await)?;
-        }
+        let (errors, _) = self.take_errors().await?;
         let ok = errors & START_ERRORS == 0;
         if !ok {
             // Perhaps left in STDBY_RC: the next probe starts it cold.
@@ -1292,9 +1296,9 @@ impl<C: Chip, K: Clock> Sx1262<C, K> {
         }
         let lowest = search.outcome().expect("the search is over");
         let now = self.clock.now();
-        let (name, ceiling) = match which {
-            Which::Cold => ("cold", tcxo::MAX),
-            Which::Restart(_) => ("restart", self.cold.delay),
+        let ceiling = match which {
+            Which::Cold => tcxo::MAX,
+            Which::Restart(_) => self.cold.delay,
         };
         let delay = match which {
             Which::Cold => &mut self.cold,
@@ -1302,14 +1306,6 @@ impl<C: Chip, K: Clock> Sx1262<C, K> {
         };
         let temp = delay.last.and_then(|p| p.temp);
         delay.settle(lowest, ceiling, now, temp);
-        log::info!(
-            "tcxo: {} delay {} us after {} probes, lowest confirmed {:?} us{}",
-            name,
-            delay.delay.as_micros(),
-            delay.probes,
-            lowest.map(|d| d.as_micros()),
-            Gap(delay.last.and_then(|p| p.gap))
-        );
         Ok(())
     }
 
@@ -1378,7 +1374,7 @@ impl<C: Chip, K: Clock> Sx1262<C, K> {
             _ => LbtRead::After,
         };
         log::info!(
-            "radio: reading inside a CAD less listening {:?} dB over {} pairs: {:?}",
+            "radio: reading inside a CAD less listening {:?} dB over {} pairs: {}",
             diffs,
             pairs,
             self.lbt

@@ -52,6 +52,15 @@ fn keep_and_reset(exception: u32, pc: u32, lr: u32, xpsr: u32) -> ! {
     SCB::sys_reset()
 }
 
+/// Every image must name a panic handler. The panics themselves do not come
+/// here: each is compiled to a trap where it happens
+/// (`bark-fw/.cargo/config.toml`), an undefined instruction, which the
+/// handler below keeps as any fault.
+#[panic_handler]
+fn panic(_: &core::panic::PanicInfo) -> ! {
+    cortex_m::asm::udf()
+}
+
 #[exception]
 unsafe fn HardFault(frame: &ExceptionFrame) -> ! {
     keep_and_reset(HARD_FAULT, frame.pc(), frame.lr(), frame.xpsr())

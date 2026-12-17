@@ -1,0 +1,8 @@
+# The release's compiler, to the last number, so that a release can be
+# built again byte for byte (`scripts/crash.sh`). Raised on purpose, here
+# and in the other of `bark-fw` and `bark-loader` together.
+[toolchain]
+channel = "1.100.1"
+profile = "minimal"
+targets = ["thumbv7em-none-eabihf"]
+components = ["clippy", "rust-src", "rustfmt"]

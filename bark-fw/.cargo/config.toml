@@ -11,4 +11,18 @@ rustflags = [
   "-C", "link-arg=-Tlink.x",
   # Do not page-align sections: the image must start exactly at its slot.
   "-C", "link-arg=--nmagic",
+  # A panic is a trap where it happens, with no message: the fault handler
+  # keeps its address, which the build's ELF turns into a file and a line
+  # (README, "Hangs and faults"). 65 KB less image than the messages.
+  "-Zunstable-options", "-Cpanic=immediate-abort",
+  # One trap for each place, which LLVM would merge into one a function.
+  "-C", "llvm-args=-enable-tail-merge=0",
 ]
+
+# The same for the standard library, which is compiled here as the one
+# delivered panics another way. Cargo heeds this on the stable toolchain
+# only with RUSTC_BOOTSTRAP=1 set; a build without it stops, as `core` then
+# has "a panic strategy which is incompatible".
+[unstable]
+build-std = ["core", "alloc"]
+build-std-features = ["optimize_for_size"]

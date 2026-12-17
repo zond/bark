@@ -486,7 +486,7 @@ impl<'d> FindInformationIter<'d> {
 }
 
 impl<'d> AttServer<'d> {
-    fn size(&self) -> usize {
+    pub(crate) fn size(&self) -> usize {
         match self {
             Self::Response(rsp) => rsp.size(),
             Self::Unsolicited(uns) => uns.size(),
@@ -531,22 +531,16 @@ impl<'d> AttRsp<'d> {
                 w.write(ATT_EXCHANGE_MTU_RSP)?;
                 w.write(*mtu)?;
             }
+            // A list is only ever decoded, so it is written back as the
+            // bytes it is read from.
             Self::FindByTypeValue { it } => {
                 w.write(ATT_FIND_BY_TYPE_VALUE_RSP)?;
-                let mut it = it.clone();
-                while let Some(Ok((start, end))) = it.next() {
-                    w.write(start)?;
-                    w.write(end)?;
-                }
+                w.append(it.cursor.clone().remaining())?;
             }
             Self::FindInformation { it } => {
                 w.write(ATT_FIND_INFORMATION_RSP)?;
                 w.write(it.format as u8)?;
-                let mut it = it.clone();
-                while let Some(Ok((handle, uuid))) = it.next() {
-                    w.write(handle)?;
-                    w.append(uuid.as_raw())?;
-                }
+                w.append(it.cursor.clone().remaining())?;
             }
             Self::Error { request, handle, code } => {
                 w.write(ATT_ERROR_RSP)?;
@@ -557,20 +551,12 @@ impl<'d> AttRsp<'d> {
             Self::ReadByType { it } => {
                 w.write(ATT_READ_BY_TYPE_RSP)?;
                 w.write(it.item_len as u8)?;
-                let mut it = it.clone();
-                while let Some(Ok((handle, item))) = it.next() {
-                    w.write(handle)?;
-                    w.append(item)?;
-                }
+                w.append(it.cursor.clone().remaining())?;
             }
             Self::ReadByGroupType { it } => {
                 w.write(ATT_READ_BY_GROUP_TYPE_RSP)?;
                 w.write(it.item_len as u8)?;
-                let mut it = it.clone();
-                while let Some(Ok((handle, item))) = it.next() {
-                    w.write(handle)?;
-                    w.append(item)?;
-                }
+                w.append(it.cursor.clone().remaining())?;
             }
             Self::Read { data } => {
                 w.write(ATT_READ_RSP)?;
@@ -937,7 +923,7 @@ impl<'d> AttCmd<'d> {
 }
 
 impl AttCfm {
-    fn size(&self) -> usize {
+    pub(crate) fn size(&self) -> usize {
         1
     }
 
@@ -1012,8 +998,61 @@ impl codec::Encode for Att<'_> {
     }
 }
 
+// A server sends only its own PDUs and the client's confirmation, so
+// that encoding the client's requests is left out where no client runs.
+impl codec::Type for AttServer<'_> {
+    fn size(&self) -> usize {
+        Self::size(self)
+    }
+}
+
+impl codec::Encode for AttServer<'_> {
+    fn encode(&self, dest: &mut [u8]) -> Result<(), codec::Error> {
+        Self::encode(self, dest)
+    }
+}
+
+impl codec::Type for AttCfm {
+    fn size(&self) -> usize {
+        Self::size(self)
+    }
+}
+
+impl codec::Encode for AttCfm {
+    fn encode(&self, dest: &mut [u8]) -> Result<(), codec::Error> {
+        Self::encode(self, dest)
+    }
+}
+
 impl<'d> codec::Decode<'d> for Att<'d> {
     fn decode(data: &'d [u8]) -> Result<Self, codec::Error> {
         Self::decode(data)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_decoded_list_response_encodes_to_its_bytes() {
+        let pdus: [&[u8]; 4] = [
+            // Find By Type Value (0x07): two handle ranges.
+            &[0x07, 0x01, 0x00, 0x05, 0x00, 0x06, 0x00, 0x09, 0x00],
+            // Find Information (0x05), 16-bit UUIDs: two handles.
+            &[0x05, 0x01, 0x03, 0x00, 0x00, 0x2a, 0x04, 0x00, 0x02, 0x29],
+            // Read By Type (0x09): two items of a handle and two bytes.
+            &[0x09, 0x04, 0x03, 0x00, 0xaa, 0xbb, 0x07, 0x00, 0xcc, 0xdd],
+            // Read By Group Type (0x11): an item of two handles and a 16-bit UUID.
+            &[0x11, 0x06, 0x01, 0x00, 0x05, 0x00, 0x00, 0x18],
+        ];
+        for pdu in pdus {
+            let Att::Server(AttServer::Response(rsp)) = Att::decode(pdu).unwrap() else {
+                panic!("not a response");
+            };
+            let mut buf = [0u8; 32];
+            rsp.encode(&mut buf).unwrap();
+            assert_eq!(&buf[..pdu.len()], pdu);
+        }
     }
 }

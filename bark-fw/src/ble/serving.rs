@@ -141,7 +141,7 @@ impl Serving<'_, '_, '_> {
         // guest's on the node public until now, not one that pairs.
         let pairing = LINK.lock(|l| l.borrow().phones[slot].pairing);
         if n.close_guests && link::guest(true, pairing, record_of(conn).is_some()) {
-            log::info!("ble: no longer public; the guest in slot {} closed", slot);
+            log::info!("ble: private now; guest in slot {} closed", slot);
             conn.raw().disconnect();
         }
         // Its phone's bond was removed by another phone, or the node
@@ -218,9 +218,7 @@ impl Serving<'_, '_, '_> {
                     l.phones[slot].refuses
                 });
                 if refused {
-                    log::info!(
-                        "ble: pairing refused, every record in use; the screen says PHONES FULL"
-                    );
+                    log::info!("ble: pairing refused, phones full");
                     crate::display::full();
                 } else {
                     log::info!("ble: pairing failed {}", HostError(&e));
@@ -228,15 +226,14 @@ impl Serving<'_, '_, '_> {
                 }
                 settle(self.stack, conn, SecurityLevel::NoEncryption, None);
             }
-            GattConnectionEvent::Encrypted { security_level, .. } => {
-                log::info!("ble: encrypted {:?}", security_level);
+            GattConnectionEvent::Encrypted { .. } => {
                 LINK.lock(|l| l.borrow_mut().phones[slot].record = record_of(conn));
                 phones_moved();
                 linked(conn);
                 return true;
             }
             GattConnectionEvent::BondLost => {
-                log::info!("ble: a phone the node holds a bond with pairs again");
+                log::info!("ble: a bonded phone pairs again");
             }
             GattConnectionEvent::ConnectionParamsUpdated {
                 conn_interval,
@@ -250,17 +247,7 @@ impl Serving<'_, '_, '_> {
                     supervision_timeout.as_millis()
                 );
             }
-            GattConnectionEvent::PhyUpdated { tx_phy, rx_phy } => {
-                log::info!("ble: phy tx={:?} rx={:?}", tx_phy, rx_phy);
-            }
-            GattConnectionEvent::DataLengthUpdated {
-                max_tx_octets,
-                max_rx_octets,
-                ..
-            } => {
-                log::info!("ble: data length tx={} rx={}", max_tx_octets, max_rx_octets);
-            }
-            _ => log::info!("ble: other connection event"),
+            _ => {}
         }
         false
     }

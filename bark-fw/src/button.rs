@@ -65,10 +65,9 @@ pub async fn run(pin: Peri<'static, P1_10>) -> ! {
             .await
             .is_ok()
         {
-            log::info!("button: pressed");
             crate::display::pressed();
         } else {
-            log::info!("button: held {} s, flipping the role", LONG_PRESS.as_secs());
+            log::info!("button: long press");
             hold();
             // The core takes it at its next step, within milliseconds;
             // the lines are drawn once it has, so that they show the

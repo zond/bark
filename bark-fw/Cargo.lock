@@ -92,7 +92,6 @@ dependencies = [
  "embedded-storage",
  "log",
  "nrf-mpsl",
- "panic-persist",
  "static_cell",
 ]
 
@@ -135,7 +134,6 @@ dependencies = [
  "heapless 0.9.3",
  "nrf-mpsl",
  "nrf-sdc",
- "panic-persist",
  "static_cell",
  "trouble-host",
 ]
@@ -212,10 +210,8 @@ dependencies = [
  "embassy-sync",
  "embassy-time",
  "embassy-usb",
- "embedded-hal-async",
  "embedded-storage",
  "embedded-storage-async",
- "lora-phy",
  "static_cell",
 ]
 
@@ -1283,23 +1279,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "lora-modulation"
-version = "0.1.5"
-source = "git+https://github.com/lora-rs/lora-rs.git?rev=7a9c2ec4f6f926cae053ea8f7095dcf77e5d4185#7a9c2ec4f6f926cae053ea8f7095dcf77e5d4185"
-
-[[package]]
-name = "lora-phy"
-version = "3.0.2-alpha"
-dependencies = [
- "document-features",
- "embassy-futures",
- "embedded-hal 1.0.0",
- "embedded-hal-async",
- "lora-modulation",
- "num-traits",
-]
-
-[[package]]
 name = "matchers"
 version = "0.2.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -1450,15 +1429,6 @@ checksum = "c9863ad85fa8f4460f9c48cb909d38a0d689dba1f6f6988a5e3e0d31071bcd4b"
 dependencies = [
  "elliptic-curve",
  "primeorder",
-]
-
-[[package]]
-name = "panic-persist"
-version = "0.3.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "32bb382689ecd2c4d2d4df9fd56700ba8d43b7b31cca11018cc0e6f8aef39fd5"
-dependencies = [
- "cortex-m",
 ]
 
 [[package]]
