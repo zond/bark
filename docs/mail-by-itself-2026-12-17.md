@@ -1,6 +1,8 @@
 # Mail that comes by itself, 2026-12-17
 
-**A proposal. Nothing here is built or decided.** Terms are the specification's
+**A proposal. Nothing here is built or decided.** Cut down on 2026-12-18 after the
+user's questions, and measured with people who travel ("People who travel"): the cost
+there is not yet acceptable, and the proposal is not ready to decide. Terms are the specification's
 (`docs/phone-link.md`, "Mailbox"; `docs/protocol.md`, "Nodes").
 
 ## The problem
@@ -15,7 +17,8 @@ spare the channel. This note measures what the channel pays without it.
 
 **The home sends new mail on as it arrives, to where the person's last fetch said they
 are. The app fetches by itself when that place is out of date. The app chooses by itself
-where a text goes.** No packet changes, and nothing in the phone link.
+where a text goes.** No packet changes, nothing in the phone link, and no change to how
+relays carry a message.
 
 ### The home
 
@@ -23,11 +26,13 @@ where a text goes.** No packet changes, and nothing in the phone link.
 |---|---|---|
 | an item that arrives after a fetch | waits for the next fetch | takes the next free place in that fetch's round and goes at once |
 | a round's places, 1 to 32 | counted from the round's newest item down | the home keeps the item's number at each place, in RAM: 32 × 4 bytes for each of 8 records, 1 KB |
-| the round's end | a later fetch, a reboot, a change to the record | the same; and no more is sent in it once a reply is given back for no way, or its places are used |
+| the round's end | a later fetch, a reboot, a change to the record | the same; and no more is sent in it once its places are used |
 | what a fetch confirms | the places that came | the same |
 
-An item is still kept until a fetch confirms it, so one lost on the way goes again in the
-next round.
+An item is still kept until a fetch confirms it, so one lost on the way, or sent to a
+place the person has left, goes again in the next round. The first draft also ended a
+round when a reply was given back for no way. That happened to 6 to 12 replies in some
+50 000 in the runs with travellers, so the rule is not proposed.
 
 ### The app, away from home
 
@@ -99,9 +104,6 @@ nearly what the proposal does and still leaves a half hour's wait.
 ten are not yet read. Mail crosses the network twice however it is fetched; the capacity
 figure already says so, 23 / (1 + f) texts a person a day with a share f through homes.
 
-**The wait for the address** could be 1 minute. It reads 1 % more for 11 % more mail
-airtime; 10 minutes is proposed.
-
 **A sleepy node's battery**: it listens 139 s an hour, with the button 128 s.
 
 ### A text goes to the home after a minute
@@ -111,56 +113,112 @@ the home or the person; at 1 minute, 97.4 %, at the same load. Someone who has m
 does not get a text sent to where they were, and nobody is told. With mail sent on, the
 way through the home costs seconds.
 
-## Not proposed: a count of the time spent in queues
+## Not proposed
 
-The first idea was a field in each message for how long it had waited, to set how often
-the app fetches. It costs bytes in every message, and the app can already time its own
-fetches from question to answer. Nor is there a rate left to set: the home sends when
-there is something to send, and behind the network's own refusals when it is busy.
+- **A count in each message of the time it waited in queues**, to set how often the app
+  fetches: it costs bytes in every message, and the app can time its own fetches from
+  question to answer.
+- **Fetching after 1 minute at an address, or while on the move**: measured above.
 
 ## What it gives away
 
 The home learns where a person is each time they settle, where today it learns it when
 they press. A fetch is sealed, so others on the way do not read it.
 
-## A fault found on the way: mail held by the wrong relay
+## People who travel
 
-Looking for texts that stayed at the home though their reader was in reach, I found one
-in the network itself. A message to a sleepy node carries its anchor's position. A relay
-that **owns** that position queues the message for the node's next beat, "whether or not
-it hears the node now" (spec "Owner"). When that relay is not the anchor, it never hears
-the beat. The message stays there, and nobody is told.
+The runs above have one person in five walking a kilometre and then staying an hour. The
+user's worry was the person who gives the home their place and leaves before the mail
+comes. Three harder worlds, 16 km², 11 400 people, one seed, two settled hours:
 
-| when | how often |
-|---|---|
-| two relays report the very same position, to 0.6 m | certain, for a node anchored at the other. Boards that ran a bench build have the desk's position built in, and share it |
-| a relay within 50 m of the anchor does not hear it, so it takes itself for the closest | about 1.7 % of mail to people in reach, in the runs above, this and other causes together |
+| world | who travels | a trip | between trips |
+|---|---|---|---|
+| walk | half the people | two walks, 31 minutes | 30 minutes |
+| ride | half the people | five rides at 8 m/s, 18 minutes | 40 minutes |
+| hike | a tenth of the people | walks without end | none |
 
-**Proposed, as a change of its own:** a relay that does not hear the addressed node hands
-the message to an untried relay at the same position before it queues it. Tried with a
-quarter of the relays sharing a position, mail that stayed stuck fell from 6.6 % to
-1.1 %. The second case needs a rule of its own and its own measurement before anything is
-proposed. The boards that carry the bench's position should have it
-cleared whatever is decided.
+Half of everybody on the move half the time is far more than a city's day. The worlds
+are for seeing what travel costs, not how a city fares.
+
+Each ran four ways: the button, ten times a day; the proposal; the proposal fetching
+after 1 minute at an address; and the proposal with a fetch also every 5 minutes while
+away from the last fetch's address and not settled. A text counts if it was sent to a
+home in the first settled hour, so that it had an hour or more to be read. *Roof* is as
+above.
+
+**Texts sent while their reader was on a trip:**
+
+| | read | within 10 min | median wait | read after arriving: median, 9 in 10 within | the traveller's fetches a day | roof, all |
+|---|---|---|---|---|---|---|
+| walk, the button | 27 % | 2 % | 50 min | 30 min, 69 min | 18 | 28.8 % |
+| walk, **the proposal** | 83 % | 22 % | 26 min | 13 min, 41 min | 62 | 76.1 % |
+| walk, 1 minute | 84 % | 40 % | 11 min | 0 min, 27 min | 152 | 96.9 % |
+| walk, on the move | 84 % | 32 % | 16 min | 2 min, 31 min | 110 | 93.0 % |
+| ride, the button | 24 % | 1 % | 47 min | 40 min, 71 min | 18 | 25.4 % |
+| ride, **the proposal** | 83 % | 6 % | 31 min | 20 min, 53 min | 45 | 59.9 % |
+| ride, 1 minute | 73 % | 10 % | 24 min | 13 min, 51 min | 133 | 98.1 % |
+| ride, on the move | 81 % | 11 % | 24 min | 13 min, 46 min | 91 | 85.4 % |
+| hike, the button | 26 % | 3 % | 39 min | | 18 | 17.9 % |
+| hike, **the proposal** | 91 % | 31 % | 19 min | | 63 | 32.2 % |
+| hike, 1 minute | 99 % | 77 % | 2 min | | 163 | 39.4 % |
+| hike, on the move | 99 % | 60 % | 6 min | | 116 | 36.3 % |
+
+**Texts to people who stay where they are**, in the same runs: the proposal reads 96 to
+97 %, 56 to 66 % within a minute; the button reads 43 %.
+
+What the runs say:
+
+- **The worry holds.** Mail sent to a traveller mostly waits for the trip's end and then
+  for the next fetch: after arriving, half have it within 13 to 20 minutes, and one in
+  ten waits over 41 to 53. It is not lost, the home keeps it.
+- **Fetching sooner or on the move is not the answer where the channel is full.** It
+  doubles a traveller's fetches or more, takes the roofs past what they can carry, and in
+  the ride world fewer texts are read, by travellers and by those who stay. Where there
+  is room, the hike world, it reads nearly all of a traveller's mail in minutes.
+- **A traveller is dear with the proposal as it stands.** Every stop of 10 minutes is a
+  fetch, with its summary and the mail sent again: 45 to 62 fetches a day where the
+  district's runs had 14. In the walk and ride worlds the roofs take 60 to 76 % of a
+  channel, over the 43 % that is usable; the button takes 25 to 29 % there, as nodes in
+  the street are heard widely. Mail sent on to a place already left is the smaller part:
+  a text read took 3.3 replies where the button's took 2.7.
+
+**Open.** What a day of ordinary travel costs, a few trips a person, has not been run,
+and nothing yet bounds what a person who never stays costs. Both before a decision.
+
+## Found on the way: mail held by the wrong relay
+
+A message to a sleepy node carries its anchor's position. A relay that **owns** that
+position queues the message for the node's next beat, "whether or not it hears the node
+now" (spec "Owner"). When that relay is not the anchor, it never hears the beat, and the
+message stays there.
+
+- Two relays at the very same position, to 0.6 m: certain, for a node anchored at the
+  other. This is the bench's making: boards that ran a bench build have the desk's
+  position built in, and three of them serve the house. No rule is proposed for it; the
+  position is to be cleared from those boards.
+- A relay within 50 m of the anchor that does not hear it and takes itself for the
+  closest: about 1.7 % of mail to people in reach in the district's runs, this and other
+  causes together. Open, to be looked at by itself.
 
 ## What the simulator does not show
 
 - The phone's Bluetooth link to its node, and Android putting the app to sleep.
 - A day: the runs are of hours, and the 6 hours' rule never acts in them.
-- How people really move: one in five walks 1 km and stays an hour.
+- How people really move: the district's runs have one in five walking 1 km and staying
+  an hour, and the travel worlds far more than a day has.
 
 ## If approved
 
 1. The specification ("Mailbox") is changed, and reviewed by helpers set to break it.
 2. The home's side, in `bark-app-layer`, then the simulator with the real code.
 3. The app: fetching by itself, where a text goes, the button's removal, the manual.
-4. The shared-position fix, with its own decision number.
-5. On boards: a home, two carried nodes and a phone, with the release 54 app and the new
+4. On boards: a home, two carried nodes and a phone, with the release 54 app and the new
    one; then the roof unit and two people around the house.
 
 ## To decide
 
+Not yet: first the cost of travel, above. Then:
+
 1. The home sends new mail on, and the app fetches by itself. This replaces the rule of
    2026-11-06 that only a person's act fetches.
 2. The app stops asking where to send.
-3. The fix for relays that share a position.

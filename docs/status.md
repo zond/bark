@@ -107,7 +107,9 @@ Each is now in the specification, the code, the scenarios or the notes named.
 
 - Mail to a home waits for its owner's next fetch. In the first use by two people,
   2026-12-17, nobody pressed the button. Proposed: the home sends new mail on, and the
-  app fetches by itself (`docs/mail-by-itself-2026-12-17.md`); the user decides.
+  app fetches by itself (`docs/mail-by-itself-2026-12-17.md`). Not ready to decide: it
+  reads 95 % where the button reads 30 %, but with many people travelling its fetches
+  take more of the channel than is usable.
 - A message to a sleepy node can stay for good at a relay that does not hear it, when that
   relay shares its anchor's position or takes itself for the closest (the same note).
 - In v54's app the map draws a sleepy node with an anchor at the place it last stood as
