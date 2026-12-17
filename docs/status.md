@@ -83,7 +83,7 @@ it names.
         update one of 52, as block 0's layout changed on 2026-12-04, so a bridge
         build served 54 to the roof unit in 52's form, rehearsed twice at the desk
         (`docs/bridge-2026-12-16.md`; the build is on the branch `bridge`)
-  - [ ] the owner's phone: the new app, the 12 words, its home again
+  - [x] the owner's phone, on the new app: mail fetched from the roof unit, 2026-12-17
   - [ ] the first-deployment checklist and the solar unit
 
 ## Decided by the user since 2026-12-08
