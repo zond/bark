@@ -64,22 +64,24 @@ that also holds the plan:
    review it adversarially, before it lands.
 6. Run the simulations before anything reaches `main`, then the boards and a phone.
 
-## Versions before the first deployment
+## Versions
 
-Until a node or an app build goes to someone outside the project, every board and
-phone is updated together and nobody speaks an older form.
+Release 54 is the first that goes to people outside the project. From it on, an older
+node or app may meet a newer one for real, and nodes update themselves over the mesh
+while a phone updates only when its owner acts.
 
-- **Stays at 1**, as it promises compatibility: the format of packets on the air. A
-  build that claims a later version tests the rule on purpose (roadmap D208).
-- **Keep counting**, as they order builds or meet what a device kept itself: the
-  firmware image's version, the app's build number, the layouts of stored data on the
-  phone and on the node, and the phone link's version, raised with every change to
-  its table of characteristics, of which a bonded phone keeps a copy; each side's
-  `oldest` is its own version.
-
-After the first deployment, a change an older node or app cannot follow goes out in
-two releases: the first understands the new form and does not send it, the second
-sends it once the first has spread (`docs/compatibility-2026-11-22.md`).
+- A change an older node or app cannot follow goes out in two releases: the first
+  understands the new form and does not send it, the second sends it once the first
+  has spread (`docs/compatibility-2026-11-22.md`). It raises the version of what it
+  changes in the same commit: the format of packets on the air, the phone link, a
+  layout of stored data.
+- The phone link's version is raised with every change to its table of
+  characteristics, of which a bonded phone keeps a copy, and each side's `oldest` is
+  the oldest version it still serves.
+- The firmware image's version and the app's build number order builds and rise with
+  each release.
+- A review of a packet, a link value or a stored layout asks whether an older side
+  can follow it.
 
 ## Writing
 

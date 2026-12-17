@@ -23,8 +23,7 @@ import 'message_file.dart';
 import 'nodes.dart';
 
 /// The layout's version, the header's byte after [magic]; a stored layout,
-/// so it counts up at every change (AGENTS.md, "Versions before the first
-/// deployment"). A file of another version is refused ([OtherLayout]).
+/// so it counts up at every change (AGENTS.md, "Versions"). A file of another version is refused ([OtherLayout]).
 const int identityFileVersion = 3;
 
 /// What a file starts with, so that another file is told apart from a

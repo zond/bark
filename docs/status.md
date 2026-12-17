@@ -2,7 +2,7 @@
 
 One page, kept current: what is decided, what is running, what waits, and where each
 thing is written down. Updated whenever something lands or a decision is taken.
-Last updated 2026-12-16.
+Last updated 2026-12-17.
 
 ## The order of work
 
@@ -49,26 +49,26 @@ it names.
   - [x] the specification read for special cases (`docs/needless-rules-2026-12-13.md`
         and the step 1 notes above)
   - [ ] the last read
-  - [>] the image's size: 497 264 B, from 600 912 on 2026-12-16: 33 blocks, the
-        budget 40 (`docs/image-size-2026-12-16.md`);
-        a checkout with a shorter path builds a few hundred bytes less. The owner's
-        reviewer goes through it once more before the release
+  - [x] the image's size: 497 264 B, from 600 912 on 2026-12-16: 33 blocks, the
+        budget 40 (`docs/image-size-2026-12-16.md`); a checkout with a shorter path
+        builds a few hundred bytes less. Simulated, the same to the byte as before
+        in all 50 scenarios; on boards and a phone, below
 - [>] 4. First deployment: the release goes to neighbours in Sweden first (the user,
       2026-12-15)
-  - [>] the last trial on boards, on the branch `last-trial`, 2026-12-16:
-    - [x] `a1-boot`, `a2-line`, `a3-sleepy-mail` pass on `main` at 1547220a
+  - [x] the last trial on boards, 2026-12-16 and 17:
+    - [x] `a1-boot`, `a2-line`, `a3-sleepy-mail` pass on `main` at 1547220a, and
+          on the smaller image, with `d253-hang` and a panic whose address gave its
+          line
     - [x] `d307-no-chip` passes, 15 checks: a node built to take its flash as
           absent refuses a text for itself from the first offer and 288 times more,
           delivers nothing, gives its own text to itself back, relays both ways and
           answers status asks. A build that takes the chip as absent, not a broken
           chip
-    - [>] `d306-held`, first run, 5.25 h: the relay installed an image over the
-          mesh while holding a text, kept the text across the reboot and put it
-          back; its tables came back aged by the time away measured, 67 675 to
-          67 703 ms; its first slot heartbeat fell 5 ms off its old schedule, so
-          kept slots are shown on a board. The hand-over of that text after the
-          install is not shown: a board meant to be off ran, and the sleepy node took
-          it as its anchor. Runs again overnight
+    - [x] `d306-held`, 5.25 h, on the smaller image: the relay installed an image
+          over the mesh while holding a text, kept the text across the reboot, put
+          it back and handed it once to the sleepy node when that came back; its
+          tables came back aged by the time away, its first slot heartbeat 9 ms off
+          its old schedule
   - [x] the phone test, 2026-12-16: finding, pairing, sending, receiving and an
         update from the phone pass on the Pixel. The app's side of the memory
         chip's fault (D309) passes there too: with a build that takes the chip as
@@ -76,13 +76,15 @@ it names.
   - [x] a node of an older link version: the app took its shorter Node for malformed
         and tried again every 15 s; mended 2026-12-16, and shown on the Pixel with a
         node of 52: the app says it needs newer firmware
-  - [>] simulations of v53 against `main`: running, no result yet
+  - [x] simulations of v53 against `main`: 41 of 49 scenarios the same to the byte;
+        the 8 others each hold an update, which changed
   - [>] the roof unit, on release 52: no node of 53 or of `main` can update it, as
         block 0's layout changed on 2026-12-04 (a board of 52 refused the new block 0
         3 623 times and gave the image up after 29 h, 2026-12-12). A bridge build
-        that serves a later release in 52's form is on the branch `bridge`, its note
-        `docs/bridge-2026-12-16.md` on `bridge-note`; its rehearsal at the desk, on
-        the bench's sync word, began 2026-12-16
+        that serves a later release in 52's form is on the branch `bridge`
+        (`docs/bridge-2026-12-16.md`). Rehearsed at the desk on the bench's sync
+        word, 2026-12-16: a board of 52 took version 54 in 3 h 39 min, confirmed it
+        and kept its owner
   - [ ] the tag; from it the version rules of `AGENTS.md` count (the user, 2026-12-15)
   - [ ] the first-deployment checklist and the solar unit
 

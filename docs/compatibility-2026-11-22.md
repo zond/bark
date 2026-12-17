@@ -1,9 +1,8 @@
 # Keeping versions compatible after the first deployment (2026-11-22)
 
 **Status:** thoughts for a decision not yet due. Nothing here is a rule
-yet: the rule in force is `AGENTS.md`, "Versions before the first
-deployment". Its last paragraph says that after the first deployment a
-change an older node or app cannot follow goes out in two releases. This
+yet: the rule in force is `AGENTS.md`, "Versions", from release 54 on. It
+says that a change an older node or app cannot follow goes out in two releases. This
 note says what that takes in each place two versions meet, what it costs,
 and what the protocol lacks for it. Each proposal below that changes a
 protocol rule needs the user's approval before it is built.
