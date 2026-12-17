@@ -2067,9 +2067,9 @@ a phone (Trying it).
     and follows it. The map opened again shows the dot by itself. On a
     sleepy node with an anchor, also one that stood elsewhere as a relay
     before, the node's marker is at the dot, with lines to its neighbours,
-    and its details' Place says `its anchor's`; on a relay with a GPS fix, its marker stays at its
-    own place, apart from the dot. Denied, it says "Location permission
-    denied" and the map is as before; denied for good, its **Settings**
+    and its details' Place says `its anchor's`; on a relay with a GPS fix,
+    its marker stays at its own place, apart from the dot. Denied, it says
+    "Location permission denied" and the map is as before; denied for good, its **Settings**
     opens the app's page in the phone's settings.
 
 ## The phone test
