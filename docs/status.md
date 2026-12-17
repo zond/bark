@@ -105,8 +105,13 @@ Each is now in the specification, the code, the scenarios or the notes named.
 
 ## Open questions for the user
 
-- Mail to a home waits for its owner's next fetch, ten a day. The user is hesitant
-  about anything sent automatically; no change is proposed.
+- Mail to a home waits for its owner's next fetch. In the first use by two people,
+  2026-12-17, nobody pressed the button. Proposed: the home sends new mail on, and the
+  app fetches by itself (`docs/mail-by-itself-2026-12-17.md`); the user decides.
+- A message to a sleepy node can stay for good at a relay that does not hear it, when that
+  relay shares its anchor's position or takes itself for the closest (the same note).
+- The app's map draws a sleepy node with an anchor at the place it last stood as a relay,
+  not where the phone is, once it has had a place.
 
 ## Found on the way
 
