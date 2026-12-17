@@ -78,14 +78,12 @@ it names.
         node of 52: the app says it needs newer firmware
   - [x] simulations of v53 against `main`: 41 of 49 scenarios the same to the byte;
         the 8 others each hold an update, which changed
-  - [>] the roof unit, on release 52: no node of 53 or of `main` can update it, as
-        block 0's layout changed on 2026-12-04 (a board of 52 refused the new block 0
-        3 623 times and gave the image up after 29 h, 2026-12-12). A bridge build
-        that serves a later release in 52's form is on the branch `bridge`
-        (`docs/bridge-2026-12-16.md`). Rehearsed at the desk on the bench's sync
-        word, 2026-12-16: a board of 52 took version 54 in 3 h 39 min, confirmed it
-        and kept its owner; the smaller image on 2026-12-17, in 3 h 7 min
-  - [ ] the tag; from it the version rules of `AGENTS.md` count (the user, 2026-12-15)
+  - [x] the tag: v54, 2026-12-17; from it the version rules of `AGENTS.md` count
+  - [x] the roof unit and the gateway run 54, 2026-12-17. No node of 53 or later can
+        update one of 52, as block 0's layout changed on 2026-12-04, so a bridge
+        build served 54 to the roof unit in 52's form, rehearsed twice at the desk
+        (`docs/bridge-2026-12-16.md`; the build is on the branch `bridge`)
+  - [ ] the owner's phone: the new app, the 12 words, its home again
   - [ ] the first-deployment checklist and the solar unit
 
 ## Decided by the user since 2026-12-08
