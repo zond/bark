@@ -89,6 +89,8 @@ half within a minute; the button reads 33 %.
 The run is an hour, so the button has had less time to read; the median is over the texts
 that were read. At the design rate the proposal leaves the city 43 / 28.9 = 1.5 times
 its load below what is usable, where the button, reading a fifth of the mail, leaves 2.6.
+At 1.5 times the texting, one seed, it still reads 91 %, 61 % within a minute, and takes
+39.2 % at a roof.
 
 **The app alone is not worth it.** Without the home sending on, fetching by itself costs
 nearly what the proposal does and still leaves a half hour's wait.
