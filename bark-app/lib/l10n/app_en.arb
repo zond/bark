@@ -1152,8 +1152,8 @@
   "@mapAttribution": {
     "description": "The credit the street map's makers require, in the map's corner."
   },
-  "mapNoPlaceNoLines": "The node has no place of its own: its neighbours are drawn without lines to it.",
-  "mapNoPlaceAtYou": "The node has no place of its own: it is drawn where you are.",
+  "mapNoPlaceNoLines": "The node has no place of its own. Tap the pin above to draw it where your phone is.",
+  "mapNoPlaceAtYou": "The node is drawn where your phone is.",
   "mapNeighboursUnknown": "{count, plural, one{{count} neighbour is drawn at this node until it knows where it is itself} other{{count} neighbours are drawn at this node until it knows where it is itself}}",
   "@mapNeighboursUnknown": {
     "description": "The node the phone is on does not know yet where it is, so it cannot tell where its neighbours are; 'it' is this node.",
