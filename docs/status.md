@@ -84,7 +84,7 @@ it names.
         that serves a later release in 52's form is on the branch `bridge`
         (`docs/bridge-2026-12-16.md`). Rehearsed at the desk on the bench's sync
         word, 2026-12-16: a board of 52 took version 54 in 3 h 39 min, confirmed it
-        and kept its owner
+        and kept its owner; the smaller image on 2026-12-17, in 3 h 7 min
   - [ ] the tag; from it the version rules of `AGENTS.md` count (the user, 2026-12-15)
   - [ ] the first-deployment checklist and the solar unit
 
