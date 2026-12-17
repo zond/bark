@@ -6,10 +6,16 @@ import 'package:bark_app/phone_place.dart';
 
 class FakePlace implements PhonePlace {
   /// Where the phone is; null for no permission.
-  final Position? at;
+  Position? at;
   FakePlace(this.at);
 
   int asked = 0;
+
+  /// Whether the person allowed it before.
+  bool before = false;
+
+  @override
+  Future<bool> allowed() async => before;
 
   @override
   Future<Position> here() async {
@@ -40,6 +46,8 @@ class FakePlace implements PhonePlace {
 /// A phone whose position is never asked for in the test.
 class NoPhonePlace implements PhonePlace {
   const NoPhonePlace();
+  @override
+  Future<bool> allowed() async => false;
   @override
   Future<Position> here() => throw StateError('the position was asked for');
   @override

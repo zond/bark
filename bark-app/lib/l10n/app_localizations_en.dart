@@ -1524,11 +1524,10 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get mapNoPlaceNoLines =>
-      'The node has no place of its own: its neighbours are drawn without lines to it.';
+      'The node has no place of its own. Tap the pin above to draw it where your phone is.';
 
   @override
-  String get mapNoPlaceAtYou =>
-      'The node has no place of its own: it is drawn where you are.';
+  String get mapNoPlaceAtYou => 'The node is drawn where your phone is.';
 
   @override
   String mapNeighboursUnknown(int count) {

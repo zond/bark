@@ -1549,11 +1549,10 @@ class AppLocalizationsUk extends AppLocalizations {
 
   @override
   String get mapNoPlaceNoLines =>
-      'Вузол не має власного місця: його сусідів показано без ліній до нього.';
+      'Вузол не має власного місця. Торкніться шпильки вгорі, щоб показати його там, де ваш телефон.';
 
   @override
-  String get mapNoPlaceAtYou =>
-      'Вузол не має власного місця: його показано там, де ви.';
+  String get mapNoPlaceAtYou => 'Вузол показано там, де ваш телефон.';
 
   @override
   String mapNeighboursUnknown(int count) {

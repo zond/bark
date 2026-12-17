@@ -22,6 +22,7 @@ import '../l10n.dart';
 import '../link.dart';
 import '../looking_around.dart';
 import '../node_link.dart' show AttException;
+import '../phone_place.dart';
 import '../session.dart';
 import 'common.dart';
 import 'fact_help.dart';
@@ -363,6 +364,8 @@ class MapScreen extends StatefulWidget {
 
 class _MapScreenState extends State<MapScreen> {
   late final TileProvider _tiles = widget.tiles();
+  final _map = MapController();
+  bool _mapReady = false;
   StreamSubscription<Status>? _seen;
 
   /// Why the last read failed, if it did.
@@ -393,11 +396,14 @@ class _MapScreenState extends State<MapScreen> {
     _seen = _s.statusSeen.listen((_) => _read());
     _readGps();
     _read();
+    _followIfAllowed();
   }
 
   @override
   void dispose() {
     _burst?.cancel();
+    _follow?.cancel();
+    _map.dispose();
     _seen?.cancel();
     // Asked only while a person looks.
     _s.around.stopAsking();
@@ -434,7 +440,7 @@ class _MapScreenState extends State<MapScreen> {
   Future<void> _refresh() async {
     if (_s.around.pinging) return;
     _readGps();
-    if (_you != null) _showMe();
+    if (_you != null) _look();
     if (!(_s.status?.sendsPosition ?? false)) {
       say(context, tr.mapNoPlaceNoBurst);
       return _again();
@@ -515,16 +521,12 @@ class _MapScreenState extends State<MapScreen> {
           ? _say(tr.mapReadFailed(said(_error!)))
           : const Center(child: CircularProgressIndicator());
     }
-    // The node's own position; without one, as a sleepy node's with an
-    // anchor or one with no place yet, it is drawn where the phone is, as
-    // the Bluetooth link puts it within metres of it.
-    final own = _placed(t.own) ? _at(t.own) : null;
     final you = _you;
-    // Without the phone's, at its address, where others reach it: a
-    // sleepy node's is its anchor's.
+    final own = _own(t);
+    // Without it, at its address, where others reach it: a sleepy node's
+    // is its anchor's.
     final address = _s.status?.address;
-    final drawn = own ?? you ?? (address == null ? null : _at(address));
-    final anchor = t.list.where((n) => n.anchor).firstOrNull;
+    final drawn = own ?? (address == null ? null : _at(address));
     // A neighbour's position is zero while the node knows no position to
     // read it near (spec "Phone link", Neighbours): it is no point of the
     // map, but drawn with this node, which hears it, with no line.
@@ -553,7 +555,9 @@ class _MapScreenState extends State<MapScreen> {
     return Stack(
       children: [
         FlutterMap(
+          mapController: _map,
           options: MapOptions(
+            onMapReady: () => _mapReady = true,
             initialCenter: points.first,
             initialZoom: 16,
             initialCameraFit: points.length < 2
@@ -604,19 +608,6 @@ class _MapScreenState extends State<MapScreen> {
                     ),
                 ],
               ),
-            if (own == null &&
-                you != null &&
-                anchor != null &&
-                _placed(anchor.position))
-              PolylineLayer(
-                polylines: [
-                  Polyline(
-                    points: [you, _at(anchor.position)],
-                    color: Theme.of(context).colorScheme.outline,
-                    strokeWidth: 1.5,
-                  ),
-                ],
-              ),
             if (you != null)
               MarkerLayer(
                 markers: [
@@ -659,7 +650,7 @@ class _MapScreenState extends State<MapScreen> {
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              if (own == null)
+              if (_nodePlace(t) == null)
                 _banner(
                   you == null ? tr.mapNoPlaceNoLines : tr.mapNoPlaceAtYou,
                 ),
@@ -772,15 +763,9 @@ class _MapScreenState extends State<MapScreen> {
     final kept = table.list.where((n) => hex(n.id) == hex(was.id)).firstOrNull;
     final n = kept ?? was;
     final said = _s.around.answers[hex(n.id)];
-    // Distances run from the node's own position: a sleepy node's address
-    // is its anchor's, and one with no fix has none.
-    final look = _NeighbourMarker(
-      n,
-      table,
-      _placed(table.own) ? _at(table.own) : null,
-      said,
-      _s.now(),
-    );
+    // Distances run from where the node is, not from its address: a sleepy
+    // node's is its anchor's.
+    final look = _NeighbourMarker(n, table, _own(table), said, _s.now());
     final facts = look.facts();
     final sleepy = said?.sleepy ?? n.sleepy;
     final line = kept == null
@@ -997,14 +982,85 @@ class _MapScreenState extends State<MapScreen> {
     ),
   );
 
-  /// Where the phone is, once the person asked; kept in this screen only.
+  /// Where the phone is, once the person has allowed it; kept in this
+  /// screen only.
   LatLng? _you;
+
+  /// The next look at where the phone is, while the map is open.
+  Timer? _follow;
+
+  /// Where the node itself knows it is. Not a sleepy node, but at a map
+  /// point: it is carried, its GPS rests while it has an anchor, and the
+  /// position it gives is where it last stood as a relay, which may be
+  /// home (spec "Beats", GPS).
+  LatLng? _nodePlace(NeighbourTable t) {
+    final st = _s.status;
+    final carried = (st?.sleepy ?? false) && !(st?.mapPoint ?? false);
+    return carried || !_placed(t.own) ? null : _at(t.own);
+  }
+
+  /// Where the node is: where it knows it is, else where the phone is, as
+  /// the Bluetooth link puts the two within metres of each other.
+  LatLng? _own(NeighbourTable t) => _nodePlace(t) ?? _you;
+
+  /// How often the map looks where the phone is: in 15 s a person on foot,
+  /// at 1.5 m/s, moves 20 m or so, a marker's half at street zoom.
+  static const _followEvery = Duration(seconds: 15);
+
+  /// Follows the phone from the start if the person allowed it before:
+  /// opening the map asks nothing.
+  Future<void> _followIfAllowed() async {
+    if (await widget.app.place.allowed()) await _look();
+  }
+
+  /// Where the phone is, with no word when it is not found: the last
+  /// place found stays. Not while the app is not in front, which the
+  /// permission does not cover.
+  Future<void> _look() async {
+    final front = WidgetsBinding.instance.lifecycleState;
+    if (front == null || front == AppLifecycleState.resumed) {
+      try {
+        final p = await widget.app.place.here();
+        if (mounted) _found(_at(p));
+      } on NoPlace {
+        // The reason is in the log (`AndroidPlace`).
+      }
+    }
+    _lookAgain();
+  }
+
+  /// The phone is at `p`. The first time, or as the person asks, the map
+  /// is widened to show it, if it does not.
+  void _found(LatLng p, {bool bring = false}) {
+    final first = _you == null;
+    setState(() => _you = p);
+    if (!(first || bring)) return;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted || !_mapReady) return;
+      final seen = _map.camera.visibleBounds;
+      if (seen.contains(p)) return;
+      _map.fitCamera(
+        CameraFit.coordinates(
+          coordinates: [seen.southWest, seen.northEast, p],
+          padding: const EdgeInsets.all(48),
+          maxZoom: 17,
+        ),
+      );
+    });
+  }
+
+  void _lookAgain() {
+    _follow?.cancel();
+    if (mounted) _follow = Timer(_followEvery, _look);
+  }
 
   /// Asks the phone where it is, which asks for the location permission
   /// the first time; without one the map stays as it was.
   Future<void> _showMe() async {
     final p = await phonePosition(context, widget.app);
-    if (p != null && mounted) setState(() => _you = _at(p));
+    if (p == null || !mounted) return;
+    _found(_at(p), bring: true);
+    _lookAgain();
   }
 }
 
@@ -1027,9 +1083,10 @@ class _NodeMarker {
           !st.anchorless,
           to: anchor == null ? null : nodeLabel(anchor.id),
         ),
-      // A sleepy node with an anchor has no place of its own: others reach
-      // it at its anchor's, its address.
-      if (st.address case final a? when !_placed(t.own) && st.sleepy)
+      // Others reach a sleepy node with an anchor at its anchor's place,
+      // its address, whatever place of its own it had before.
+      if (st.address case final a?
+          when st.sleepy && !st.anchorless && !st.mapPoint)
         _anchorsPlace(a)
       else
         _position(t.own, mapPoint: st.mapPoint),

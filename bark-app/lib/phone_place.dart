@@ -1,7 +1,7 @@
-// Where the phone is, from Android's location service, asked only when
-// the person asks for it: to give a node its place, which the node then
-// holds and sends as any place set by hand, or to see themselves on the
-// map, where it is drawn and not kept.
+// Where the phone is, from Android's location service: to give a node its
+// place, which the node then holds and sends as any place set by hand, or
+// to draw the phone and the node carried with it on the map, where it is
+// not kept. The permission is asked for only when the person asks.
 
 import 'package:geolocator_platform_interface/geolocator_platform_interface.dart'
     show GeolocatorPlatform, LocationPermission, LocationSettings;
@@ -31,6 +31,9 @@ abstract class PhonePlace {
   /// if it is not granted; throws [NoPlace] without one within
   /// [placeWait].
   Future<Position> here();
+
+  /// Whether the person has allowed it, so that [here] asks them nothing.
+  Future<bool> allowed();
 
   /// Opens the app's page in the phone's settings, where the location
   /// can be allowed; whether it opened.
@@ -69,6 +72,13 @@ class AndroidPlace implements PhonePlace {
       throw NoPlace((w) => w.placeNone);
     }
   }
+
+  @override
+  Future<bool> allowed() async =>
+      switch (await GeolocatorPlatform.instance.checkPermission()) {
+        LocationPermission.whileInUse || LocationPermission.always => true,
+        _ => false,
+      };
 
   @override
   Future<bool> openSettings() => GeolocatorPlatform.instance.openAppSettings();

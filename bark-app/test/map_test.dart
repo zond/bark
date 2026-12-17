@@ -1654,14 +1654,121 @@ void main() {
     debugPrint = print;
   });
 
-  testWidgets('Show where I am: asked only on its tap, a dot there, and a '
-      'node with no place of its own drawn at it, joined to its anchor', (
-    t,
-  ) async {
+  testWidgets(
+    'Show where I am: asked only on its tap, a dot there, and a '
+    'sleepy node drawn at it, not where it last stood, its links from there',
+    (t) async {
+      final print = debugPrint;
+      debugPrint = (_, {wrapWidth}) {};
+      final here = Position.fromDegrees(50.4502, 30.5231);
+      final place = FakePlace(here);
+      final app = await openMap(
+        t,
+        place: place,
+        make: (now, me) =>
+            FakeNode(now: now, sodium: sodium, app: me)..sleepy = true,
+      );
+      await t.pumpAndSettle();
+      final fake = app.fakeNode!;
+      // A neighbour marked as this sleepy node's anchor.
+      final a = fake.neighbours[0]!;
+      fake.neighbours[0] = Neighbour(
+        a.id,
+        a.position,
+        rssiDdbm: a.rssiDdbm,
+        ageS: a.ageS,
+        anchor: true,
+      );
+      fake.changed();
+      await t.pumpAndSettle();
+      final youDot = find.byWidgetPredicate(
+        (w) => w is Semantics && w.properties.label == 'You',
+      );
+      expect(place.asked, 0);
+      expect(youDot, findsNothing);
+      expect(find.textContaining('Tap the pin above'), findsOneWidget);
+      PolylineLayer lines() =>
+          t.widgetList<PolylineLayer>(find.byType(PolylineLayer)).single;
+
+      await t.tap(find.byTooltip('Show where I am'));
+      await t.pumpAndSettle();
+      expect(place.asked, 1);
+      expect(youDot, findsOneWidget);
+      expect(find.textContaining('drawn where your phone is'), findsOneWidget);
+      // The legend, opened, says what the dot is.
+      expect(find.textContaining('never sent or kept'), findsNothing);
+      await t.tap(find.byKey(const ValueKey('legend')));
+      await t.pumpAndSettle();
+      expect(find.textContaining('never sent or kept'), findsOneWidget);
+      await t.tap(find.byKey(const ValueKey('legend')));
+      await t.pumpAndSettle();
+      // Its links run from there.
+      expect(lines().polylines, isNotEmpty);
+      for (final line in lines().polylines) {
+        expect(line.points.first, _latLng(here));
+      }
+      // Its details say where others reach it: its anchor's place.
+      await openThisNode(t);
+      await t.pumpAndSettle();
+      expect(find.textContaining('its anchor\'s\n'), findsOneWidget);
+      await closeSheet(t);
+      // The phone moves on, and the node with it.
+      final there = Position.fromDegrees(50.4512, 30.5243);
+      place.at = there;
+      await t.pump(const Duration(seconds: 15));
+      await t.pumpAndSettle();
+      expect(place.asked, 2);
+      expect(lines().polylines.first.points.first, _latLng(there));
+      // Awake as a relay, it stands at its own place.
+      fake.sleepy = false;
+      fake.changed();
+      await t.pumpAndSettle();
+      expect(lines().polylines.first.points.first, _latLng(FakeNode.gps));
+
+      // Without the permission, nothing changes but a line saying so.
+      final none = FakePlace(null);
+      await shut(t, app);
+      final app2 = await openMap(t, place: none);
+      await t.pumpAndSettle();
+      await t.tap(find.byTooltip('Show where I am'));
+      await t.pump();
+      expect(find.text('Location permission denied'), findsOneWidget);
+      expect(find.text('Settings'), findsNothing);
+      expect(youDot, findsNothing);
+      await t.pumpAndSettle();
+      await t.pump(const Duration(seconds: 5));
+      await t.pumpAndSettle();
+      // Refused for good: the way to the phone's settings, where only the
+      // person can allow it.
+      none.forever = true;
+      await t.tap(find.byTooltip('Show where I am'));
+      await t.pump();
+      expect(
+        find.text(
+          "bark may not use the location. Allow it in the phone's settings.",
+        ),
+        findsOneWidget,
+      );
+      // Once it has slid in.
+      await t.pump(const Duration(seconds: 1));
+      await t.tap(find.text('Settings'));
+      await t.pump();
+      expect(none.settingsOpened, 1);
+      await t.pumpAndSettle();
+      await t.pump(const Duration(seconds: 5));
+      await t.pumpAndSettle();
+      await shut(t, app2);
+      debugPrint = print;
+    },
+  );
+
+  testWidgets('a phone allowed before: the map shows it and the sleepy node '
+      'there as it opens, widened to them, with nothing asked', (t) async {
     final print = debugPrint;
     debugPrint = (_, {wrapWidth}) {};
-    final here = Position.fromDegrees(50.4502, 30.5231);
-    final place = FakePlace(here);
+    // A kilometre from the node's neighbours.
+    final here = Position.fromDegrees(50.4602, 30.5331);
+    final place = FakePlace(here)..before = true;
     final app = await openMap(
       t,
       place: place,
@@ -1669,82 +1776,11 @@ void main() {
           FakeNode(now: now, sodium: sodium, app: me)..sleepy = true,
     );
     await t.pumpAndSettle();
-    final fake = app.fakeNode!;
-    // A neighbour marked as this sleepy node's anchor.
-    final a = fake.neighbours[0]!;
-    fake.neighbours[0] = Neighbour(
-      a.id,
-      a.position,
-      rssiDdbm: a.rssiDdbm,
-      ageS: a.ageS,
-      anchor: true,
-    );
-    fake.changed();
-    await t.pumpAndSettle();
-    final youDot = find.byWidgetPredicate(
-      (w) => w is Semantics && w.properties.label == 'You',
-    );
-    expect(place.asked, 0);
-    expect(youDot, findsNothing);
-    expect(find.textContaining('drawn without lines to it'), findsOneWidget);
-    PolylineLayer lines() =>
-        t.widgetList<PolylineLayer>(find.byType(PolylineLayer)).single;
-
-    await t.tap(find.byTooltip('Show where I am'));
-    await t.pumpAndSettle();
     expect(place.asked, 1);
-    expect(youDot, findsOneWidget);
-    expect(find.textContaining('it is drawn where you are'), findsOneWidget);
-    // The legend, opened, says what the dot is.
-    expect(find.textContaining('never sent or kept'), findsNothing);
-    await t.tap(find.byKey(const ValueKey('legend')));
-    await t.pumpAndSettle();
-    expect(find.textContaining('never sent or kept'), findsOneWidget);
-    await t.tap(find.byKey(const ValueKey('legend')));
-    await t.pumpAndSettle();
-    // The thin line from where the node is drawn to its anchor, and no
-    // other.
-    final [line] = lines().polylines;
-    expect(line.points, [_latLng(here), _latLng(a.position)]);
-    // Its details say where others reach it: its anchor's place.
-    await openThisNode(t);
-    await t.pumpAndSettle();
-    expect(find.textContaining('its anchor\'s\n'), findsOneWidget);
-    await closeSheet(t);
-
-    // Without the permission, nothing changes but a line saying so.
-    final none = FakePlace(null);
+    expect(find.textContaining('drawn where your phone is'), findsOneWidget);
+    final map = t.widget<FlutterMap>(find.byType(FlutterMap)).mapController!;
+    expect(map.camera.visibleBounds.contains(_latLng(here)), isTrue);
     await shut(t, app);
-    final app2 = await openMap(t, place: none);
-    await t.pumpAndSettle();
-    await t.tap(find.byTooltip('Show where I am'));
-    await t.pump();
-    expect(find.text('Location permission denied'), findsOneWidget);
-    expect(find.text('Settings'), findsNothing);
-    expect(youDot, findsNothing);
-    await t.pumpAndSettle();
-    await t.pump(const Duration(seconds: 5));
-    await t.pumpAndSettle();
-    // Refused for good: the way to the phone's settings, where only the
-    // person can allow it.
-    none.forever = true;
-    await t.tap(find.byTooltip('Show where I am'));
-    await t.pump();
-    expect(
-      find.text(
-        "bark may not use the location. Allow it in the phone's settings.",
-      ),
-      findsOneWidget,
-    );
-    // Once it has slid in.
-    await t.pump(const Duration(seconds: 1));
-    await t.tap(find.text('Settings'));
-    await t.pump();
-    expect(none.settingsOpened, 1);
-    await t.pumpAndSettle();
-    await t.pump(const Duration(seconds: 5));
-    await t.pumpAndSettle();
-    await shut(t, app2);
     debugPrint = print;
   });
 
@@ -1755,6 +1791,7 @@ void main() {
       session: Session(store: MemoryStore(), now: DateTime.now),
       contacts: Contacts(MemoryStore()),
       now: DateTime.now,
+      place: const NoPhonePlace(),
     );
     await t.runAsync(app.load);
     await t.pumpWidget(BarkApp(app));

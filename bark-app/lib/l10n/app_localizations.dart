@@ -2496,13 +2496,13 @@ abstract class AppLocalizations {
   /// No description provided for @mapNoPlaceNoLines.
   ///
   /// In en, this message translates to:
-  /// **'The node has no place of its own: its neighbours are drawn without lines to it.'**
+  /// **'The node has no place of its own. Tap the pin above to draw it where your phone is.'**
   String get mapNoPlaceNoLines;
 
   /// No description provided for @mapNoPlaceAtYou.
   ///
   /// In en, this message translates to:
-  /// **'The node has no place of its own: it is drawn where you are.'**
+  /// **'The node is drawn where your phone is.'**
   String get mapNoPlaceAtYou;
 
   /// The node the phone is on does not know yet where it is, so it cannot tell where its neighbours are; 'it' is this node.

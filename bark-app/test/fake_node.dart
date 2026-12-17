@@ -1177,7 +1177,8 @@ class FakeNode implements NodeLink {
     return NeighbourPage(
       floorDbm,
       next,
-      _mapPoint ?? (fixed && !sleepy ? _fix : const Position(0, 0)),
+      // A sleepy node's too, which is where it last stood.
+      _mapPoint ?? (fixed ? _fix : const Position(0, 0)),
       [
         for (final s in slots.take(NeighbourPage.perPage))
           neighbours[s]!.withAge(

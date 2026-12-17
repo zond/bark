@@ -580,25 +580,27 @@ ended, says "Still busy with the last tap. Wait a moment."
   in its table. Back in the table, it is shown as any neighbour not yet
   asked. This
   node's own details ask nothing. The
-  node is drawn at its own position, not its address, so a sleepy node
-  with a fix is not drawn on its anchor; a sleepy neighbour with an anchor is drawn
-  at its address, the anchor's position, which its heartbeats carry, so
-  it shares its anchor's marker; a node without a place of its own has its
-  neighbours drawn with no lines, and a line says so.
-  **Show where I am**, a button in the bar, asks Android for the phone's
+  node, a relay or one with a map point, is drawn at its own position. A
+  sleepy node is drawn where the phone is, as the Bluetooth link puts
+  it within metres of the phone: the position it gives is where it last
+  stood as a relay, which may be home. So is a node with no place yet. The
+  lines to its neighbours and the distances to them run from there, and a
+  line says "The node is drawn where your phone is." While the phone's
+  position is not known it is drawn at its address, if it has one, a
+  sleepy node's its anchor's, with no lines, and the line says "The node
+  has no place of its own. Tap the pin above to draw it where your phone
+  is." Its details' Place says `its anchor's` and that place, where others
+  reach it. A sleepy neighbour with an anchor is drawn at its address, the
+  anchor's position, which its heartbeats carry, so it shares its
+  anchor's marker.
+  **Show where I am**, the pin in the bar, asks Android for the phone's
   position, and the first time for the location permission while the
-  app is in use; the map opening asks nothing. A blue dot marks it while
-  the map is open, and the legend adds "you: your position stays on this
-  phone, never sent or kept": it is in the screen alone. The connected
-  node, when it has no position of its own, a sleepy node with an
-  anchor, whose address is its anchor's, or one with no place yet, is
-  then drawn at the dot, as the Bluetooth link puts it within metres of
-  the phone, with a thin line to its anchor, and the line says "The node
-  has no place of its own: it is drawn where you are."; without the dot
-  it is drawn at its address, if it has one. Its details' Place then
-  says `its anchor's` and that place, where others reach it. A node with
-  a position of its own stays there, apart from the dot. The refresh
-  button reads the position again once it is shown. With no permission
+  app is in use. Once that is allowed the map shows the phone as it opens,
+  asking nothing, and looks again every 15 s while it is open and in
+  front, and at a refresh; it widens to show the phone when it first finds
+  it and at a tap on the pin. A blue dot marks the phone, and the legend
+  adds "you: your position stays on this phone, never sent or kept": it is
+  in the screen alone. With no permission
   or no fix it says why, "Location permission denied" or "Could not
   find this phone's location", the plugin's reason going to the log,
   and the map is as before; refused for good, it says "bark may not use
@@ -2061,10 +2063,11 @@ a phone (Trying it).
     Status shows the same number.
 30. Show where I am. **Nearby nodes**: no permission is asked as it
     opens. **Show where I am**: Android asks for location while the app
-    is in use (the first time only); a blue dot shows where the phone is.
-    On a sleepy node with an anchor, the node's marker is at the dot,
-    with a thin line to its anchor, and its details' Place says
-    `its anchor's`; on a relay with a GPS fix, its marker stays at its
+    is in use (the first time only); a blue dot shows where the phone is,
+    and follows it. The map opened again shows the dot by itself. On a
+    sleepy node with an anchor, also one that stood elsewhere as a relay
+    before, the node's marker is at the dot, with lines to its neighbours,
+    and its details' Place says `its anchor's`; on a relay with a GPS fix, its marker stays at its
     own place, apart from the dot. Denied, it says "Location permission
     denied" and the map is as before; denied for good, its **Settings**
     opens the app's page in the phone's settings.

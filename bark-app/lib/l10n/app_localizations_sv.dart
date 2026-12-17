@@ -1547,11 +1547,10 @@ class AppLocalizationsSv extends AppLocalizations {
 
   @override
   String get mapNoPlaceNoLines =>
-      'Noden har ingen egen plats: dess grannar visas utan linjer till den.';
+      'Noden har ingen egen plats. Tryck på nålen ovan för att visa den där din telefon är.';
 
   @override
-  String get mapNoPlaceAtYou =>
-      'Noden har ingen egen plats: den visas där du är.';
+  String get mapNoPlaceAtYou => 'Noden visas där din telefon är.';
 
   @override
   String mapNeighboursUnknown(int count) {
