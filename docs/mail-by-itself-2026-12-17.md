@@ -182,8 +182,44 @@ What the runs say:
   the street are heard widely. Mail sent on to a place already left is the smaller part:
   a text read took 3.3 replies where the button's took 2.7.
 
-**Open.** What a day of ordinary travel costs, a few trips a person, has not been run,
-and nothing yet bounds what a person who never stays costs. Both before a decision.
+### An ordinary day, and two yardsticks
+
+A fourth world: everyone walks, a trip of 31 minutes between stops of three hours, about
+five trips in a waking day. And two more ways to fetch: **by the answer time**, the wait
+at a new address 20 times the last fetch's time to its first reply, a minute at the
+least; and **knowing**, an app that is told, as none can be, that mail waits at the home,
+and fetches a minute after its address changed only then. The second is a yardstick: no
+rule that fetches only when needed can cost less.
+
+| the ordinary day | read, all | sent during a trip: read, median wait | fetches a day, at rest and travelling | roof |
+|---|---|---|---|---|
+| the button | 27 % | 33 %, 47 min | 18, 19 | 23.3 % |
+| **the proposal** | 91 % | 93 %, 23 min | 25, 36 | 50.4 % |
+| 1 minute | 93 % | 97 %, 6 min | 29, 67 | 66.5 % |
+| by the answer time | 88 % | 84 %, 10 min | 23, 42 | 49.2 % |
+| knowing | 94 % | 97 %, 5 min | 18, 33 | 48.5 % |
+
+In the walk world the knowing app reads 96 % of a trip's mail, median 8 minutes, at
+78.0 % of a roof, where the proposal takes 76.1 %; in the ride world 88 %, 20 minutes, at
+79.1 % against 59.9 %.
+
+- **The fetches are not wasted.** An app that knows fetches as often as the proposal
+  does: at 23 texts a day, mail nearly always waits when a person arrives. What it gains
+  is time, by not waiting ten minutes when it need not.
+- **The cost is each mail's.** A text read through a home cost, besides its way to the
+  home, 0.9 fetches, 0.9 summaries and 1.6 sendings of the item. The button takes a
+  quarter of the channel only because it reads a quarter of the mail.
+- **The ordinary day is over the limit** with every method that reads the mail: 48 to
+  50 % of a roof's channel, where 43 % is usable. Half of that world's texting is people
+  in the street, heard widely.
+- **Following the answer time did not help** in this form: fewer read, as much spent.
+- **Why the app fetched**, a 4 km² cut of the ordinary day: a new address 55 %, no answer
+  to the last fetch within ten minutes 23 %, back in reach 15 %. A quarter of the fetches
+  repeat one that got no answer; why so many get none is not yet known.
+
+**Open.** A cheaper round: no summary when items follow, fewer items sent twice, and the
+fetches that get no answer. And whether the design rate of texting can go through homes
+at all when people move.
 
 ## Found on the way: mail held by the wrong relay
 
