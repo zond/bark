@@ -691,8 +691,14 @@ abstract class AppLocalizations {
   /// A line under Home node, by homeCheck, while a fetch waits for the node to take it: the node is busy, or the network gave it back to go again.
   ///
   /// In en, this message translates to:
-  /// **'Your fetch waits to be sent'**
+  /// **'Waiting to ask your home'**
   String get homeCheckToGo;
+
+  /// A line under Home node, by homeCheck, while a fetch to another node, a home being tried or one being left, waits for the node to take it.
+  ///
+  /// In en, this message translates to:
+  /// **'Waiting to ask {node}'**
+  String homeCheckOtherToGo(String node);
 
   /// A button under Home node, away from the home: fetch the mail at once, beside the fetches the app makes by itself.
   ///
@@ -4014,7 +4020,7 @@ abstract class AppLocalizations {
   /// No description provided for @homeSilent.
   ///
   /// In en, this message translates to:
-  /// **'Your home did not answer your last fetch.'**
+  /// **'Your home has not answered for half an hour.'**
   String get homeSilent;
 
   /// No description provided for @homeHoldsOtherKey.

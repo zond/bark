@@ -376,7 +376,12 @@ class AppLocalizationsUk extends AppLocalizations {
   }
 
   @override
-  String get homeCheckToGo => 'Запит на пошту чекає надсилання';
+  String get homeCheckToGo => 'Чекаємо нагоди запитати ваш дім';
+
+  @override
+  String homeCheckOtherToGo(String node) {
+    return 'Чекаємо нагоди запитати $node';
+  }
 
   @override
   String get homeCheck => 'Перевірити зараз';
@@ -2463,8 +2468,7 @@ class AppLocalizationsUk extends AppLocalizations {
       'Ваш дім більше не зберігає вашу пошту. Зробіть вузол знову своїм домом або виберіть інший.';
 
   @override
-  String get homeSilent =>
-      'Ваш дім не відповів, коли ви востаннє забирали пошту.';
+  String get homeSilent => 'Ваш дім не відповідає вже пів години.';
 
   @override
   String get homeHoldsOtherKey =>

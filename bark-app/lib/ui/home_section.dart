@@ -171,12 +171,15 @@ class HomeSection extends StatelessWidget {
     (context) {
       final s = app.session.sending;
       bool home(OutFetch? o) => o != null && app.messenger.isHome(o.dst.id);
-      final w = s.fetchWaiting;
+      final w = s.fetchWaiting, untaken = s.fetchUntaken;
       final left = home(w) ? s.fetchWaitLeftS(w!) : null;
+      // Whatever holds Check now off is said here.
       final line = app.me.fetchQueued
           ? tr.mailboxFetchQueued
-          : home(s.fetchUntaken)
-          ? tr.homeCheckToGo
+          : untaken != null
+          ? home(untaken)
+                ? tr.homeCheckToGo
+                : tr.homeCheckOtherToGo(nodeLabel(untaken.dst.id))
           : left != null
           ? tr.homeCheckWaiting(clock(left))
           : null;

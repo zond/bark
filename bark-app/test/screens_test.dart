@@ -2762,6 +2762,32 @@ void main() {
     await done(t, app, ble);
   });
 
+  testWidgets('Check now held off by a fetch to another node says what it '
+      'waits for', (t) async {
+    final app = await model(t);
+    await app.me.setHome(
+      Address(Position.fromDegrees(50.5, 30.5), [9, 9, 9, 9, 9, 9]),
+    );
+    // A home being tried, not yet taken by a node.
+    final tried = Address(Position.fromDegrees(50.6, 30.6), [8, 8, 8, 8, 8, 8]);
+    app.session.file.outbox.add(
+      OutFetch(tried, Uint8List(40), at: app.now(), sent: 1),
+    );
+    await t.pumpWidget(MaterialApp(home: SettingsScreen(app)));
+    await t.pump();
+    final check = find.widgetWithText(OutlinedButton, 'Check now');
+    await t.scrollUntilVisible(
+      check,
+      100,
+      scrollable: find.byType(Scrollable).first,
+    );
+    await t.pumpAndSettle();
+    expect(t.widget<OutlinedButton>(check).onPressed, isNull);
+    expect(find.text('Waiting to ask ID 080808080808'), findsOneWidget);
+    await t.pumpWidget(const SizedBox());
+    app.disposeWithNode();
+  });
+
   testWidgets('Check now: off while a fetch waits for its node, with the '
       'wait for the answer, and a fetch given back for no way told', (t) async {
     var clock = DateTime.utc(2026, 11, 6);
@@ -2813,7 +2839,7 @@ void main() {
     final fetches = app.session.file.outbox.whereType<OutFetch>();
     expect(fetches.last.state, OutState.givenBack);
     expect(fetches.last.why, Why.busy);
-    expect(find.text('Your fetch waits to be sent'), findsOneWidget);
+    expect(find.text('Waiting to ask your home'), findsOneWidget);
     expect(offered(), isFalse);
     for (var i = 0; i < 60 && fetches.last.state != OutState.taken; i++) {
       clock = clock.add(const Duration(seconds: 1));

@@ -215,9 +215,14 @@
     "description": "A line under Home node, by homeCheck, while the home's answer to the latest fetch, the app's own or the person's, is awaited: at most this long.",
     "placeholders": {"wait": {"type": "String", "example": "0:42"}}
   },
-  "homeCheckToGo": "Your fetch waits to be sent",
+  "homeCheckToGo": "Waiting to ask your home",
   "@homeCheckToGo": {
     "description": "A line under Home node, by homeCheck, while a fetch waits for the node to take it: the node is busy, or the network gave it back to go again."
+  },
+  "homeCheckOtherToGo": "Waiting to ask {node}",
+  "@homeCheckOtherToGo": {
+    "description": "A line under Home node, by homeCheck, while a fetch to another node, a home being tried or one being left, waits for the node to take it.",
+    "placeholders": {"node": {"type": "String", "example": "ID FA4E00000001"}}
   },
   "homeCheck": "Check now",
   "@homeCheck": {
@@ -2034,7 +2039,7 @@
   "@homeKeyGone": {
     "description": "Shown while the phone is on its home node. 'It' is that node; 'another' is another node."
   },
-  "homeSilent": "Your home did not answer your last fetch.",
+  "homeSilent": "Your home has not answered for half an hour.",
   "homeHoldsOtherKey": "This node keeps mail for this phone, and is not your home.",
   "homeOthers": "This node is someone else's home.",
   "homeRemove": "Remove home",

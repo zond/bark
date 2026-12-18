@@ -380,7 +380,12 @@ class AppLocalizationsSv extends AppLocalizations {
   }
 
   @override
-  String get homeCheckToGo => 'Hämtningen väntar på att skickas';
+  String get homeCheckToGo => 'Väntar på att fråga ditt hem';
+
+  @override
+  String homeCheckOtherToGo(String node) {
+    return 'Väntar på att fråga $node';
+  }
 
   @override
   String get homeCheck => 'Hämta nu';
@@ -2450,7 +2455,7 @@ class AppLocalizationsSv extends AppLocalizations {
       'Ditt hem sparar inte längre din post. Gör noden till ditt hem igen eller välj ett annat.';
 
   @override
-  String get homeSilent => 'Ditt hem svarade inte på din senaste hämtning.';
+  String get homeSilent => 'Ditt hem har inte svarat på en halvtimme.';
 
   @override
   String get homeHoldsOtherKey =>

@@ -371,7 +371,12 @@ class AppLocalizationsEn extends AppLocalizations {
   }
 
   @override
-  String get homeCheckToGo => 'Your fetch waits to be sent';
+  String get homeCheckToGo => 'Waiting to ask your home';
+
+  @override
+  String homeCheckOtherToGo(String node) {
+    return 'Waiting to ask $node';
+  }
 
   @override
   String get homeCheck => 'Check now';
@@ -2420,7 +2425,7 @@ class AppLocalizationsEn extends AppLocalizations {
       'Your home no longer keeps your mail. Make it your home again, or choose another.';
 
   @override
-  String get homeSilent => 'Your home did not answer your last fetch.';
+  String get homeSilent => 'Your home has not answered for half an hour.';
 
   @override
   String get homeHoldsOtherKey =>
