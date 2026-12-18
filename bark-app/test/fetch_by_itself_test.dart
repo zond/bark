@@ -23,6 +23,7 @@ import 'package:universal_ble/universal_ble.dart';
 
 import 'fake_ble.dart';
 import 'fake_node.dart';
+import 'verify_test.dart' show Person;
 
 void main() {
   late Sodium sodium;
@@ -301,9 +302,10 @@ void main() {
     const a = 'aa:bb:cc:dd:ee:0a', b = 'aa:bb:cc:dd:ee:0b';
     final aId = [0x0c, 0xe4, 0, 0, 0, 0x0a];
 
-    /// An app with its home away, paired with no node, and two public
-    /// nodes in reach, its search started. `sleep` moves its clocks on as
-    /// a phone asleep does, with no timer run.
+    /// An app with its home away, or `withHome` a paired home out of
+    /// reach, or with `noHome` none, and two public nodes in reach, its
+    /// search started. `sleep` moves its clocks on as a phone asleep does,
+    /// with no timer run.
     void run(
       void Function(
         FakeAsync async,
@@ -312,8 +314,10 @@ void main() {
         WakeNotifier n,
         void Function(Duration) sleep,
       )
-      body,
-    ) {
+      body, {
+      bool withHome = false,
+      bool noHome = false,
+    }) {
       fakeAsync((async) {
         var slept = Duration.zero;
         DateTime now() => start.add(async.elapsed + slept);
@@ -335,10 +339,29 @@ void main() {
           app: app.me.identity,
           id: [0x0c, 0xe4, 0, 0, 0, last],
         )..ring.clear();
-        final ble = FakeNodes({a: other(0x0a), b: other(0x0b)}, bonds: {});
+        final ble = FakeNodes(
+          {
+            a: other(0x0a),
+            b: other(0x0b),
+            if (withHome)
+              fakeDevice: FakeNode(
+                now: now,
+                sodium: sodium,
+                app: app.me.identity,
+                mailbox: app.me.keys.mailbox,
+              ),
+          },
+          bonds: {if (withHome) fakeDevice},
+        );
         ble.rssi.addAll({a: -47, b: -50});
+        ble.inReach.remove(fakeDevice);
         UniversalBle.setInstance(ble);
-        app.me.setHome(away);
+        if (withHome) {
+          app.session.admin.setPaired(nodeName(FakeNode.id));
+          app.me.setHome(Address(FakeNode.gps, FakeNode.id));
+        } else if (!noHome) {
+          app.me.setHome(away);
+        }
         async.flushMicrotasks();
         app.links.startSearch();
         body(async, app, ble, n, (d) => slept += d);
@@ -432,6 +455,80 @@ void main() {
         );
       });
     });
+
+    /// Waits out a wake Android delivers, as the phone does while it holds
+    /// the wake lock.
+    void wake(FakeAsync async, WakeNotifier n) {
+      var done = false;
+      n.woken!().then((_) => done = true);
+      while (!done) {
+        async.elapse(const Duration(milliseconds: 10));
+      }
+    }
+
+    test(
+      'the screen off, mail left in the public node\'s inbox is read and '
+      'notified at a wake within 10 minutes, and the wake is armed again',
+      () {
+        run(noHome: true, (async, app, ble, n, sleep) {
+          // Just after the second errand, in reach since the first.
+          while (ble.connects.length < 2 || app.session.connected) {
+            async.elapse(const Duration(milliseconds: 100));
+          }
+          expect(app.links.guestNode, nodeName(aId));
+          // A text from Bob, who writes there, as the person's card says
+          // they were there under a minute ago.
+          final bob = Person(sodium, app.now);
+          async.flushMicrotasks();
+          bob.settle('Bob', other);
+          bob.contacts.put(
+            Contact(app.me.card, 'Ann').withCard(app.me.card, app.now()),
+          );
+          app.contacts.put(Contact(bob.me.card, 'Bob'));
+          bob.messenger.sendText(bob.contacts.byKey(app.me.key)!, 'hi');
+          async.flushMicrotasks();
+          final text = bob.session.file.outbox.last;
+          expect(text.dst.id, aId);
+          ble.nodes[a]!.deliver(text.payload);
+          final armed = n.wakes.last!;
+          expect(armed, lessThanOrEqualTo(FetchRules.settle));
+          sleep(armed);
+          wake(async, n);
+          expect([for (final r in app.session.file.received) r.body], ['hi']);
+          expect(n.told, ['Bob']);
+          expect(n.wakes.last, FetchRules.settle);
+        });
+      },
+    );
+
+    test('a link to the home stops the wakes for rounds', () {
+      run(withHome: true, (async, app, ble, n, sleep) {
+        async.elapse(const Duration(minutes: 2, seconds: 5));
+        expect(app.links.guestNode, nodeName(aId));
+        expect(n.wakes.last, lessThanOrEqualTo(FetchRules.settle));
+        ble.inReach.add(fakeDevice);
+        async.elapse(lookRound + const Duration(seconds: 5));
+        expect(app.mailbox.atHome, isTrue);
+        expect(n.wakes.last, isNull);
+      });
+    });
+
+    test('no node heard: the wakes back off by the retry\'s steps', () {
+      run((async, app, ble, n, sleep) {
+        ble.inReach.clear();
+        async.elapse(const Duration(minutes: 1));
+        final waits = [n.wakes.last];
+        for (var i = 0; i < 4; i++) {
+          sleep(waits.last!);
+          wake(async, n);
+          waits.add(n.wakes.last);
+        }
+        expect(waits, [
+          for (final step in [1, 2, 3, 4, 5]) FetchRules.retryWait(step),
+        ]);
+        expect(app.session.file.received, isEmpty);
+      });
+    });
   });
 }
 
@@ -443,4 +540,14 @@ class WakeNotifier extends NoNotifier {
   Future<void> wakeIn(Duration? after) async => wakes.add(after);
   @override
   void onWake(Future<void> Function() woken) => this.woken = woken;
+
+  /// The names whose texts were notified, in order.
+  final List<String> told = [];
+  @override
+  Future<void> texts(
+    String key,
+    String name,
+    List<Unread> texts, {
+    bool quiet = false,
+  }) async => told.add(name);
 }

@@ -59,6 +59,9 @@ class Mailbox extends ChangeNotifier {
   /// (`Links.roundNow`).
   final Future<void> Function() roundNow;
 
+  /// The search runs with no link up (`Links.lookingNow`).
+  final bool Function() looking;
+
   Mailbox({
     required this.sodium,
     required this.session,
@@ -71,6 +74,7 @@ class Mailbox extends ChangeNotifier {
     required this.guestHere,
     required this.connect,
     required this.roundNow,
+    required this.looking,
   }) {
     messenger
       ..summarised = _answered
@@ -202,13 +206,13 @@ class Mailbox extends ChangeNotifier {
     r?.uses(_inUse);
     _setSilent(r?.silent ?? false);
     unawaited(sendFetch());
-    var at = r?.nextAt;
-    final retry = _unsentRetry(r);
-    if (retry != null && (at == null || retry < at)) at = retry;
+    final at = r?.nextAt;
     if (at != null) _rulesTimer = Timer(at - mono(), fetchWhenDue);
     // Android wakes the phone at the same time, while there is anything
-    // to wake for: a home, away from it.
-    final wake = at != null && !atHome && !guestAtHome ? at : null;
+    // to wake for: a home, away from it; or sooner, for a look round.
+    var wake = at != null && !atHome && !guestAtHome ? at : null;
+    final look = _lookAt();
+    if (look != null && (wake == null || look < wake)) wake = look;
     if (wake != _wakeAt) {
       _wakeAt = wake;
       wakeIn(wake == null ? null : wake - mono());
@@ -217,43 +221,51 @@ class Mailbox extends ChangeNotifier {
 
   static void _noWake(Duration? after) {}
 
-  /// A fetch due and not sent, with no node linked: since when, and the
-  /// steps of the retry's waits taken.
-  ({Duration from, int step})? _unsent;
+  /// Since when the phone has looked without a wake, and the step of the
+  /// wait reached while no node is in use.
+  ({Duration from, int step})? _look;
 
-  /// When to try again a fetch due that no node took, as a wake whose
-  /// round reached none: a step of [FetchRules.retryWait] later, each
-  /// step longer, rather than at the rules' next time, which may be hours
-  /// off. Android in Doze delivers an app's inexact alarm at most once in
-  /// each of its maintenance windows, minutes apart (`bark-app/README.md`,
-  /// "Notifications and the background link"), so a shorter step would
-  /// gain little. An errand or a link meanwhile sends the fetch as ever.
-  Duration? _unsentRetry(FetchRules? r) {
-    if (session.connected || r?.due() == null) {
-      _unsent = null;
+  /// When Android wakes the phone for a round of the search ([woken]),
+  /// while the search runs with no link up ([looking]): with no standing
+  /// link no node tells the phone of its mail, and with the screen off the
+  /// search's timers do not run. Every [FetchRules.settle], the rules' own
+  /// step, while a public node is in use between errands, so that its
+  /// inbox is read and a fetch due goes within it; Android in Doze
+  /// delivers an app's inexact alarm at most once in each of its
+  /// maintenance windows, minutes apart (`bark-app/README.md`,
+  /// "Notifications and the background link"). With none in use, by the
+  /// steps of [FetchRules.retryWait], each wake that finds none taking the
+  /// next, as a phone out of reach would scan for nothing.
+  Duration? _lookAt() {
+    if (!looking()) {
+      _look = null;
       return null;
     }
     final t = mono();
-    var u = _unsent ??= (from: t, step: 1);
-    if (u.from + FetchRules.retryWait(u.step) <= t) {
-      u = _unsent = (from: t, step: u.step + 1);
+    final inUse = guestHere() != null;
+    Duration wait(int step) =>
+        inUse ? FetchRules.settle : FetchRules.retryWait(step);
+    var l = _look ??= (from: t, step: 1);
+    if (l.from + wait(l.step) <= t) {
+      l = _look = (from: t, step: inUse ? 1 : l.step + 1);
     }
-    return u.from + FetchRules.retryWait(u.step);
+    return l.from + wait(l.step);
   }
 
   /// When Android is asked to wake the phone, on [mono].
   Duration? _wakeAt;
 
-  /// Android woke the phone for the rules: they are asked, which arms
-  /// the next wake, and the phone is kept awake until a fetch they call
-  /// for has been written to the node, or there is none.
+  /// Android woke the phone for the rules or a look round: the rules are
+  /// asked, which arms the next wake; with no link a round of the search
+  /// runs; and the phone is kept awake until a fetch they call for has
+  /// been written to the node, or there is none.
   Future<void> woken() async {
     // This wake is spent.
     _wakeAt = null;
     fetchWhenDue();
-    // With no link, the fetch goes on the search's errand, whose timers
-    // did not run while the phone slept.
-    if (!session.connected && fetchDue) await roundNow();
+    // With no link, a round and its errand read the node's inbox and send
+    // a fetch due: the search's timers did not run while the phone slept.
+    if (!session.connected) await roundNow();
     await (_fetchSend ?? Future<void>.value());
     bool writing() {
       final s = session.sending.fetchUntaken?.state;

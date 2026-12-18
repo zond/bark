@@ -121,6 +121,7 @@ class AppModel {
       guestHere: () => links.guestHere,
       connect: (n) => links.connect(n),
       roundNow: () => links.roundNow(),
+      looking: () => links.lookingNow && !session.connected,
     );
     notifier.onWake(mailbox.woken);
     // Made before the links, so that the node's reboot is waited for

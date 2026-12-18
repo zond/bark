@@ -703,6 +703,11 @@ starts the rules afresh. Built so; the rules also take `ignore(why)` per reason,
   the phone again), a fetch due counts as something to send, and a wake
   with one due and no link runs a round and waits for its errand
   (`Links.roundNow`), under a wake lock of at most a minute (`WakeReceiver.kt`).
+  On the owner's word the same day, while the search runs with no link up, the one
+  alarm also comes for a round at most 10 minutes (`settle`) ahead while a public node
+  is in use, and by the retry's steps (10, 20, 40, 60 minutes) while none is, so that
+  mail left in the node's inbox is read and notified with the screen off
+  (`Mailbox._lookAt`).
 - Help and lines that said the person fetches (`homeHelp`, `connectionPairedHome`,
   `receivedMailboxHelp`) say the mail comes by itself, about ten minutes after a stop.
 

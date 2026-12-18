@@ -1105,10 +1105,14 @@ the phone awake meanwhile with a wake lock (`WAKE_LOCK`) until the fetch
 is written to the node. With no link up, the fetch goes on an errand of
 a round the wake starts, as the search's timers do not run while the
 phone sleeps; the lock's minute at most covers the round, the errand's
-link, which the node ends after 30 s, and its set-up. A fetch due that
-no round reached a node for is tried again at the next wake, 10, 20, 40
-minutes and then hourly later (`retryWait`), not at the rules' next time,
-which may be hours off. Any word from
+link, which the node ends after 30 s, and its set-up. With no standing
+link, while the search runs, no node tells the phone of its mail, so
+the alarm also comes for a round of the search at most 10 minutes
+(`settle`) ahead while a public node is in use between errands: its
+errand reads the node's inbox, notifying what came as any errand does,
+and sends a fetch due. With none in use the waits grow by the retry's
+steps, 10, 20, 40 minutes, then hourly (`retryWait`), so a phone out of
+reach scans some 4 s an hour. Any word from
 the node before (a Status, a notification, a reply, the link coming or
 going), or the person opening the app, asks the rules sooner and sets
 their timer again from that clock. When the process is not running
