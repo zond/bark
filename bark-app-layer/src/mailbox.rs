@@ -913,11 +913,12 @@ impl<R: Ring> Mailbox<R> {
     /// ([`Mailbox::write_marks`]); a reboot before then leaves the bits
     /// set, and their items go again.
     fn confirm(&mut self, i: usize, came: Came) {
-        let Some(r) = self.rounds[i].filter(|r| came.round != 0 && came.round == r.sent) else {
+        let round = |r: &&Round| came.round != 0 && came.round == r.sent;
+        let Some(used) = self.rounds[i].as_ref().filter(round).map(|r| r.used) else {
             return;
         };
-        for place in (1..=r.used).filter(|&p| came.has(p)) {
-            let n = r.number(place);
+        for place in (1..=used).filter(|&p| came.has(p)) {
+            let n = self.rounds[i].as_ref().map_or(0, |r| r.number(place));
             if self.is_marked(i, n) {
                 let s = self.slot_of(n);
                 self.index.mark[s as usize] &= !(1 << i);
@@ -1044,7 +1045,12 @@ impl<R: Ring> Mailbox<R> {
         self.ring.write(s, &b);
         self.index.keep(s, Some(&b));
         self.newest = n;
-        // Sent on in each round its bit is set for, at the next place.
+        // Sent on in each round its bit is set for, at the next place, its
+        // write still queued, as reads see through the queue. The
+        // specification sends it on as it is written: what goes earlier is
+        // the same, unless the write fails. Then it is no item, so its
+        // place confirms nothing, and the node takes no more this boot; a
+        // write cut by a reset ends the boot and every round with it.
         for (i, r) in self.rounds.iter_mut().enumerate() {
             if let Some(r) = r.as_mut().filter(|_| mark & 1 << i != 0) {
                 r.place(n);
@@ -1190,7 +1196,7 @@ impl<R: Ring> Mailbox<R> {
 
     /// Whether person `i`'s round has a reply due.
     fn due(&self, i: usize) -> bool {
-        self.rounds[i].is_some_and(|r| r.due())
+        self.rounds[i].as_ref().is_some_and(Round::due)
     }
 
     /// The next reply to hand the core, sealed into `out`, if one is due;
@@ -1211,12 +1217,13 @@ impl<R: Ring> Mailbox<R> {
     }
 
     fn next_of(&mut self, i: usize, out: &mut [u8; MAX_PAYLOAD]) -> Option<Outgoing> {
-        let mut r = self.rounds[i].filter(Round::due)?;
+        let person = self.people[i];
+        let r = self.rounds[i].as_mut().filter(|r| r.due())?;
         let mut sealed = None;
         // The summary first, so that the phone counts what is on its way.
         if !r.answered {
             let key = r.key;
-            let owner = self.people[i].is_some_and(|p| p.owner && p.key.home() == Some(key));
+            let owner = person.is_some_and(|p| p.owner && p.key.home() == Some(key));
             let summary = Summary {
                 items: r.items,
                 remaining: r.remaining,
@@ -1231,23 +1238,28 @@ impl<R: Ring> Mailbox<R> {
         // An item keeps its mark until a later fetch confirms it; one the
         // ring erased, or the phone confirmed at the node, is passed over,
         // its place left empty.
-        while sealed.is_none() && r.handed < r.used {
+        while sealed.is_none() {
+            let r = self.rounds[i].as_mut()?;
+            if r.handed == r.used {
+                break;
+            }
             r.handed += 1;
-            let n = r.number(r.handed);
+            let (n, place) = (r.number(r.handed), r.handed);
             if self.is_marked(i, n) {
-                sealed = self.seal_item(&r, n, out).map(|len| (n, r.handed, len));
+                let r = self.rounds[i].as_ref()?;
+                sealed = self.seal_item(r, n, out).map(|len| (n, place, len));
             }
         }
-        self.rounds[i] = Some(r);
         let (number, place, len) = sealed?;
-        let msg_id = MsgId::of(r.address.position, r.address.node, &out[..len]);
+        let address = self.rounds[i].as_ref()?.address;
+        let msg_id = MsgId::of(address.position, address.node, &out[..len]);
         self.in_flight = Some(InFlight {
             msg_id,
             person: i,
             place,
         });
         Some(Outgoing {
-            address: r.address,
+            address,
             number,
             len,
             msg_id,
@@ -1306,9 +1318,10 @@ impl<G: Region> Mailbox<FlashRing<G>> {
     /// that failed is no item, its number passed over, and the item not
     /// held ([`Mailbox::holds`]), so that it arrives again; a page whose
     /// erase failed is read again from the flash ([`Mailbox::relearn`]),
-    /// the item to begin it not written; a mark is read again. A place an
-    /// item that is no item held is left empty, as its number may be given
-    /// again. The room the op leaves takes a mark still to write.
+    /// the item to begin it not written; a mark is read again. A place
+    /// that holds an item that is no item confirms and sends nothing, as
+    /// the item is not marked. The room the op leaves takes a mark still to
+    /// write.
     pub fn op_done(&mut self, ok: bool) {
         let Some(op) = self.ring.op() else {
             return;
@@ -1329,6 +1342,9 @@ impl<G: Region> Mailbox<FlashRing<G>> {
                 // erase left, and is no longer held.
                 self.ring.cancel(offset, PAGE_LEN);
                 if self.slot_of(self.newest.max(1)) == first {
+                    // The number goes again to the next item, which must
+                    // begin the page: a place that held it is emptied, so
+                    // that it does not name the new item.
                     self.unplace(self.newest);
                     self.newest -= 1;
                 }
@@ -1337,12 +1353,13 @@ impl<G: Region> Mailbox<FlashRing<G>> {
                     u.set(None);
                 }
             }
+            // The slot is passed over until its page is erased, so its
+            // number is not given again.
             Op::Write { offset, len, .. } if usize::from(len) == SLOT_LEN => {
                 let s = offset / SLOT_LEN as u32;
                 self.index.keep(s, None);
                 Index::put(&mut self.dirty, s, true);
                 if self.newest > 0 && self.slot_of(self.newest) == s {
-                    self.unplace(self.newest);
                     self.newest -= 1;
                 }
             }
@@ -1356,7 +1373,10 @@ impl<G: Region> Mailbox<FlashRing<G>> {
         }
     }
 
-    /// Item `n` is no item: the places that hold it are left empty.
+    /// Item `n` is no item, and its number goes to the next: the places
+    /// that hold it are left empty. In a node this does not come about,
+    /// as a failed item stops the mailbox for the boot (`bark_node::app`,
+    /// `App::placed`); the mailbox does not rest its seals on that.
     fn unplace(&mut self, n: u32) {
         for r in self.rounds.iter_mut().flatten() {
             for place in 1..=r.used {

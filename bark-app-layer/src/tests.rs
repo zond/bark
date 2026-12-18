@@ -3333,9 +3333,9 @@ mod flash_ring {
         assert_eq!(m.unread_count(0), 2);
     }
 
-    /// An item sent on whose write then fails is no item: its place is
-    /// left empty, as its number may be given again, and the round goes
-    /// on at the next place with the item as it arrives again.
+    /// An item sent on whose write then fails is no item: its place sends
+    /// nothing again, and the round goes on at the next place with the
+    /// item as it arrives again, under the next number.
     #[test]
     fn a_failed_write_leaves_its_place_empty() {
         let view = RefCell::new(Ram::erased(PAGES));
@@ -3446,6 +3446,90 @@ mod flash_ring {
             .map(|o| o.number)
             .collect();
         assert_eq!(numbers, [0, 17]);
+    }
+
+    /// No place of a round is ever sealed with two plaintexts, as its
+    /// nonce is the round's and the place's: through arrivals, replies
+    /// and replies given back, fetches new, repeated and stale, links,
+    /// flash operations that fail, and reboots, after which the record
+    /// keeps its last fetch and the rounds are gone. The mailbox alone, as
+    /// a node would stop it at a failed item.
+    #[test]
+    fn a_place_is_sealed_with_one_plaintext_through_failures_and_reboots() {
+        use std::collections::HashMap;
+        let view = RefCell::new(Ram::erased(PAGES));
+        let mut m = Mailbox::new(FlashRing::open(&view), fixture().home.node);
+        m.set_person(0, Some(alice()));
+        let mut sealed: HashMap<(u32, u8), Vec<u8>> = HashMap::new();
+        let (mut round, mut number, mut last) = (100u32, 0u32, None);
+        let (mut x, mut out) = (11u32, [0u8; MAX_PAYLOAD]);
+        let (mut reboots, mut failures, mut stale) = (0, 0, 0);
+        for _ in 0..6000 {
+            x = x.wrapping_mul(1_103_515_245).wrapping_add(12_345);
+            let r = x >> 16;
+            match r % 16 {
+                0..=2 => {
+                    number += 1;
+                    m.arrive(WireId(number), &item(number));
+                }
+                3..=5 => {
+                    if let Some(o) = m.next(&mut out) {
+                        let place = crate::seal::place_of(&out[..o.len]).unwrap_or(0);
+                        let sent = m.person(0).unwrap().last_fetch;
+                        let bytes = out[..o.len].to_vec();
+                        let was = sealed.entry((sent, place)).or_insert(bytes.clone());
+                        assert_eq!(*was, bytes, "round {sent} place {place}");
+                        last = Some(o.msg_id);
+                    }
+                }
+                6 => {
+                    if let Some(id) = last.take() {
+                        m.given_back(id);
+                    }
+                }
+                7..=9 => {
+                    if let Some(op) = m.ring().op() {
+                        view.borrow_mut().apply(&op, None);
+                        m.op_done(true);
+                    }
+                }
+                10 => {
+                    // The flash takes part of it, and reads back wrong.
+                    if let Some(op) = m.ring().op() {
+                        view.borrow_mut().apply(&op, Some(100));
+                        m.op_done(false);
+                        while m.relearn() {}
+                        failures += 1;
+                    }
+                }
+                11 => {
+                    // A reset: what the queue held is lost.
+                    let p = m.person(0);
+                    m = Mailbox::new(FlashRing::open(&view), fixture().home.node);
+                    m.set_person(0, p);
+                    last = None;
+                    reboots += 1;
+                }
+                12 => m.linked(0),
+                13 => {
+                    // A fetch repeated, or one older than the last.
+                    let sent = round - (r >> 4) % 3;
+                    m.arrive(WireId(0), &fetch_came(sent, all_of(sent - 1)));
+                    stale += 1;
+                }
+                _ => {
+                    round += 1;
+                    let places = (r >> 4) | 1;
+                    let named = Came {
+                        round: round - 1,
+                        places,
+                    };
+                    m.arrive(WireId(0), &fetch_came(round, named));
+                }
+            }
+        }
+        assert!(sealed.len() > 300, "{}", sealed.len());
+        assert!(reboots > 100 && failures > 100 && stale > 100);
     }
 
     /// A record without a tag has no count to make: counting every record
