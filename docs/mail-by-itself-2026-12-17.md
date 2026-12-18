@@ -515,7 +515,9 @@ is one rule of `due()`, in the table's order, after "linked to the home: nothing
 at `nextAt`, and on `due()` fetches from the node in use, or ignores the reason while
 a fetch waits untaken (`Sending`: queued, being written or given back to go again).
 Between a guest's errands the reason waits for the errand, which already calls the
-mailbox before it leaves (`sendQueuedFetch`). A home changed starts the rules afresh.
+mailbox before it leaves (`sendFetch`, until now `sendQueuedFetch`). A home changed
+starts the rules afresh. Built so; the rules also take `ignore(why)` per reason, and
+`silent` wakes the timer so that Settings' line comes on time.
 
 **What else changes:**
 
@@ -538,9 +540,13 @@ mailbox before it leaves (`sendQueuedFetch`). A home changed starts the rules af
   and its dialog for an old address, go.
 - **Removed**: `FetchButton`, the dialog and its strings (`threadSendTo`,
   `threadLastSeenThere`, `threadWhereWas`, `threadThereHow`, `threadTheirHome`,
-  `threadHomeHow`), `commonFetch*`, `sessionMoreAtHome`, `mailboxAtHome`,
-  `mailboxNoHomeToFetch`, `mailboxStillWaiting`, `mailboxHomeNoAnswer`, and the tests
-  of the button and the question. `me.json`'s `fetchQueued` and `remaining` stay: Check
+  `threadHomeHow`), `commonFetch`, `commonFetchQueued`, `commonFetchFailed`,
+  `sessionMoreAtHome`, `mailboxNoHomeToFetch`, `mailboxHomeNoAnswer`, and the tests
+  of the button and the question. As built, `mailboxAtHome` and `mailboxStillWaiting`
+  stay, as Check now may still meet the home or an untaken fetch between a screen's
+  build and the press; `commonFetchToGo` and `commonFetchWaiting` are Settings' lines
+  under Check now, renamed `homeCheckToGo` and `homeCheckWaiting`; with no node, the
+  line is `mailboxFetchQueued`. `me.json`'s `fetchQueued` and `remaining` stay: Check
   now with no node queues as the button did, and Debug shows the count.
 - Help and lines that said the person fetches (`homeHelp`, `connectionPairedHome`,
   `receivedMailboxHelp`) say the mail comes by itself, about ten minutes after a stop.
