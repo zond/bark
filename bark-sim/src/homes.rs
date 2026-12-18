@@ -81,8 +81,8 @@ fn roof_heard_km2(site: Site) -> f64 {
 pub(crate) enum Reason {
     /// The person asked: Check now, or the button of the runs before.
     Person,
-    /// Where the mail should go has differed from the last fetch's
-    /// address for [`APP_WAIT`].
+    /// Where the mail should go has not changed for [`APP_WAIT`] and
+    /// differs from the last fetch's address.
     Address,
     /// In reach again after [`APP_WAIT`] or more out of it.
     Back,
@@ -169,9 +169,8 @@ impl Live {
 /// fetches).
 #[derive(Clone, Copy, Debug)]
 struct Watch {
-    /// Since when where the mail should go has differed from the address
-    /// the latest fetch named, the phone in reach.
-    differs: Option<Instant>,
+    /// Where the mail should go, and since when it has not changed.
+    held: Option<(Address, Instant)>,
     /// Since when the node has been out of reach.
     out: Option<Instant>,
     /// Fetches made since the last that had a reply, for no reply.
@@ -403,7 +402,7 @@ impl Sim {
                 rounds: Vec::new(),
                 live: None,
                 watch: Watch {
-                    differs: None,
+                    held: None,
                     out: None,
                     silent: 0,
                     quiet_from: Instant::ZERO,
@@ -493,22 +492,24 @@ impl Sim {
         let at = self.own_address(node);
         let homes = self.homes.as_ref().expect("homes");
         let asked = homes.home(p).expect("homed").asked;
-        let moved = match (at, asked) {
-            (Some(a), Some(b)) => self.differs(node, a, b),
+        let held = homes.home(p).expect("homed").watch.held;
+        // Where the mail should go: each change starts the wait again.
+        let held = match (at, held) {
+            (Some(a), Some((b, t))) if !self.differs(node, a, b) => Some((b, t)),
+            (Some(a), _) => Some((a, now)),
+            (None, _) => None,
+        };
+        let rested = held.filter(|&(_, t)| now.since(t) >= APP_WAIT);
+        let moved = match (rested, asked) {
+            (Some((a, _)), Some(b)) => self.differs(node, a, b),
             (Some(_), None) => true,
             (None, _) => false,
         };
         let h = self.homes.as_mut().expect("homes").of[p as usize]
             .as_mut()
             .expect("homed");
-        let w = &mut h.watch;
-        // Where the mail should go.
-        w.differs = match reach && moved {
-            true => w.differs.or(Some(now)),
-            false => None,
-        };
-        if w.differs.is_some_and(|t| now.since(t) >= APP_WAIT) {
-            w.differs = None;
+        h.watch.held = held;
+        if reach && moved {
             h.want(Reason::Address);
         }
         // Back in reach after long enough out of it.
@@ -608,7 +609,6 @@ impl Sim {
         let sent = (h.last_sent + 1).max((now.as_micros() / 1_000_000) as u32);
         h.last_sent = sent;
         h.asked = Some(address);
-        h.watch.differs = None;
         // The live round, with the places of it that came.
         let came = h.live.map_or(Came::NONE, |l| Came {
             round: h.rounds[l.round].sent,
