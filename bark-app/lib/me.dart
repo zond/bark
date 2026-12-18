@@ -229,8 +229,8 @@ class Me extends ChangeNotifier {
     return _given ??= SecureKey.fromList(sodium, g);
   }
 
-  /// The rounds whose replies are still opened: a reply of the round
-  /// before may still be on its way.
+  /// The rounds whose replies are still opened: the latest fetch's, and
+  /// the live round or the one before ([fetched]).
   static const keptRounds = 2;
 
   Uint8List get identity => keys.identity;
@@ -439,8 +439,12 @@ class Me extends ChangeNotifier {
   }
 
   /// A fetch of round `round` was sent to `home`: the rounds to another
-  /// home before it are forgotten.
-  Future<void> fetched(int round, Address home) async {
+  /// home before it are forgotten. Beside it the app keeps the `live`
+  /// round, the newest under which a reply came, which the home may still
+  /// be sending on while a later fetch is lost; while that is the round
+  /// before, or there is none, the round before (spec "Mailbox", When the
+  /// app fetches).
+  Future<void> fetched(int round, Address home, {int? live}) async {
     final at = hex(home.id);
     if (_s.roundsAt != at) {
       _s
@@ -448,12 +452,16 @@ class Me extends ChangeNotifier {
         ..places.clear()
         ..roundsAt = at;
     }
-    _s.rounds.insert(0, round);
-    _s.places.insert(0, 0);
-    if (_s.rounds.length > keptRounds) {
-      _s.rounds.removeLast();
-      _s.places.removeLast();
-    }
+    final i = live == null ? -1 : _s.rounds.indexOf(live);
+    final keep = i >= 0 ? i : (_s.rounds.isEmpty ? -1 : 0);
+    final kept = keep < 0 ? null : (_s.rounds[keep], _s.places[keep]);
+    _s.rounds
+      ..clear()
+      ..addAll([round, ?kept?.$1]);
+    _s.places
+      ..clear()
+      ..addAll([0, ?kept?.$2]);
+    assert(_s.rounds.length <= keptRounds);
     await _changed();
   }
 
