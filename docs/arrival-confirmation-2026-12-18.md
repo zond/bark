@@ -1,8 +1,8 @@
-# Telling the sender a text arrived, 2026-12-19
+# Telling the sender a text arrived, 2026-12-18
 
 **An approved change, roadmap D316.** The owner agreed parts of the proposal below in
-conversation on 2026-12-18, each marked *agreed*, chose the frame on 2026-12-19, and
-approved it on 2026-12-19: "Yes, continue with the confirmation message through the
+conversation on 2026-12-18, each marked *agreed*, chose the frame on 2026-12-18, and
+approved it on 2026-12-18: "Yes, continue with the confirmation message through the
 protocol steps please." Nothing under "Measured and not taken" or "Not proposed" is part
 of it. The measurements that led to it are kept. The change is made in the order
 `AGENTS.md` sets ("Changing the protocol"), and each step is marked below as it is done
@@ -22,6 +22,12 @@ News of arrival was left out so far for the traffic it makes. This note measures
 traffic.
 
 ## The proposal
+
+As proposed and approved. It calls the frame a confirmation; the specification calls it an
+**arrival notice**, as "confirm" already names the app's confirming of an inbox item.
+Where this part and "The work" differ, "The work", step 1, governs: among others the
+time Arrived is kept, how many IDs it holds, the wait a refusal tells, and the payload's
+versions.
 
 **When the node a text is addressed to takes it, the node that handed it over sends a
 small confirmation back toward the sender, hop by hop along the parents the message
@@ -56,7 +62,7 @@ idea; the owner's.
   mailbox's replies, whose answers already tell the app they came, and not for
   reactions, cards or homes, whose state the app does not show.
 
-**The frame**, *chosen by the owner* on 2026-12-19: a frame from node to node, 21
+**The frame**, *chosen by the owner* on 2026-12-18: a frame from node to node, 21
 bytes, 19.52 ms at the shortest preamble.
 
 ```
@@ -108,7 +114,7 @@ Given back.
 
 ### In the app
 
-**What a sent text shows.** *Agreed* on 2026-12-19: a quiet mark when the
+**What a sent text shows.** *Agreed* on 2026-12-18: a quiet mark when the
 confirmation has come, and nothing when it has not: the text stays "sent", as today,
 and the app never says "lost". The app shows a sent text's state as one icon on its
 small line, with a tooltip, and a help line in the sheet a tap opens (`bark-app/README.md`,
@@ -163,7 +169,7 @@ By `AGENTS.md`, "Versions", each changes in the commit that changes it:
 ## What was measured
 
 The trial is on branch `e2e-ack`, outputs in `target/claude/e2e-ack/`. Two worlds: the
-district, 4 km², 762 relays, 2 857 people, three seeds; and the ordinary day, 16 km²,
+district, 4 km², 762 relays, 2 857 people, three seeds; and 16 km² of the city,
 people walking between stops, one seed. Texts at the design rate, 23 a person a day.
 The trial confirmed every message, fetches and mailbox replies too; shares and delays
 are over texts sent after the settle time and at least 20 minutes before the end. The
@@ -222,7 +228,7 @@ the link is one-way: the node hears its anchor, and the anchor does not hear the
 node's beats.
 
 **One check most often means it arrived.** About one delivered text in seven in the
-district, and one in four or five on the ordinary day, is never confirmed. So the
+district, and one in four or five in 16 km², is never confirmed. So the
 missing second check is no news either way, and the app says no more than that.
 
 ## Measured and not taken
@@ -247,7 +253,7 @@ own form, needs nothing new in the record. The owner chose it.
 ## Not proposed
 
 - **A line under a text not yet confirmed, "Not confirmed yet · Send again", 10 minutes
-  after the check.** Taken out by the owner on 2026-12-19, for the resends it invites.
+  after the check.** Taken out by the owner on 2026-12-18, for the resends it invites.
   The 10 minutes came from the delay measured above: half within about 2 minutes,
   nine in ten within 5 to 6.5, counted from the arrival; the app would count from the
   check, which adds the text's own way there, a median of 1.6 s and 7 s, nine in ten
@@ -317,15 +323,15 @@ arrive, shown once.
 
 The steps of `AGENTS.md`, "Changing the protocol", each marked with its date when done.
 
-1. The change as a list (below, "Step 1"). *Done 2026-12-19.*
+1. The change as a list (below, "Step 1"). *Done 2026-12-18.*
 2. The specification changed to read as if written with the change (below, "Step 2").
-   *Done 2026-12-19.*
+   *Done 2026-12-18.*
 3. Agents review the specification's change, each set to break it, apart from each
    other; their findings weighed and corrected, and reviewed again after a large
-   correction.
+   correction. *First review and its corrections done 2026-12-18* (below, "Step 3").
 4. The code the change reaches read, and its change planned: the frame and the bit in
    `bark-proto/src/wire.rs` and `ids.rs`, which today decode `dst_pos` to a position and
-   hash it encoded again, so that the bit would be lost; the record's flag in
+   hash it encoded again, so that the bit would be lost; the record's mark in
    `tables/records.rs`; the beginning at the arrived hand-over and at a delivery, and the
    way back, in `node/relay/forward.rs` and `delivery.rs`; what the install keeps in
    `bark-node` (`tables.rs`, `carry.rs`); the event and Arrived in `bark-fw` and
@@ -337,122 +343,135 @@ The steps of `AGENTS.md`, "Changing the protocol", each marked with its date whe
 5. Agents build, each in its own checkout; their work reviewed, then reviewed
    adversarially by others, before it lands.
 6. The simulations run before anything reaches `main`; then the boards and a phone: a
-   text between two pocket nodes through the house relays, the confirmation reaching
-   each sender's node and its phone; a sender back after more than 10 minutes out of
-   reach; a sender who has changed anchor; a Send again whose first copy did arrive,
-   shown once.
+   text between two pocket nodes through the house relays, the notice reaching each
+   sender's node and its phone; a sender back after more than 10 minutes out of reach;
+   a sender who has changed anchor; a Send again whose first copy did arrive, shown
+   once.
 
 ### Step 1: the change
 
-The proposal above, made exact. Points it left open are settled in the simplest honest
-way and marked *settled here, for review*, each with the alternative.
+The proposal above, made exact; corrected after the first review (step 3). Points it
+left open are settled in the simplest honest way and marked *settled here, for review*,
+each with the alternative.
 
 **On the air** (spec "Packet formats", "Positions on the wire", "Message records",
-"Confirmation of arrival"):
+"Arrival notice"):
 
 | | today | will be |
 |---|---|---|
-| a frame kind | 13, 14 and 18 to 63 reserved | 13, the **confirmation**: first(1) format(1) dst_hop(6) src_hop(6) home(1) id(6), 21 bytes, 19.52 ms at the shortest preamble, 253.76 ms at the long; `home` the sender's home channel, where the ACK goes, 0 to 12, else rejected; `id` the confirmed message's long ID. 14 and 18 to 63 reserved |
-| DATA `dst_pos` | low five bits zero, ignored by a reader | its lowest bit, the **ask**, set by the origin's application asks for a confirmation; never changed on the way; the other four zero, ignored. Everything that reads `dst_pos` as a position ignores the ask. The bit in a spare bit of `dst_pos`, not a header byte: chosen in the proposal, no fault found; *settled here, for review* |
-| the message ID and the long ID | hashes of `dst_pos ‖ dst_id ‖ payload` | the same, over `dst_pos` as the DATA carries it, the ask included: an app that sets it computes the ID the nodes do. (The code hashes the position encoded again, so it must keep the bit; step 4) |
-| the long ID | kept in a node's tables, never sent | sent in a confirmation, and nowhere else |
-| the format | 1; a node speaks format 1 alone; the bench build's test byte 0x22 | 2: a new frame kind and a meaning for a bit of DATA. A node speaks format 2 alone, byte 2; the bench build's test byte 0x23, formats 3 and 2. Nothing has to follow an older node: no release has gone out (`AGENTS.md`, "Versions") |
-| the record | arrived among its fields | gains **confirmed**: a confirmation of the message began here, went on from here or ended here; a node sends at most one for a message. A bit of the record's flags byte, which an install's reboot keeps. A node that begins or takes a confirmation also marks its record **arrived**, which is then true; so a later copy of the message is answered as one that has arrived (spec "Receiving DATA", case 1) and ends there, and at the origin a copy coming back is no longer given back no way. A copy the node holds goes on. *Settled here, for review*; the alternative leaves arrived alone and lets later copies search on |
-| the ACK of a confirmation | | an ordinary ACK, taking, refusing or seen never; it carries the 32-bit part of the confirmation's own ID, the **complement** of the message's long ID, every bit flipped. Why: the confirmation is known in the node's tables, the send queue, the delivery queue, the reply it owes and the hand-over it matches, apart from its message, which may be in them too (a split copy, a late ACK of a return). Why the complement: any fixed non-zero mask does, and the complement needs no constant chosen. It never equals its own message's ID; it equals another message's as rarely as two messages' IDs equal each other, 2⁻³² for the 32 bits an ACK carries, and an ACK is matched only against the outstanding hand-over with both node IDs. *Settled here, for review*; the trial's mask was an arbitrary constant |
+| a frame kind | 13, 14 and 18 to 63 reserved | 13, the **arrival notice**: first(1) format(1) dst_hop(6) src_hop(6) home(1) id(6), 21 bytes, 19.52 ms at the shortest preamble, 253.76 ms at the long; `home` the sender's home channel, where the ACK goes, 0 to 12, else rejected; `id` the long ID of the message that arrived. 14 and 18 to 63 reserved |
+| DATA `dst_pos` | low five bits zero, ignored by a reader | its lowest bit, the **ask**, set by the origin's application, asks for a notice; never changed on the way; the other four zero, ignored. Every rule that reads `dst_pos` as a position ignores the ask. In a spare bit of `dst_pos`, not a header byte: chosen in the proposal, no fault found |
+| the message ID and the long ID | hashes of `dst_pos ‖ dst_id ‖ payload` | the same, over `dst_pos` as the DATA carries it, the ask included. (The code hashes the position encoded again, so it must keep the bit; step 4) |
+| the long ID | kept in a node's tables, never sent | sent in an arrival notice, and nowhere else |
+| the format | 1; a node speaks format 1 alone; the bench build's test byte 0x22 | 2. A node speaks format 2 alone, byte 2; the bench build's test byte 0x23, formats 3 and 2 |
+| the record | arrived among its fields | gains **noticed**: a notice of the message began here, was passed on from here or ended here; a node sends at most one for a message. A bit of the record's flags byte, which an install's reboot keeps. A notice changes nothing else in a record: arrived stays as today, so a forged notice can neither end a search nor take away a "no way" |
+| the ACK of a notice | | an ordinary ACK. A notice's own ID is its message's long ID with every bit flipped, and its ACK carries the 32-bit part, so the node's tables tell it apart from its message. *Settled here, for review*; the trial's mask was an arbitrary constant |
 
-**Who begins** (spec "Confirmation of arrival"):
+**Who begins** (spec "Arrival notice"):
 
 | case | will be |
 |---|---|
 | a DATA without the ask | nothing, anywhere |
-| the node the message is addressed to (`dst_id`) takes a hand-over of it, forward or return, by an ACK that takes it (wait 0, not seen) | the node that handed it over begins, once that ACK has come: the moment its record is marked arrived today ("Message records") |
-| an owner's or holder's delivery to the addressed node, a sleepy node: in its window, with the long preamble, in the flush, or to a node heard as a relay | the holder begins when the node's ACK takes the delivery. A holder whose record of the message is gone by then (the delivery queue outlives it) begins nothing: no parent is known. *Settled here, for review*; the alternative keeps the parent in the delivery queue's entry, 7 bytes more each |
-| the beginning node is the origin: it handed its application's own message straight to the addressed node, or delivered it to a sleepy node it holds for | the confirmation ends where it begins: the origin's application is told, no frame sent |
-| the origin's application sends to the node itself: delivered there without the search, or placed in its inbox from where it was set aside | the node's own inbox taking it is the arrival: the application is told as the message takes its place there. *Settled here, for review* |
-| the addressed node refuses: a full inbox, an application that takes no messages (D307), no budget | nothing begins: a refusal takes nothing. The addressed node's ACK that takes a message for its own inbox is given only with a place there beyond any set-aside message's ("Receiving DATA", Something to deliver), so a take is never followed by a drop at that node |
-| the addressed node answers seen | nothing begins: seen takes nothing |
-| the message arrives twice, by two paths | each node that hands it to the addressed node begins one, true each; where the two meet, at a record already confirmed, the second is taken and goes no further. *Settled here, for review*; nothing on the air can stop the second sooner |
-| a node that hands it on after its flush, as a forward with no parent ("Sleepy nodes", Turning sleepy) | a confirmation reaching it ends there: its record has no parent |
-| the node's own messages | a node sends none of its own: the ask is set only by its application (a phone through Send, never the mailbox), and the core never sets or clears it |
-| the app | sets the ask for every text and text part a person writes to a contact (forms 0 and 1 holding a text or text part record); not for a fetch or a mailbox's reply, a reaction, a card or a home |
+| the node the message is addressed to (`dst_id`) takes a hand-over of it, forward, return or delivery, by an ACK that takes it | the node that handed it over begins, as that ACK comes: the moment its record is marked arrived today, or, at a holder, the record arrived already by owning |
+| a holder whose record of the message is gone by the delivery (the delivery queue outlives it) | begins nothing. *Settled here, for review*; the alternative keeps the parent in the delivery queue's entry, 7 bytes more each |
+| the beginning node is the origin | the notice ends where it begins: the application is told, no frame sent |
+| the origin's application sends to a contact on the node itself | nothing: no second check |
+| a refusal (a full inbox, an application that takes no messages, D307, no budget) or a seen answer | nothing begins |
+| the message arrives twice, by two paths | each node that hands it to the addressed node begins one, true each; where they meet, at a record noticed already, the second is taken and goes no further. *Settled here, for review* |
+| no place for it where it would wait | never begun |
+| the node's own messages | a node never sets or clears the ask: it is set only by a phone through Send, never by the mailbox |
+| the app | sets the ask for every text and text part a person writes to a contact (forms 0 and 1 holding a text or text part record); not for a fetch, a reaction, a card or a home |
 
-**On the way back** (spec "Confirmation of arrival", "Return to parent", "Send queue"):
+**On the way back** (spec "Arrival notice", "Return to parent", "Send queue"):
 
 | | will be |
 |---|---|
-| where it goes | to the record's parent and to no other neighbour, on the channel a return takes there ("Return to parent"); the long preamble where a DATA to that node takes it ("Duty-cycled receive and the long preamble") |
-| a sleepy parent | held in the delivery queue as a return for a sleepy parent is, with all of that rule: in the parent's window, one attempt, the long preamble only in a flush, a free place only, given up to a message for a node, dropped at a relay that does not hear the parent beat or holds no mail. Stated by reference |
-| a hand-over unanswered | routed again to the parent alone, as a return is; dropped once the failure leaves the parent demoted or out of the table |
-| refused | the parent is banned for the told wait, as for any refusal; the confirmation waits for that ban and goes again to the parent with fresh attempts. *Settled here, for review*; the trial told one ban and refused nothing else |
-| the node it is addressed to | acts on a confirmation whose `dst_hop` is its own, after the ACK has gone out (spec "The ACK"); of any other it notes what it notes of a DATA, `home` as its `aux` ("Packet sender") |
-| no record, or a record already confirmed | taken, and goes no further. A record-less node ending it is the honest limit: nobody is told. *Settled here, for review*; the alternative, silence, would fail the hand-over three times and demote a working link |
-| admission at a node that would send it on | a place in the regular room and the bucket for the reply reserve, its frame, its ACK and everything queued, as any packet to send on ("Send queue"); never a hop place, and not the gate, as its one way is its parent; else refused for want of room ("Bans"). Admission is decided as a DATA's is, also at a sleepy node in its window |
-| the node that begins one | queues it only if the regular room has a place; otherwise begins nothing, nobody told. It is the node's own work, so nothing is refused |
-| in the send queue | a packet as any: chosen in the order of "Choosing what to send", counted at the gate as a frame queued for its parent; a node closing for a reboot sends none |
-| a sleepy node in its window | a confirmation it takes keeps it listening a hand-over more, as a DATA it takes does ("Delivery", the window) |
-| at the origin | it marks its record confirmed and tells its application the message's long ID and the tag its record keeps. The origin is the end: a sleepy origin through its anchor is the case "a sleepy parent" above |
-| a reboot into a new image | keeps the records' confirmed bit with the records, and the confirmations the node holds, queued or held for a sleepy parent, each with its parent, as it keeps what else it holds; any other reset loses them, unannounced: the text stays "sent". *Settled here, for review*; the proposal kept only those held for a sleepy parent |
+| where it goes | routed as a return, the parent its only candidate; an untried neighbour never takes it forward |
+| a sleepy parent | held in the delivery queue under every rule of a return held for a sleepy parent, stated by reference |
+| refused | waits the told wait and goes to the parent again. *Settled here, for review*; the trial told one ban |
+| unanswered | as a return: to the parent again, dropped once the failure leaves it demoted or out of the table |
+| in choosing what to send | counts as having travelled no hop; at the gate, as one queued for its parent; a node closing for a reboot chooses none, as for any packet, so nothing is added for it |
+| taking one it would pass on | only for a place: in the regular room with the bucket, as any packet to send on, never a hop place, not the gate; for a sleepy parent, a place in the delivery queue that a return held there would take. Else refused for want of room |
+| taking any other | taken, and it goes no further: at the origin, known by its record naming the application's sender; and where it ends, nobody told: no record, a record noticed already, a sleepy parent to which a return would be dropped, a record with neither parent nor sender (a message handed on after a flush, or released from a wait for a refuser) |
+| a sleepy node in its window | a notice it takes keeps it listening a hand-over more, as a DATA does |
+| at the origin | it tells its application the long ID and the record's sender |
+| a reboot into a new image | keeps the records' noticed mark and the notices held or queued, each with its parent; any other reset loses them. *Settled here, for review*; the proposal kept only those held for a sleepy parent |
 
 **The phone link** (spec "The service", "Sending", "Public nodes", "Versions"):
 
 | | today | will be |
 |---|---|---|
-| Arrived | none | `28bc0012-…`, read, notify: the IDs, 4 bytes each, of the phone's messages last confirmed, newest first, at most 5; empty when none. 5 is the most a notification holds within the default MTU's 20 bytes, so one value is one notification |
-| whose | | the phone's own, by the tag the record kept, as Given back's: a pairing's until its record changes hands; a guest's while its link lasts, and a confirmation after the link has ended is told to no one |
-| kept | | for each pairing in RAM across its links; a reboot keeps it as it keeps Given back, any other empties it. A phone away while more than five come misses the older, which stay "sent" |
-| on a public node | Given back takes any link | Arrived too, read and subscribed |
-| the app | | reads Arrived at every link, as it reads Given back, and marks each of its messages whose ID is there; a value read twice changes nothing |
-| the link version, `oldest` | 4, 4 | 5, 5: a characteristic added to the table |
+| Arrived | none | `28bc0012-…`, read, notify: the IDs, 4 bytes each, of the phone's messages that arrived lately, newest first; empty when none. As many as one read returns: 247 − 1 = 246 bytes, 61 IDs; a notification at the default MTU carries the newest 5. Five lost parts when two three-part texts arrived while the phone was away |
+| whose | | the phone's own, by the record's tag as Given back's; a guest's while its link lasts |
+| kept | | in RAM only, across the pairing's links; any reboot empties it. 244 bytes for each of 8 pairings and the guest's link, 2 196 bytes, out of the 20 856 bytes the call stack has above its floor (`core-interface.md`, Memory) |
+| on a public node | Given back takes any link | Arrived too |
+| the app | | reads Arrived at every link and marks each message whose ID is there arrived, earlier attempts included, even one given back for no way |
+| the link version, `oldest` | 4, 4 | 5, 5 |
 
 **The payload** (spec "The payload"):
 
 | | today | will be |
 |---|---|---|
-| version | 2, the only one | 3: bits 2 to 4 of the plaintext header's flags are the **attempt**, 0 to 7. The app writes 3 to a contact whose card says 3 or more and 2 otherwise, as the card rule asks; it reads both, a version 2 payload as attempt 0. A version 2 reader drops a payload with those bits set (`bark-app-layer/src/plain.rs`, flags), which is why the version must rise. *Settled here, for review*: writing 3 alone would leave every stored contact, whose card says 2, unwritable until they send a new card |
-| Send again, after no way | a new text, new `sent`, a receiver that had the first shows both | the same parts again, each with its `sent`, its number and count and its words, the attempt one higher, to where a new text would go now; so the payload and the message ID differ, and the relays that searched do not answer it from their records |
-| a part that no longer fits | | sealed as any message is now, its header's address by the usual rule; a part that would no longer fit with the address goes without it, and the next message carries it. A part that would not fit even so (an introduction whose card grew), or a contact whose card says version 2, makes Send again send a new text as today, attempt 0, new `sent`. *Settled here, for review* |
-| Send again's limit | none | offered while the attempt is below 7; at 7 only Cancel is offered |
-| `sent` | on each phone later than any it sent before | the same, but that a text sent again keeps its parts' |
-| the receiver | drops a payload it has taken already, by its 8-byte hash | also takes a text or part whose sender, `sent` and record (type, part number and count, words) equal one it has as the same: not shown or notified again, whatever the attempt; the first copy to come is the one shown, so a resend that comes before the first stands for it. *Settled here, for review* |
-| a reaction | names the text by its first part's `sent` | the same, which stays: a reaction to either copy lands on the one text. Send again is for texts; a reaction is never sent again by it |
+| version | 2, the only one | 3, the only one: bits 2 to 4 of the plaintext header's flags are the **attempt**, 0 to 7. The app and the home's mailbox write and read 3 alone; a contact whose card, or a home whose summary, says another version is not written to or fetched from until it says 3. On the bench every board and phone is updated together |
+| Send again, after no way | a new text, new `sent`; a receiver that had the first shows both | only the parts not known to have reached the node they are addressed to, each with the same records and `sent`, the attempt one higher, sealed in the form the contact takes now, to where a new text would go |
+| the address in a part sent again | | none, and it does not count as having told the contact the address; the next message carries it. A receiver ignores the address of a message whose `sent` is not newer than it has heard, so an address in a resend would be lost while the sender believed it told |
+| Send again's limit | none | offered while the attempt is below 7 |
+| `sent` | later than any the phone sent before | the same, but for a text sent again |
+| the receiver | drops a payload it has taken already, by its 8-byte hash | also shows a text or part once: a later one with the same sender, `sent` and record, whatever its attempt, is taken, neither shown nor told of, and not new to the app for D315's rule of 24 places. *Settled here, for review* |
+| a reaction | names the text by its first part's `sent` | the same; it lands on the one text |
 | the home | keeps what reaches it | the same: two attempts that reach it are two items, shown once |
-| unique payloads | `sent`, an introduction's key, a reply's round and place | and the attempt |
 
 **The app** (`bark-app`, spec "Sending", Arrived):
 
 | | today | will be |
 |---|---|---|
-| a text's marks | a check: sent into the network | the check, then two checks, `Icons.done_all`, in the line's colour, once Arrived has named it: tooltip and label "Arrived at their node", or "Arrived at their home" for the attempt that arrived going to a home |
-| the check's help | "The node has it and passes it on. The network does not say whether it arrives: if their node is off or has moved, it may never. It comes back if no way there is found." | "The node has it and passes it on. Two checks show it reached their node; that news is sometimes lost, so one check does not mean it is lost. It comes back if no way there is found." |
-| arrived: help | | "Their node has it; their phone gets it when it links." For a home: "Their home has it; their phone gets it when it fetches mail." |
-| a text in parts | "2 of 3 sent" | two checks once every part has arrived, by any attempt; "2 of 3 arrived" in words while only some have |
-| a confirmation of any attempt | | marks the part arrived: the IDs a resend replaced are kept, as today. Attempt 0 confirmed after attempt 1 went: arrived; attempt 1 goes on and is shown once |
-| a confirmation after no way | | marks it arrived, and Send again and the notice go, as it got there |
-| no confirmation | | the text stays "sent", as today; the app never says "lost" |
+| a text's marks | a check: sent into the network | the check, then two checks, `Icons.done_all`, in the line's colour: tooltip and label "Arrived at their node", or "Arrived at their home" for an attempt to a home |
+| the check's help | "The node has it and passes it on. The network does not say whether it arrives: if their node is off or has moved, it may never. It comes back if no way there is found." | "The node has it and passes it on. Two checks show it reached their node. One check does not mean it is lost: that news does not always come back. It comes back if no way there is found." |
+| arrived: help | | "Their node took it; their phone gets it when it connects." For a home: "Their home took it; they get it when they next get their mail." |
+| a text in parts | "2 of 3 sent" | two checks once every part has arrived; "2 of 3 arrived" while only some have |
+| no notice | | the text stays "sent", as today; the app never says "lost" |
 | `bark.json` | 6 | 7: a text's attempt and its arrival |
-
-**Sizes.** The record's flag fits its flags byte; a confirmation fits a send queue's or
-delivery queue's entry as a return does; the core's memory does not grow. The firmware
-keeps Arrived for its 9 links, 20 bytes each, 180 bytes of RAM.
 
 ### Step 2: the specification
 
-- `docs/protocol.md`: "Duty-cycled receive and the long preamble" (a confirmation to a
-  sleepy node); "Addresses" (the network tells of arrival where asked); "Message
-  records" (confirmed; arrived); "Receiving DATA" (case 1 with a confirmation; the
-  origin's own delivery); "Delivery" (the window); a new section "Confirmation of
-  arrival", after "Sleepy nodes": who begins, the way back, admission, the end, what
-  the mark means and what it costs; "Capacity and sizing" (the confirmations' load);
-  "Updates over the mesh", the install (what it keeps); "What the protocol omits" (what
-  a listener learns); "Packet formats" (format 2, kind 13, the frame, the long ID sent,
-  the ID over `dst_pos` as carried); "Positions on the wire" (the ask).
-- `docs/phone-link.md`: "The service" (Arrived), "Sending" (Arrived; Send again),
-  "Versions" (5), "Public nodes", "The payload" (version 3, the attempt, the
-  receiver's test, unique payloads).
-- `docs/core-interface.md`: `AppEvent::Arrived`; the ask in `AppCommand::Send`; the
-  give-back's no-way paragraph; §5's row.
+- `docs/protocol.md`: "Duty-cycled receive and the long preamble"; "Addresses";
+  "Message records" (noticed); "Delivery" (the window); a new section "Arrival notice",
+  after "Sleepy nodes"; "Capacity and sizing"; "Updates over the mesh", the install;
+  "What the protocol omits" (a listener; a forged notice); "Packet formats";
+  "Positions on the wire".
+- `docs/phone-link.md`: "The service" (Arrived), "Sending" (Arrived; no way), "Versions"
+  (5), "Public nodes", "The payload" (version 3, the attempt, the receiver's test, Sent
+  again, unique payloads).
+- `docs/core-interface.md`: `AppEvent::Arrived`; the ask in `AppCommand::Send`; §5's row.
 - `docs/node.md`: what an install keeps, layout 5.
 - `docs/roadmap.md`: D316; D10 and D126 marked superseded in part.
+
+### Step 3: the first review, 2026-12-18
+
+Two reviewers, one set to break the change, one to edit it hard; the coordinator weighed
+their findings and decided the points marked "settled here". Each, and what was done,
+on 2026-12-18:
+
+| finding | done |
+|---|---|
+| the note was dated a day late | renamed to `-2026-12-18`, every date and reference corrected |
+| "confirmation" and "confirmed" already mean the app confirming an inbox item | the frame is the **arrival notice**, the record's mark **noticed**; the event and the characteristic keep "Arrived"; "reached the node it is addressed to" where the app's sense is meant |
+| a node taking a notice marked its record arrived, so a forged notice could end a search or take away a "no way" | only the beginning node's record says arrived, true by the hand-over; a notice changes only the noticed mark elsewhere |
+| a text to a contact on the origin's own node counted as arrived | removed: no second check |
+| Arrived kept across an install's reboot, and only five | RAM only, any reboot empties it; as many as one read returns, 61, the notification the newest 5 that fit; its RAM stated |
+| payload version 2 read and written beside 3 | version 3 alone; what the card and summary rule then means stated |
+| the fit test for a resend's address; an address in a resend is ignored by a receiver that heard a newer `sent`, lost while the sender believes it told | a part sent again carries no address and does not count as telling it; Send again sends only the parts not known to have arrived; with the same records, an introduction's card included, every part fits |
+| a notice for a sleepy parent was admitted by the regular room, then dropped | admitted by the delivery queue's place for a return held there, refused without one; one a return would be dropped for ends where it is taken |
+| a record with no parent that is not the origin's | the notice ends there, nobody told; the origin known by its record naming the sender |
+| "a copy the node holds goes on" and "a node closing for a reboot sends none" in the note only | the first is moot now a notice leaves arrived alone, removed; the second follows from "Choosing what to send", stated in step 1 only |
+| "Choosing what to send" orders by hops travelled; a notice carries none | it counts as having travelled no hop |
+| the ACK's ID was said loosely in "Packet formats" | said once, in "Arrival notice": the long ID with every bit flipped, the ACK its 32-bit part |
+| a forged notice missing from "What the protocol omits" | added to the list of forgeries; no defence |
+| capacity: a recomputed 38 texts a day beside 40 elsewhere; a sleepy node's 74 and 53 ms an hour unclear | the rates count no notices, about 40 sent straight; what notices take stated once, estimated; the sleepy node's figure cut |
+| D316 cited "Receiving DATA" and left out sections changed; D10's mark not in the neighbours' form | the list made true; D10 marked as D128 is |
+| the proposal's "a reboot empties it" and "a refusal is one ban" | the proposal now says that step 1 governs where they differ |
+| the 16 km² world named three ways | "16 km²" in the note; "16 km², people walking between stops" in the specification |
+| the editor's rewrites and cuts | taken in substance: the section's opening, the one-notice rule, the ID, the refusal, the losses in two halves, "Sending" and "The payload" shorter, the history ("which brought", "which added Arrived", "which is now true", "as before") cut, the no-way bullet no longer repeats Sent again, the reaction said once |
 
 ### Versions
 
@@ -463,8 +482,8 @@ builders bump them; the specification states the new numbers.
 |---|---|---|---|---|
 | the air's format | 1 | 2 | a new frame kind, and a meaning for a bit of DATA's `dst_pos` | `bark-proto/src/wire.rs` `FORMAT`; the bench build's test byte |
 | the link version, and each side's `oldest` | 4, 4 | 5, 5 | a characteristic added to the table | `bark-link/src/lib.rs` `VERSION`, `OLDEST`; the app's |
-| the layout of what an install keeps | 4 | 5 | the record's flags byte gains a bit; confirmations held or queued are kept; each pairing's Arrived is kept | `bark-node/src/tables.rs` `VERSION`; `carry.rs` `LAYOUT`, 1 to 2, if a confirmation takes a page of its own |
-| the payload's version | 2 | 3 | the attempt in the plaintext header's flags | `bark-app-layer/src/lib.rs` `VERSION`, which cards and summaries tell |
+| the layout of what an install keeps | 4 | 5 | the record's flags byte gains a bit; notices held or queued are kept | `bark-node/src/tables.rs` `VERSION`; `carry.rs` `LAYOUT`, 1 to 2, if a notice takes a page of its own |
+| the payload's version | 2 | 3 | the attempt in the plaintext header's flags; a version 2 reader drops a payload with those bits set (`bark-app-layer/src/plain.rs`) | `bark-app-layer/src/lib.rs` `VERSION`, which cards and summaries tell |
 | the app's `bark.json` | 6 | 7 | a text's attempt and its arrival | `bark-app/lib/message_file.dart` `version` |
 | the store's pages | 3 | 3 | nothing stored in them changes | |
 | the image version, the app's build | | rise with the release | | |
@@ -480,14 +499,12 @@ change, and their new wording:
   reached their node, or their home."
 - "The check does not mean it has arrived: a message can still be lost on the way. The
   network sends no news of arrival; you know it came only when the person answers or
-  reacts to it." becomes "Two checks come when the network tells your node the message
-  reached theirs, often a few minutes later. That news is sometimes lost, so a message
-  with one check has most often arrived too."
+  reacts to it." becomes "Two checks come when their node, or their home, has taken it,
+  often a few minutes later. One check most often means it arrived too: the news of
+  arrival is sometimes lost."
 - "tap **Send again** to send it once more, as a new message, or **Cancel** to remove
   it." becomes "tap **Send again** to send it once more, or **Cancel** to remove it. If
   the first did arrive, they see it once."
-- "What the messages mean", the row for "Found no way there": "Tap **Send again**
-  later" stays.
 - The same in `site/sv/manual.html` and `site/uk/manual.html`, by hand.
 
 `bark-app/README.md`, "Screens", a thread:
@@ -499,15 +516,16 @@ change, and their new wording:
   text without them has most often arrived too."
 - "Send again sends the whole text as a new one, with new `sent` and so new IDs, as the
   relays that searched keep their record of the first; a receiver that did get the first
-  shows both." becomes "Send again sends the same parts with the same `sent`, the attempt
-  one higher, so new IDs, as the relays that searched keep their record of the first; a
-  receiver that did get the first shows it once (spec "The payload"). It is offered seven
-  times."
-- The strings `sentTaken`, `sentTakenHelp`, `sentNoWayHelp` ("Send again tries once
+  shows both." becomes "Send again sends the parts not known to have arrived, with the
+  same `sent`, the attempt one higher, so new IDs, as the relays that searched keep their
+  record of the first; a receiver that did get the first shows it once (spec "The
+  payload"). It is offered seven times."
+- The strings: `sentTakenHelp` as in step 1; `sentNoWayHelp`'s "Send again tries once
   more, as a new message" becomes "Send again tries once more; if the first arrived,
-  they see it once"), and new `sentArrived`, `sentArrivedHome`, `sentArrivedHelp`,
-  `sentArrivedHomeHelp`, `sentPartsArrived`, with the Swedish and Ukrainian.
+  they see it once"; new `sentArrived`, `sentArrivedHome`, `sentArrivedHelp`,
+  `sentArrivedHomeHelp`, `sentPartsArrived` as in step 1, with the Swedish and
+  Ukrainian.
 
 `docs/status.md`: the row "A protocol question; the hops are acknowledged and nothing
 end to end." becomes "A protocol question; the sender's node hears of arrival only
-where a confirmation gets back (D316)."
+where an arrival notice gets back (D316)."
