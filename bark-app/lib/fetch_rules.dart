@@ -1,7 +1,9 @@
 // When the app fetches its mail by itself, away from its home (spec
 // "Mailbox", When the app fetches): every rule in one place, told what
 // happens and asked what is due, with no timer, link or screen of its
-// own, so that it is tested on a clock the test moves.
+// own, so that it is tested on a clock the test moves. Its waits run on
+// a monotonic clock, so that a wall clock set back or on moves none; the
+// wall clock only dates the latest fetch's `sent` at a start.
 
 import 'dart:typed_data';
 
@@ -28,15 +30,18 @@ typedef NodeSeen = ({
 enum FetchWhy { moved, back, started, missing, used, quiet, retry }
 
 class FetchRules {
-  final DateTime Function() now;
+  /// The wall clock, and a monotonic one: time since any fixed moment.
+  final DateTime Function() wall;
+  final Duration Function() mono;
 
-  FetchRules(this.now) : _homeAt = now();
+  FetchRules({required this.wall, required this.mono}) : _homeAt = mono();
 
-  /// How long where the mail should go differs from where the latest
-  /// fetch named before the app fetches; the least time out of reach
-  /// that calls for one; how old the latest fetch is at a start that
-  /// calls for one; and how long a place stays missing: each the delivery
-  /// TTL, a choice the spec explains.
+  /// The least time out of reach that calls for a fetch: the delivery
+  /// TTL, 600 s, the least time the network keeps what it holds for a
+  /// node. The same 10 minutes, as choices the spec's table explains: how
+  /// long where the mail should go differs from where the latest fetch
+  /// named, how old the latest fetch is at a start, and how long a place
+  /// stays missing, before a fetch.
   static const settle = Duration(minutes: 10);
 
   /// The live round's places that, come, call for the next fetch.
@@ -72,13 +77,13 @@ class FetchRules {
   Address? _to;
 
   /// Since when where the mail should go has differed from [_to].
-  DateTime? _differs;
+  Duration? _differs;
 
   /// Since when the phone has been out of reach, the part of it with no
   /// node in use, and the node it was on when last in reach.
-  DateTime? _outFrom;
+  Duration? _outFrom;
   Duration _outNone = Duration.zero;
-  DateTime? _noneFrom;
+  Duration? _noneFrom;
   Uint8List? _lastIn;
 
   /// Back in reach after long enough out of it; started with an old
@@ -93,43 +98,54 @@ class FetchRules {
   int? _live;
   int _came = 0;
   bool _fresh = false;
-  final Map<int, DateTime> _known = {};
+  final Map<int, Duration> _known = {};
   final Set<int> _missingDone = {};
   bool _usedDone = false;
 
-  /// When anything last came from the home, and when the app last
-  /// fetched, or ignored the quiet's call.
-  DateTime _homeAt;
-  DateTime? _quietFrom;
+  /// When anything last came from the home: the six hours count from it
+  /// alone. When the app last fetched, or ignored the six hours' call:
+  /// one at or after their end answers it, or it would call again at
+  /// once, the home having said nothing since.
+  Duration _homeAt;
+  Duration? _quietBy;
 
   /// The latest fetch, when its node took it, the fetches since a reply
-  /// to the latest one, and when the first of them was taken.
+  /// to the latest one, and when the first of them was taken. The app
+  /// keeps the latest fetch's round (`Me.rounds`), which is the truth
+  /// across starts; this copy, set from it at the start and by each
+  /// [fetched], is what replies and takes are compared with. `Sending`
+  /// keeps the take's time too, for the wait shown for one fetch; this
+  /// one is on the monotonic clock.
   int? _latest;
-  DateTime? _takenAt;
+  Duration? _takenAt;
   int _run = 0;
-  DateTime? _runAt;
+  Duration? _runAt;
 
-  /// The live round, which the app keeps beside its latest fetch's.
+  /// The live round, whose places the app keeps beside its latest
+  /// fetch's; none after a link to the home ends the round.
   int? get live => _live;
 
   /// The app starts: its latest fetch's `sent`, the address that fetch
-  /// named, if it can be read, whether a reply of it came and whether its
-  /// node took it. The app knows nothing of the time it did not run.
+  /// named, if it can be read, whether a reply of it came, whether its
+  /// node took it, and the live round kept. The app knows nothing of the
+  /// time it did not run: an unanswered fetch's run, and its waits, begin
+  /// now.
   void start({
     int? latest,
     Address? to,
     bool answered = true,
     bool taken = true,
+    int? live,
   }) {
-    final t = now();
+    final t = mono();
     _latest = latest;
     _to = to;
+    _live = live;
     if (latest == null) return;
-    final at = timeOfSent(latest);
-    _quietFrom = at;
-    _started = t.difference(at) >= settle;
+    // A `sent` ahead of the wall clock, set back since, counts as now.
+    final age = wall().difference(timeOfSent(latest));
+    _started = age >= settle;
     if (answered) return;
-    // When it was taken is not kept: its wait runs from now.
     _run = 1;
     if (taken) _takenAt = _runAt = t;
   }
@@ -143,7 +159,8 @@ class FetchRules {
   }
 
   /// Whether `a`, of the node `n` in use, differs from where the latest
-  /// fetch named (spec "Mailbox", When the app fetches).
+  /// fetch named (spec "Mailbox", When the app fetches): the address rule,
+  /// all of it here.
   bool _differsFrom(Address a, NodeSeen n) {
     final to = _to;
     if (to == null || hex(to.id) != hex(a.id)) return true;
@@ -158,7 +175,7 @@ class FetchRules {
 
   /// The phone uses `n` now, or none.
   void uses(NodeSeen? n) {
-    final t = now();
+    final t = mono();
     final was = _node;
     final reach = _reach(n);
     _node = n;
@@ -190,7 +207,7 @@ class FetchRules {
     _back = _started = false;
   }
 
-  void _reachChanged(NodeSeen? was, NodeSeen? n, bool reach, DateTime t) {
+  void _reachChanged(NodeSeen? was, NodeSeen? n, bool reach, Duration t) {
     final before = _inReach;
     _inReach = reach;
     if (reach) {
@@ -200,7 +217,7 @@ class FetchRules {
         // A node linked again after time apart may have stayed in the mesh
         // meanwhile, keeping what was sent on: that time counts none.
         final same = _lastIn != null && hex(_lastIn!) == hex(n!.id);
-        if (t.difference(from) - (same ? none : Duration.zero) >= settle) {
+        if (t - from - (same ? none : Duration.zero) >= settle) {
           _back = true;
         }
       }
@@ -209,9 +226,9 @@ class FetchRules {
       _lastIn = n!.id;
       return;
     }
-    // The first word after the start says nothing of the time before.
-    if (before == null) return;
-    if (before) {
+    // Out of reach at the first word after the start: the time counts
+    // from then, as the app knows nothing of the time before.
+    if (before ?? true) {
       _outFrom = t;
       _outNone = Duration.zero;
       _noneFrom = n == null ? t : null;
@@ -225,18 +242,18 @@ class FetchRules {
     }
   }
 
-  Duration _noneSince(DateTime t) {
+  Duration _noneSince(Duration t) {
     final f = _noneFrom;
-    return f == null ? Duration.zero : t.difference(f);
+    return f == null ? Duration.zero : t - f;
   }
 
   /// A fetch to the home, of `round`, named `to`, for any reason.
   void fetched(int round, Address to) {
-    final t = now();
+    final t = mono();
     _consume();
     _to = to;
     _latest = round;
-    _quietFrom = t;
+    _quietBy = t;
     _takenAt = null;
     _run++;
     _differs = null;
@@ -255,7 +272,7 @@ class FetchRules {
   /// The reason `why` came while a fetch waits for its node: it is
   /// ignored, and comes again only as it would after a fetch.
   void ignore(FetchWhy why) {
-    final t = now();
+    final t = mono();
     switch (why) {
       case FetchWhy.moved:
         _differs = t;
@@ -266,7 +283,7 @@ class FetchRules {
       case FetchWhy.used:
         _usedDone = true;
       case FetchWhy.quiet:
-        _quietFrom = t;
+        _quietBy = t;
       case FetchWhy.retry:
         _takenAt = t;
     }
@@ -275,7 +292,7 @@ class FetchRules {
   /// The node took the fetch of `round`.
   void taken(int round) {
     if (round != _latest) return;
-    final t = now();
+    final t = mono();
     _takenAt = t;
     _runAt ??= t;
   }
@@ -283,7 +300,7 @@ class FetchRules {
   /// A reply of `round` came: its summary, which counts `items`, or the
   /// item at `place`, `fresh` if it was new to the app.
   void reply(int round, {int? place, int? items, bool fresh = false}) {
-    final t = now();
+    final t = mono();
     _homeAt = t;
     if (round == _latest) {
       _run = 0;
@@ -330,25 +347,27 @@ class FetchRules {
 
   /// When the place missing longest, and not yet answered for, calls for
   /// a fetch.
-  DateTime? get _missingAt {
-    DateTime? first;
+  Duration? get _missingAt {
+    Duration? first;
     for (final MapEntry(key: p, value: at) in _known.entries) {
       if (_missingDone.contains(p)) continue;
-      final due = at.add(settle);
-      if (first == null || due.isBefore(first)) first = due;
+      final due = at + settle;
+      if (first == null || due < first) first = due;
     }
     return first;
   }
 
-  DateTime get _quietAt {
-    final f = _quietFrom;
-    final from = f != null && f.isAfter(_homeAt) ? f : _homeAt;
-    return from.add(quiet);
+  /// When six hours of nothing from the home end, unless a fetch, or an
+  /// ignore of their call, came since.
+  Duration? get _quietAt {
+    final at = _homeAt + quiet;
+    final by = _quietBy;
+    return by != null && by >= at ? null : at;
   }
 
-  DateTime? get _retryAt {
+  Duration? get _retryAt {
     final at = _takenAt;
-    return _run < 1 || at == null ? null : at.add(retryWait(_run));
+    return _run < 1 || at == null ? null : at + retryWait(_run);
   }
 
   /// Why the app fetches now, or null: nothing while linked to the home
@@ -356,9 +375,11 @@ class FetchRules {
   FetchWhy? due() {
     final n = _node;
     if (n == null || n.home || _inReach != true) return null;
-    final t = now();
-    bool past(DateTime? at) => at != null && !at.isAfter(t);
-    if (past(_differs?.add(settle))) return FetchWhy.moved;
+    final t = mono();
+    bool past(Duration? at) => at != null && at <= t;
+    if (past(_differs == null ? null : _differs! + settle)) {
+      return FetchWhy.moved;
+    }
     if (_back) return FetchWhy.back;
     if (_started) return FetchWhy.started;
     if (past(_missingAt)) return FetchWhy.missing;
@@ -372,23 +393,24 @@ class FetchRules {
   /// an unanswered run.
   bool get silent {
     final at = _runAt;
-    return _run >= 1 && at != null && !now().isBefore(at.add(silentAfter));
+    return _run >= 1 && at != null && mono() >= at + silentAfter;
   }
 
-  /// The next time [due] or [silent] may change by the clock alone; null
-  /// if none is ahead.
-  DateTime? get nextAt {
-    final t = now();
-    DateTime? first;
+  /// The next time, on the monotonic clock, [due] or [silent] may change
+  /// by the clock alone; null if none is ahead.
+  Duration? get nextAt {
+    final t = mono();
+    final differs = _differs, run = _runAt;
+    Duration? first;
     for (final at in [
-      _differs?.add(settle),
+      differs == null ? null : differs + settle,
       _missingAt,
       _quietAt,
       _retryAt,
-      _runAt?.add(silentAfter),
+      run == null ? null : run + silentAfter,
     ]) {
-      if (at == null || !at.isAfter(t)) continue;
-      if (first == null || at.isBefore(first)) first = at;
+      if (at == null || at <= t) continue;
+      if (first == null || at < first) first = at;
     }
     return first;
   }

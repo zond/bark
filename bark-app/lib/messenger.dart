@@ -304,13 +304,15 @@ class Messenger {
   /// sent, and those written after, to be sent to `here`, with `command`
   /// if one is given, which may be about the contact `about`. A home being
   /// tried, `to`, as one the person names before it is theirs, takes the
-  /// place of theirs. Returns the fetch's round. The fetches whose rounds
-  /// are no longer kept leave the queue.
+  /// place of theirs. The `live` round, which the fetch rules own, is
+  /// kept beside it ([Me.fetched]). Returns the fetch's round. The
+  /// fetches whose rounds are no longer kept leave the queue.
   Future<int?> fetch(
     Address here, {
     Command? command,
     String? about,
     Address? to,
+    int? live,
   }) async {
     final home = to ?? me.home;
     if (home == null) return null;
@@ -321,15 +323,16 @@ class Messenger {
       command: command,
       about: about,
     );
-    await me.fetched(sent, home, live: _live);
+    await me.fetched(sent, home, live: live);
     final l = me.leaving;
     final kept = {...me.rounds, ?l?.round, ?l?.leaveRound};
     await session.sending.dropFetches((o) => kept.contains(o.sent));
     return sent;
   }
 
-  /// The live round: the newest kept under which a reply has come.
-  int? get _live {
+  /// The newest round kept under which a reply has come: the live round
+  /// as the app starts, before the fetch rules learn of it.
+  int? get answeredRound {
     final answered = {
       for (final o in session.file.outbox.whereType<OutFetch>())
         if (o.answered) o.sent,

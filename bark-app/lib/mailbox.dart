@@ -40,6 +40,9 @@ class Mailbox extends ChangeNotifier {
   final Messenger messenger;
   final DateTime Function() now;
 
+  /// A monotonic clock, on which the fetch rules count their waits.
+  final Duration Function() mono;
+
   /// The public node the phone uses as a guest, once an errand has read
   /// it (`Links.guestHere`).
   final NodeRecord? Function() guestHere;
@@ -55,6 +58,7 @@ class Mailbox extends ChangeNotifier {
     required this.contacts,
     required this.messenger,
     required this.now,
+    required this.mono,
     required this.guestHere,
     required this.connect,
   }) {
@@ -62,7 +66,9 @@ class Mailbox extends ChangeNotifier {
       ..summarised = _answered
       ..itemCame = _itemCame
       ..fetchNoWay = _fetchNoWay;
-    session.sending.fetchTaken = _fetchTaken;
+    session.sending
+      ..fetchTaken = _fetchTaken
+      ..fetchNeedless = _fetchNeedless;
     session.addListener(_sessionChanged);
   }
 
@@ -126,7 +132,7 @@ class Mailbox extends ChangeNotifier {
     final start = !_begun;
     _begun = true;
     _rulesHome = at;
-    final r = _rules = h == null ? null : FetchRules(now);
+    final r = _rules = h == null ? null : FetchRules(wall: now, mono: mono);
     if (r == null || h == null) return r;
     final latest = me.rounds.firstOrNull;
     final o = latest == null
@@ -139,7 +145,13 @@ class Mailbox extends ChangeNotifier {
     final to = messenger.fetchedTo(o);
     final taken = session.sending.fetchUntaken != o;
     if (start) {
-      r.start(latest: o.sent, to: to, answered: o.answered, taken: taken);
+      r.start(
+        latest: o.sent,
+        to: to,
+        answered: o.answered,
+        taken: taken,
+        live: messenger.answeredRound,
+      );
     } else if (to != null) {
       r.fetched(o.sent, to);
       if (taken) r.taken(o.sent);
@@ -154,7 +166,7 @@ class Mailbox extends ChangeNotifier {
   NodeSeen? get _inUse {
     if (session.connected) {
       final n = session.node, s = session.status;
-      if (n == null || s == null) return _seen;
+      if (n == null || s == null) return _seen = null;
       return _seen = (
         id: n.id,
         position: s.address,
@@ -181,7 +193,7 @@ class Mailbox extends ChangeNotifier {
     _setSilent(r?.silent ?? false);
     unawaited(sendFetch());
     final at = r?.nextAt;
-    if (at != null) _rulesTimer = Timer(at.difference(now()), fetchWhenDue);
+    if (at != null) _rulesTimer = Timer(at - mono(), fetchWhenDue);
   }
 
   void _setSilent(bool s) {
@@ -196,6 +208,12 @@ class Mailbox extends ChangeNotifier {
     _rules?.taken(o.sent);
     fetchWhenDue();
   }
+
+  /// A fetch the node has not taken as the phone links to its home is
+  /// needless: there its mail comes through Inbox, and the link ends the
+  /// round (spec "Mailbox", What came).
+  bool _fetchNeedless(OutFetch o) =>
+      messenger.isHome(o.dst.id) && o.command == null && atHome;
 
   /// A fetch given back for no way: told when the person asked for it.
   void _fetchNoWay(OutFetch o) {
@@ -278,11 +296,28 @@ class Mailbox extends ChangeNotifier {
     }
     if (atHome || guestAtHome) return tr.mailboxAtHome;
     if (session.sending.fetchUntaken != null) return tr.mailboxStillWaiting;
-    final here = session.address;
-    if (here == null) return tr.mailboxNoPlace;
-    await _fetch(here, checked: true);
+    if (session.address == null) return tr.mailboxNoPlace;
+    // Through the one path that fetches, so that no second fetch is
+    // made while one waits for its node.
+    _checkAsked = true;
+    await sendFetch();
+    if (_checkAsked) {
+      // A send under way, the app's own, came first: its fetch brings
+      // the mail, and its answer is told.
+      final o = session.sending.fetchUntaken;
+      if (o != null) {
+        _checkAsked = false;
+        _checked = o.sent;
+      } else {
+        await sendFetch();
+      }
+    }
+    _checkAsked = false;
     return tr.mailboxFetching;
   }
+
+  /// Check now was pressed with a node linked, and waits for [sendFetch].
+  bool _checkAsked = false;
 
   /// Fetches from the home, or `to`, to `here`, `checked` on the person's
   /// word; the news of the fetch before is old then. The rules learn of a
@@ -300,6 +335,7 @@ class Mailbox extends ChangeNotifier {
       to: to,
       command: command,
       about: about,
+      live: to == null ? _rulesNow()?.live : null,
     );
     if (round == null || to != null) return;
     if (checked) _checked = round;
@@ -387,16 +423,24 @@ class Mailbox extends ChangeNotifier {
       notifyListeners();
       return;
     }
-    if (me.fetchQueued && (atHome || guestAtHome || me.home == null)) {
+    final asked = me.fetchQueued || _checkAsked;
+    if (asked && (atHome || guestAtHome || me.home == null)) {
+      _checkAsked = false;
       await me.setFetchQueued(false);
       return;
     }
     if (here == null || me.home == null) return;
-    if (me.fetchQueued) {
+    if (asked) {
       if (session.sending.fetchUntaken != null) return;
+      final queued = me.fetchQueued;
+      _checkAsked = false;
       await me.setFetchQueued(false);
       await _fetch(here, checked: true);
-      session.note('Fetch: sent, queued while no node was linked');
+      session.note(
+        queued
+            ? 'Fetch: sent, queued while no node was linked'
+            : 'Fetch: Check now',
+      );
       return;
     }
     await _byItself(here);

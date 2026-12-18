@@ -30,6 +30,10 @@ class Sending {
   /// Told of each fetch as the node takes it.
   void Function(OutFetch)? fetchTaken;
 
+  /// Whether a fetch about to be written is needless on this link, and
+  /// is dropped instead.
+  bool Function(OutFetch)? fetchNeedless;
+
   /// The last value of Given back read or notified.
   GivenBack? givenBack;
 
@@ -403,6 +407,13 @@ class Sending {
     if (_writing || link == null || n == null || !_givenBackRead) return;
     final o = file.outbox.where((o) => o.state == OutState.queued).firstOrNull;
     if (o == null) return;
+    if (o is OutFetch && (fetchNeedless?.call(o) ?? false)) {
+      file.outbox.remove(o);
+      session.note('Send ${msgIdHex(o.id)}: dropped, a needless fetch');
+      session.changed();
+      await file.save(dropped: [o]);
+      return _pump();
+    }
     // Out of turn, the write asks for it, unless it asked lately.
     final ready = session.status?.ready ?? false;
     if (!ready) {

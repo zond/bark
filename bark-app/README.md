@@ -910,8 +910,10 @@ the home and the search made the link, the app scans for the home once
 a minute (`lookAround`, the errand's `guestCheck`) and moves to it when
 it hears it at −85 dBm or above and nothing on the link would be cut
 (`settled`): no Send written and not yet answered, no inbox message
-read and not yet confirmed, no fetch awaiting its answer
-(`Session.inFlight`), no update sending, being checked or rebooting
+read and not yet confirmed (`Session.inFlight`; a fetch awaiting its
+answer does not hold it, as the node it named keeps the replies and the
+home's link brings the mail through Inbox, and one the node has not
+taken is dropped there), no update sending, being checked or rebooting
 (`Updater.underWay`); otherwise it tries at the next minute. The link
 to the paired node closes, and the line changes to the home's. It never
 moves between two paired nodes, and on the home, or on a node the

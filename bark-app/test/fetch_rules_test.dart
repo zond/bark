@@ -14,13 +14,21 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:sodium/sodium.dart';
 
 void main() {
+  // The wall clock and the monotonic one, which move together unless a
+  // test sets the wall clock.
   late DateTime t;
+  late Duration m;
   late FetchRules r;
   setUp(() {
     t = DateTime.utc(2026, 12, 18, 12);
-    r = FetchRules(() => t);
+    m = const Duration(hours: 100);
+    r = FetchRules(wall: () => t, mono: () => m);
   });
-  void pass(Duration d) => t = t.add(d);
+  void pass(Duration d) {
+    t = t.add(d);
+    m += d;
+  }
+
   const minute = Duration(minutes: 1);
   const second = Duration(seconds: 1);
 
@@ -62,7 +70,7 @@ void main() {
       r.uses(a);
       pass(const Duration(minutes: 9, seconds: 59));
       expect(r.due(), isNull);
-      expect(r.nextAt, t.add(second));
+      expect(r.nextAt, m + second);
       pass(second);
       expect(r.due(), FetchWhy.moved);
     });
@@ -312,6 +320,97 @@ void main() {
       r.reply(3, items: 0);
       expect(r.live, 3);
     });
+  });
+
+  group('a start out of reach', () {
+    test('with no node, 2 hours, then a node in reach: back in reach', () {
+      r.start(
+        latest: sentOf(t.subtract(const Duration(minutes: 5))),
+        to: at(a),
+      );
+      r.uses(null);
+      pass(const Duration(hours: 2));
+      r.uses(b);
+      expect(r.due(), FetchWhy.back);
+    });
+
+    test('on a node with no neighbour, 2 hours, then in reach: back in '
+        'reach', () {
+      r.start(
+        latest: sentOf(t.subtract(const Duration(minutes: 5))),
+        to: at(a),
+      );
+      r.uses(node(1, heard: false));
+      pass(const Duration(hours: 2));
+      r.uses(a);
+      expect(r.due(), FetchWhy.back);
+    });
+
+    test('with no node for 5 minutes: nothing', () {
+      r.start(
+        latest: sentOf(t.subtract(const Duration(minutes: 5))),
+        to: at(a),
+      );
+      r.uses(null);
+      pass(const Duration(minutes: 5));
+      r.uses(a);
+      expect(r.due(), isNull);
+    });
+  });
+
+  group('the wall clock', () {
+    test('set back a day or on a day mid-run, it moves no wait', () {
+      r.uses(a);
+      fetch(1, a);
+      t = t.subtract(const Duration(days: 1));
+      pass(const Duration(minutes: 9, seconds: 59));
+      expect(r.due(), isNull);
+      pass(second);
+      expect(r.due(), FetchWhy.retry);
+      fetch(2, a);
+      t = t.add(const Duration(days: 1));
+      pass(const Duration(minutes: 19, seconds: 59));
+      expect(r.due(), isNull);
+      expect(r.silent, isFalse);
+      pass(second);
+      expect(r.due(), FetchWhy.retry);
+    });
+
+    test('a latest fetch sent ahead of the clock at a start counts as '
+        'now', () {
+      r.start(latest: sentOf(t.add(const Duration(days: 1))), to: at(a));
+      r.uses(a);
+      expect(r.due(), isNull);
+      pass(const Duration(minutes: 30));
+      expect(r.due(), isNull);
+    });
+  });
+
+  test('a link to the home ends the live round', () {
+    settled();
+    fetch(2, a);
+    r.reply(2, items: 1);
+    expect(r.live, 2);
+    r.uses(home);
+    expect(r.live, isNull);
+  });
+
+  test('a fetch the app makes does not restart the 6 hours', () {
+    settled();
+    pass(const Duration(hours: 3));
+    r.uses(b);
+    pass(const Duration(minutes: 10));
+    expect(r.due(), FetchWhy.moved);
+    fetch(2, b);
+    r.reply(1, place: 1);
+    // The reply of round 1 came from the home: the 6 hours count from it.
+    pass(const Duration(hours: 5, minutes: 59));
+    expect(r.due(), FetchWhy.retry);
+    fetch(3, b);
+    pass(minute);
+    expect(r.due(), FetchWhy.quiet);
+    fetch(4, b);
+    expect(r.due(), isNull, reason: 'answered by the fetch');
   });
 
   test('6 hours with nothing from the home', () {

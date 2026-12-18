@@ -263,11 +263,11 @@ class Session extends ChangeNotifier implements OnLink {
   bool get nodeNewer => (node?.version ?? 0) > linkVersion;
 
   /// Something on the link would be cut were it closed now: a Send
-  /// written and not yet answered, an inbox message read and not yet
-  /// confirmed, or a fetch whose answer is awaited, which comes to the
-  /// node it was sent from.
-  bool get inFlight =>
-      sending.writing || receiving.reading || sending.fetchWaiting != null;
+  /// written and not yet answered, or an inbox message read and not yet
+  /// confirmed. A fetch awaiting its answer is not: the node it named
+  /// keeps the replies in its ring, and a link to the home ends the round
+  /// and brings the mail through Inbox.
+  bool get inFlight => sending.writing || receiving.reading;
 
   /// Writes the person's recipient tag at the node: a public node hands a
   /// phone only the messages that carry its tag, and keeps the paired

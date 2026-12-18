@@ -9,6 +9,8 @@
 
 import 'dart:async';
 
+import 'package:clock/clock.dart';
+
 import 'package:flutter/foundation.dart';
 import 'package:sodium/sodium.dart';
 
@@ -39,6 +41,12 @@ class AppModel {
   final Contacts contacts;
   late final Messenger messenger;
   final DateTime Function() now;
+
+  /// A monotonic clock: time since the app started, which a wall clock
+  /// set back or on does not move.
+  final Duration Function() mono;
+  static Duration Function() _since(Stopwatch w) =>
+      () => w.elapsed;
   final Notifier notifier;
 
   /// The identity file and the 12 words: moving to another phone.
@@ -77,6 +85,7 @@ class AppModel {
     required this.session,
     required this.contacts,
     required this.now,
+    Duration Function()? mono,
     this.notifier = const NoNotifier(),
     Releases? releases,
     this.apks = const NoApks(),
@@ -84,7 +93,8 @@ class AppModel {
     PhonePlace? place,
     Future<bool> Function()? bluetoothAllowed,
     Future<void> Function()? requestBluetooth,
-  }) : releases = releases ?? Releases(MemoryStore('release'), now: now),
+  }) : mono = mono ?? _since(clock.stopwatch()..start()),
+       releases = releases ?? Releases(MemoryStore('release'), now: now),
        place = place ?? AndroidPlace(noted: session.note) {
     this.releases.noted = session.note;
     moving = Moving(
@@ -104,6 +114,7 @@ class AppModel {
       contacts: contacts,
       messenger: messenger,
       now: now,
+      mono: this.mono,
       guestHere: () => links.guestHere,
       connect: (n) => links.connect(n),
     );
