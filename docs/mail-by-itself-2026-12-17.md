@@ -564,8 +564,8 @@ confirmation forgets) are rewritten to the new ones.
 on. Ported from the trial on `mail-sim`, as code to stay: the app's fetches by "When the app
 fetches" (the address rule with the 200 m relay tolerance, back in reach, a missing place, 24
 places, 6 hours, the retries, one fetch at a time), the live round and the latest fetch's
-round as the rounds the app keeps; a trip of several walks (`[movement] legs`, with a short
-pause between); and summary lines for the mail read, its waits and the load at a roof.
+round as the rounds the app keeps; a trip of several walks (`[movement] walks_per_trip`,
+with a short pause between); and summary lines for the mail read, its waits and the load at a roof.
 `[homes_of_people]` keeps `fetch_every_s` for a person's own fetches, 0 for none, and gains
 `app`, the app's own fetches, so that a run of the button alone, or with no mail, can still
 be made. `app` is off unless a file sets it, so that the scenarios in `scenarios/`, which
@@ -576,3 +576,13 @@ specification says, and each reason acts once for the event that makes it: place
 together call for one fetch.
 Not ported: the trial's switches and logs, the twin relay, hand-on, farewell, no summary,
 the 1-minute and on-the-move fetches, and the app that knows.
+
+A home node placed for people (`[homes_of_people] people_per_node`) stands up to 10 m from
+the person it is placed by in each direction (`home_node_off_m`), as the trial placed it:
+no two real nodes share coordinates to a position's resolution, and two relays at one
+position are a bench's making (Found on the way). Placed on the person's very spot, as the
+simulator did before, about 50 more people in the district's runs never had a reply: the
+relay at their node's position, not their anchor, owned the replies. The scenarios in
+`scenarios/` with home nodes, 14 of them, change by it; and every scenario with homes
+changes by the sending on, the app off: in `review-s4-small` the mail read through a fetch
+went from 16.2 % to 39.6 %.

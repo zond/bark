@@ -1241,6 +1241,15 @@ impl Summary {
                 h.airtime_s[0],
                 h.airtime_s[1]
             );
+            let [summaries, items] = h.replies_sent;
+            let per = |n: u64| n as f64 / h.fetched.max(1) as f64;
+            let _ = writeln!(
+                s,
+                "replies sent: {summaries} summaries, {items} items; for each text read through a fetch {:.2} fetches, {:.2} summaries, {:.2} items",
+                per(h.fetches),
+                per(summaries),
+                per(items)
+            );
             let m = &h.mail;
             let pc = |n: u64| 100.0 * n as f64 / m.texts.max(1) as f64;
             let _ = writeln!(

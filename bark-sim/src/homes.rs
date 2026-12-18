@@ -236,6 +236,8 @@ pub(crate) struct Homes {
     /// Airtime of the fetches' frames and of the replies', µs, ACKs
     /// included.
     pub air_us: [u64; 2],
+    /// The replies the homes handed their cores: summaries, items.
+    sent: [u64; 2],
     /// Fetches the nodes took after the settle time, by [`Reason`].
     settled_fetches: [u64; Reason::ALL.len()],
     /// After the settle time, the airtime of the DATA and ACK frames of
@@ -289,6 +291,9 @@ pub struct HomesSummary {
     pub last_item_s: (Option<f64>, Option<f64>),
     /// Airtime of the fetches and of the replies, s, ACKs included.
     pub airtime_s: [f64; 2],
+    /// The replies the homes sent, each counted once however far it
+    /// went: summaries, items.
+    pub replies_sent: [u64; 2],
     /// The mail read: of the texts begun to a home after the settle time,
     /// and an app wait or more before the end, to a person whose home is
     /// not their own node.
@@ -429,6 +434,7 @@ impl Sim {
             fetch_no_way: 0,
             fetch_no_address: 0,
             air_us: [0; 2],
+            sent: [0; 2],
             settled_fetches: [0; Reason::ALL.len()],
             roof: [0.0; 3],
             area_km2: ((hi.0 - lo.0) * (hi.1 - lo.1) / 1e6).max(f64::MIN_POSITIVE),
@@ -669,8 +675,9 @@ impl Sim {
     }
 
     /// A mailbox's reply the home handed its core: followed for airtime.
-    pub(crate) fn reply_sent(&mut self, msg_id: MsgId) {
+    pub(crate) fn reply_sent(&mut self, msg_id: MsgId, summary: bool) {
         if let Some(homes) = self.homes.as_mut() {
+            homes.sent[usize::from(!summary)] += 1;
             homes.ids.insert(msg_id, (false, u32::MAX));
             homes.wires.insert(msg_id.wire(), false);
         }
@@ -897,6 +904,7 @@ impl Sim {
             items_again: 0,
             last_item_s: (None, None),
             airtime_s: homes.air_us.map(|us| us as f64 / 1e6),
+            replies_sent: homes.sent,
             mail: self.mail_read(homes),
             settled_fetches: homes.settled_fetches,
             fetches_a_day: homes.settled_fetches.iter().sum::<u64>() as f64
@@ -965,6 +973,7 @@ mod tests {
             fetch_every_s: 300.0,
             app: false,
             people_per_node: 0.0,
+            ..Default::default()
         };
         let mut sim = Sim::new(&sc).unwrap();
         sim.run();
@@ -1018,6 +1027,7 @@ mod tests {
             fetch_every_s: 0.0,
             app: true,
             people_per_node: 0.0,
+            ..Default::default()
         };
         sc.settle_s = 1200.0;
         let mut sim = Sim::new(&sc).unwrap();
