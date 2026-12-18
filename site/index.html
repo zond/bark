@@ -16,28 +16,29 @@
   <nav class="lang" aria-label="Language"><span lang="en" aria-current="true">English</span> · <a lang="sv" hreflang="sv" href="sv/">Svenska</a> · <a lang="uk" hreflang="uk" href="uk/">Українська</a></nav>
   <svg viewBox="0 0 100 100" fill="none" stroke="#888" stroke-width="1.5" aria-hidden="true"><path d="M50 50L94.0 50.0 M50 50L88.1 28.0 M50 50L72.0 11.9 M50 50L50.0 6.0 M50 50L28.0 11.9 M50 50L11.9 28.0 M50 50L6.0 50.0 M50 50L11.9 72.0 M50 50L28.0 88.1 M50 50L50.0 94.0 M50 50L72.0 88.1 M50 50L88.1 72.0"/><path d="M58.0 50.0L57.4 45.8L54.5 42.2L50.0 40.5L45.0 41.3L40.9 44.8L39.0 50.0L40.0 55.8L44.0 60.4L50.0 62.5L56.5 61.3L61.7 56.8L64.0 50.0L62.6 42.8L57.5 37.0L50.0 34.5L42.0 36.1L35.7 41.8L33.0 50.0L34.8 58.7L41.0 65.6L50.0 68.5L59.5 66.5L66.9 59.8L70.0 50.0L67.8 39.8L60.5 31.8L50.0 28.5L39.0 30.9L30.5 38.8L27.0 50.0L29.6 61.7L38.0 70.8L50.0 74.5L62.5 71.7L72.1 62.8L76.0 50.0L72.9 36.8L63.5 26.6L50.0 22.5L36.0 25.8L25.3 35.8L21.0 50.0L24.5 64.7L35.0 76.0L50.0 80.5L65.5 76.8L77.3 65.8L82.0 50.0L78.1 33.8L66.5 21.4L50.0 16.5L33.0 20.6L20.1 32.8L15.0 50.0L19.3 67.7L32.0 81.2L50.0 86.5L68.5 82.0L82.5 68.8L88.0 50.0L83.3 30.8L69.5 16.2L50.0 10.5L30.0 15.4L14.9 29.8L9.0 50.0L14.1 70.7L29.0 86.4L50.0 92.5L71.5 87.2L87.7 71.8L94.0 50.0"/></svg>
   <h1>bark</h1>
-  <p class="lead">Small radio nodes that carry text messages across a city when the phone network and the internet are down.</p>
+  <p class="lead">Small radios, called nodes, that carry text messages across a city when the phone network and the internet are down.</p>
 
   <a class="get" href="https://github.com/zond/bark/releases/latest/download/bark.apk">Get the app</a>
   <div class="steps">
     <p>Android asks once to allow installs from your browser.</p>
-    <p>Then open the app. To pair with your own node, tap your node in the app; its screen then shows a code. Or use a public node nearby.</p>
-    <p>Many people will carry their own node in a pocket, paired with their phone, so they always have a node to send and fetch through; a public node nearby works for everyone else.</p>
+    <p>Then open the app. It talks over Bluetooth to a node near you: your own, once you tap it in the app and type the code its screen shows, or a public node that anyone nearby may use.</p>
+    <p>Many people will carry their own node in a pocket, so they always have a node to send and receive through; a public node nearby works for everyone else.</p>
     <p><a href="manual.html">Read the manual</a>: setting up a node, and everything the app does.</p>
   </div>
 
   <details>
     <summary>Read more</summary>
-    <p>A message travels toward a place: each node passes it on to the neighbour nearest to where the recipient's node is. A relay learns where it stands from its GPS, and a node in a pocket is reached at the place of the relay it talks through, so the network needs to know a place for each person it delivers to.</p>
-    <p>A café, a library or a school can run a public node. Anyone nearby can use it with the app, without pairing, and the node's place is where messages for its guests arrive. They read them on their next visit.</p>
-    <p>An address is a node's place and its ID. There is nothing to register and no list kept by the network, so anyone who has an address can write to it whenever the network stands. The app puts a person's address on their card, which they can share or print where people see it.</p>
-    <p>A person who moves around has no fixed place, so they can make a node their home: a node at home on a charger, its place set in the app, whose address goes on their card. Messages for them wait there until they come home or fetch them with the app from anywhere the network reaches.</p>
-    <p>In the same way, a police station, a fire station, a hospital or another emergency service with a node at a fixed place is reachable at its address for good.</p>
+    <p>A node has one of two roles. A relay is put somewhere and left on power, on a windowsill, a roof or a shelf: it passes on everyone's messages, and knows its place, its position on the map, from its GPS or set in the app. A pocket node is carried, on its battery: it saves power by sleeping most of the time, and talks through a relay near it.</p>
+    <p>A message travels toward a place: each node passes it to the nearby node closest to where the recipient's node is. Messages for a pocket node go to the place of the relay it talks through.</p>
+    <p>A café, a library or a school can run a public node. Anyone nearby can use it with the app, without pairing; messages for these guests are sent to the node and wait there, and they read them on their next visit.</p>
+    <p>An address is a node's place and its ID, the code on its screen. There is nothing to register and no list kept by the network, so anyone who has an address can write to it while the network works. The app puts a person's address on their card, a QR code they can show, send, or print where people see it.</p>
+    <p>As you carry a pocket node from relay to relay, your address changes with it. So you can make a relay your home: a node at home on a charger, its place set in the app, whose address goes on your card. Messages for you wait there until you come home or fetch them with the app from anywhere the network reaches.</p>
+    <p>In the same way, a police station, a fire station, a hospital or another emergency service with a relay that never moves is reachable at its address for good.</p>
     <p>Every message carries, encrypted with the rest, the address of the node its sender writes from. A reply sent soon after goes the shortest way to where the sender is now, not to where they were or to their home node, so a person on the move can be answered wherever they last wrote from.</p>
   </details>
   <figure class="mesh">
-    <canvas id="mesh" aria-label="A small mesh of relays and sleepy nodes passing messages"></canvas>
-    <figcaption>Relays on power announce themselves often and pass messages hop by hop toward the recipient's place, each hop acknowledged. Sleepy nodes on battery beat seldom and speak through the relay they anchor to, where messages for them wait until their next beat.</figcaption>
+    <canvas id="mesh" aria-label="A small network of relays and pocket nodes passing messages"></canvas>
+    <figcaption>Relays, on power, often send a short signal saying who and where they are, and pass each message from node to node toward its recipient; each node confirms it got it. Pocket nodes, on battery, wake now and then and talk through a relay near them, which keeps their messages until they next wake.</figcaption>
   </figure>
 <script src="mesh.js"></script>
 </main>
