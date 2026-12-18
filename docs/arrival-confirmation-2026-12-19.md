@@ -105,37 +105,34 @@ Given back.
 
 ### In the app
 
-**What a sent text shows.** *Agreed*: "Arrived" when the app knows; otherwise the text
-stays "sent"; it never says "lost". After 10 minutes without a confirmation, a line
-under the text offers Send again, *agreed*. The copy proposed:
+**What a sent text shows.** *Agreed* on 2026-12-19: a quiet mark when the
+confirmation has come, and nothing when it has not: the text stays "sent", as today,
+and the app never says "lost". The app shows a sent text's state as one icon on its
+small line, with a tooltip, and a help line in the sheet a tap opens (`bark-app/README.md`,
+"A thread"; `lib/ui/thread_screen.dart` `_state`, `lib/ui/common.dart` `sentMarkHelp`).
+The arrival is one more such state, after the check:
 
 | | today | proposed |
 |---|---|---|
-| the check's tooltip | sent into the network; the network does not say when it arrives | "Sent" |
-| a new mark after it, two checks | none | "Arrived at their node" or "Arrived at their home", by where it went |
-| the line under a text 10 minutes after the check, not yet arrived | none | "Not confirmed yet · Send again", Send again a button |
-| the sheet's words for that state | none | "Not confirmed yet. Most often it got there and the news was lost on the way back. Send again sends it once more; they see it once." |
-| the sheet's words for Arrived at a home | none | "Arrived at their home. They get it when their phone fetches mail." |
+| the check, `Icons.check`: tooltip | "Sent into the network, which does not say whether it arrives" | "Sent into the network" |
+| the check: help | "The node has it and passes it on. The network does not say whether it arrives: if their node is off or has moved, it may never. It comes back if no way there is found." | "The node has it and passes it on. Two checks show it reached their node; that news is sometimes lost, so one check does not mean it is lost. It comes back if no way there is found." |
+| arrived: icon | none | two checks, `Icons.done_all`, in the line's colour |
+| arrived: tooltip, also the accessibility label | none | "Arrived at their node", or "Arrived at their home" for a text sent to a home |
+| arrived: help | none | "Their node has it; their phone gets it when it links." For a home: "Their home has it; their phone gets it when it fetches mail." |
 
-A text in parts is arrived when every part is. The line is a line, not a long press:
-the long press of a sent text selects its words.
+A text in parts shows two checks when every part has arrived, and "2 of 3 arrived" in
+words while only some have, as it says "2 of 3 sent" today. Nothing new is offered: a
+text with one check has the actions it has today.
 
-**Where the 10 minutes come from.** The measured delay from arrival to confirmation
-(below): half within about 2 minutes, nine in ten within 5 to 6.5. By interpolating
-between the measured 90th and 99th percentiles, about 94 % and 93 % of the
-confirmations that come at all come within 10 minutes of the arrival *(estimated)*.
-The app counts from the check, which adds the text's own way there: a median of
-1.6 s and 7 s, nine in ten within 100 s and 180 s. It is also the delivery TTL. It is
-a choice, not a derivation.
-
-**Send again without a double.** *Agreed.* A resend keeps the text's `sent` and its
+**Send again without a double.** *Agreed.* Send again stays where it is today, for a
+text given back for no way. A resend keeps the text's `sent` and its
 words and raises an attempt number inside the encrypted payload, so the network sees a
 new message, and the receiving app shows the text once.
 
 | | today | proposed |
 |---|---|---|
 | the plaintext header's flags | bits 0 and 1 used, the others zero | bits 2 to 4: the attempt, 0 the first; no byte added |
-| Send again, after no way | a new text, new `sent`; a receiver that had the first shows both | the same `sent` and words, the attempt raised; so also from the new line |
+| Send again, after no way | a new text, new `sent`; a receiver that had the first shows both | the same `sent` and words, the attempt raised |
 | Send again's limit | none | 7 times; after that the text is not offered again |
 | `sent` | later than any the phone sent before | the same, but for a message sent again |
 | the receiver | drops a payload it has taken already, by its hash | also shows one text for a sender's `sent` and words, whatever the attempt |
@@ -221,18 +218,9 @@ heard the burst, not a beat, so it has no window for the node. The anchor would,
 the link is one-way: the node hears its anchor, and the anchor does not hear the
 node's beats.
 
-**What the person sees.** About one delivered text in seven in the district, and one in
-four or five on the ordinary day, is never confirmed. So "not confirmed" most often
-means "arrived, and the news was lost". With the line at 10 minutes *(estimated, from
-the percentiles above)*:
-
-| | district | 16 km² |
-|---|---|---|
-| delivered texts confirmed within 10 minutes | about 0.81 | about 0.71 |
-| delivered texts that show "Not confirmed yet" | about 19 % | about 29 % |
-| of all the lines shown, for texts that had arrived | about 92 % | about 90 % |
-
-A needless Send again costs one text on the air, and the receiver shows it once.
+**One check most often means it arrived.** About one delivered text in seven in the
+district, and one in four or five on the ordinary day, is never confirmed. So the
+missing second check is no news either way, and the app says no more than that.
 
 ## Measured and not taken
 
@@ -245,7 +233,7 @@ A needless Send again costs one text on the air, and the receiver shows it once.
 | the 8 bytes, texts only | 0.870 | 2.16 % | as above |
 | the 8 bytes, texts only, holding a failed one and trying again at the parent's next beat for up to 600 s | 0.881 | 4.42 % | doubled the airtime to rescue 46 of the 196 that failed |
 | 14 bytes, the receiver and the long ID, texts only | 0.857 / 0.770 | 1.48 / 1.34 % | needs a byte more in each record, the child that took the message on last, to know whom to ACK |
-| the proposal, texts only | as the proposal | about 1.6 to 1.7 % *(estimated)* | |
+| the proposal, texts only | as the proposal | about 1.65 % *(estimated)* | |
 
 The last row is estimated two ways: the 8-byte frame's airtime fell from 2.84 to 2.16 %
 when only texts were confirmed, which applied to 2.20 % gives 1.67 %; and the 14-byte
@@ -255,19 +243,63 @@ own form, needs nothing new in the record. The owner chose it.
 
 ## Not proposed
 
+- **A line under a text not yet confirmed, "Not confirmed yet · Send again", 10 minutes
+  after the check.** Taken out by the owner on 2026-12-19, for the resends it invites.
+  The 10 minutes came from the delay measured above: half within about 2 minutes,
+  nine in ten within 5 to 6.5, counted from the arrival; the app would count from the
+  check, which adds the text's own way there, a median of 1.6 s and 7 s, nine in ten
+  within 100 s and 180 s. Interpolating between the measured 90th and 99th percentiles
+  *(estimated)*:
+
+  | | district | 16 km² |
+  |---|---|---|
+  | delivered texts confirmed within 10 minutes | about 0.81 | about 0.71 |
+  | delivered texts that would show the line | about 19 % | about 29 % |
+  | of the lines shown, for texts that had arrived | about 92 % | about 90 % |
+
+  A needless resend is a whole text on the air. If people sent again half the texts
+  that showed the line, the texting would grow by about 10 to 15 %, several times
+  what the confirmations themselves take, about 2 % of all airtime. A longer wait
+  does not help much: 14 % and 23 % of delivered texts are never confirmed at all.
 - **A "read" receipt from the phone.** It is a full message each time, and it tells
   senders when a person looks at their phone. *Agreed* not to.
 
 ## What it gives away
 
-Nothing the network did not know: the confirmation names a message every node on its
-way already has a record of, and goes where the message came from. Someone listening
-learns that a text arrived, which they could guess from its hand-overs.
+**The long ID on the air.** It is 48 bits, two hashes, FNV-1a, of the DATA's
+`dst_pos`, `dst_id` and payload, all of which go in the clear on every hop. So anyone
+who hears a DATA of the message can compute its long ID, and its 32-bit part is in
+every ACK of it already. The long ID holds nothing about the sender or the text that
+is not in the DATA a listener heard; it only lets a listener tie a confirmation to that
+DATA. What a listener then learns:
+
+- **near the receiver**, hearing the DATA, and **near the sender**, hearing the
+  confirmation's last hop, which names the sender's node in `dst_hop`: that this sender
+  wrote to this receiver, and that it arrived. Today such a pair of listeners learns
+  the same by matching the DATA heard at both ends, which is byte for byte the same
+  message; the confirmation adds a second chance at the sender's end, minutes later,
+  and the fact of arrival.
+- **anywhere on the way back**: the relays it passes, as the DATA's hops showed them
+  going out.
+
+Shorter or keyed forms:
+
+- **The 32-bit ID alone**, 19 bytes: a relay's 649 records hold another message with
+  the same 32-bit ID with a chance of about 649 / 2³² = 1.5 × 10⁻⁷ for each frame, and
+  then marks that message confirmed, a false state; it hides nothing, as the ACKs carry
+  it.
+- **A keyed form** would have to be matched by every relay on the way, so its key would
+  be known to all of them, and the DATA from which a listener computes the ID is in the
+  clear anyway: it would hide nothing.
+
+So the frame lets nobody learn what they could not from the DATA, but for the fact of
+arrival. The home and the relays learn nothing new: the confirmation names only the
+message and goes where the message came from.
 
 ## What the simulator does not show
 
 - The phone link and the app: how often a phone is away while more than five
-  confirmations come, and how people act on the line.
+  confirmations come, and how people read the mark.
 - How often people send again, and so what the lines cost the channel.
 - One-way links as they are: unheard confirmations rest on the simulator's model of
   them.
@@ -289,11 +321,11 @@ a phone.
 
 ## To decide
 
-1. Take it through "Changing the protocol", as above?
-2. The bit in a spare bit of `dst_pos`, rather than a new header byte?
-3. The phone told by a new characteristic, Arrived, of the last five confirmed?
-4. The line after 10 minutes from the check?
-5. The copy as proposed: "Sent", "Arrived at their node" or "…home", "Not confirmed
-   yet · Send again", and the two sheets' words?
-6. Confirm texts only, leaving reactions, cards and homes out?
-7. Send again at most 7 times, the attempt in three bits?
+1. The bit in a spare bit of `dst_pos`, rather than a new header byte? Recommended: it
+   costs nothing and is part of the message's ID. No fault found in it: a reader
+   already ignores the five bits, and the app computes IDs over the bytes it wrote.
+2. The long ID on the air in the clear, as above?
+3. The mark: two checks, "Arrived at their node" or "…home", and the help lines as
+   proposed?
+4. The phone told by a new characteristic, Arrived, of the last five confirmed?
+5. Take it through "Changing the protocol"?
