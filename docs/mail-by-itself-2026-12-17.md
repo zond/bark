@@ -482,3 +482,79 @@ change, and their new wording:
   fetch. ... take more of the channel than is usable." goes; in the list of what is
   built: "D315: mail comes by itself; with people moving it takes the dense city over
   its usable share (spec "Open items", O29)."
+
+### Step 4: the app's code
+
+Planned 2026-12-18 from a reading of `bark-app/lib` and its tests; corrected below
+where building taught otherwise.
+
+**One class decides when to fetch**, `FetchRules` in `lib/fetch_rules.dart`: no
+timers, no widgets, no radio; a clock passed in. It is told:
+
+| event | from |
+|---|---|
+| `start(latest, to, answered)`: the latest fetch's `sent`, the address it named, whether a reply came | the app's load: `me.json`'s rounds, the fetch kept in `bark.json`, opened with the mailbox key to read its address, so nothing new is stored |
+| `uses(node)`: the node the phone uses, its ID, position or none, sleepy, `heard` above 0, whether it is the home and the link a paired one; or none | each Status while linked; between a guest's errands the errand node's last Status, while the search still counts it in use (`Links.guestHere`); none otherwise |
+| `fetched(round, to)` | every fetch to the home: by itself, Check now, an owner's command |
+| `taken(round)` | the node took it (`Sending`) |
+| `reply(round, place, items, fresh)` | a summary with its count, or an item with its place and whether it was new to the app (`Messenger`) |
+
+and answers `due()`, the reason to fetch now or none; `ignore()`, after a reason that
+came while a fetch waits untaken; `nextAt`, when an answer may next change;
+`silent`, 32 minutes since the first fetch of an unanswered run; `live`, the live
+round. It holds in RAM: the address the latest fetch named (none after a paired link
+to the home, so every address differs), since when the address in use has differed
+from it, the time out of reach since the phone was last in reach and the node it was
+on, the start's flag, the live round's places with when each became known to be used,
+whether an item of it was new, when anything last came from the home, the take of the
+latest fetch and the count of the unanswered run. Each row of "When the app fetches"
+is one rule of `due()`, in the table's order, after "linked to the home: nothing" and
+"not in reach: nothing".
+
+**The mailbox drives it** (`lib/mailbox.dart`): it feeds the events, keeps one timer
+at `nextAt`, and on `due()` fetches from the node in use, or ignores the reason while
+a fetch waits untaken (`Sending`: queued, being written or given back to go again).
+Between a guest's errands the reason waits for the errand, which already calls the
+mailbox before it leaves (`sendQueuedFetch`). A home changed starts the rules afresh.
+
+**What else changes:**
+
+- `Me.fetched` keeps the latest fetch's round and the live round, or, when they are
+  one, the round before as now.
+- A fetch's news is the mailbox's, said only for Check now and the owner's commands:
+  "No new mail" when its summary says nothing is new, "No way found to your home"
+  when it is given back so. A fetch the app makes by itself says nothing; the mail
+  it brings notifies as any text. `Sending.fetchAnswered` only marks a fetch answered.
+- The fetches no kept round names leave the queue, as the app now makes several a
+  day and `bark.json` would keep each.
+- `Contact.toward(now)` replaces `towards` and `unasked`: there while under a minute
+  old, else the home, else there however old, else none. Reactions, cards and a home
+  given go to the home when the card names one, else there.
+- **Screens.** The fetch button leaves the first screen and the thread's bar. Its
+  telling of news stays, as `MailNews`, on those screens and on Settings. Settings'
+  Home node, away from the home: **Check now**, off with a line while a fetch waits
+  for a node, to be sent, or for its answer with the time left; "Your home did not
+  answer your last fetch." from `silent`. The thread's question where a text goes,
+  and its dialog for an old address, go.
+- **Removed**: `FetchButton`, the dialog and its strings (`threadSendTo`,
+  `threadLastSeenThere`, `threadWhereWas`, `threadThereHow`, `threadTheirHome`,
+  `threadHomeHow`), `commonFetch*`, `sessionMoreAtHome`, `mailboxAtHome`,
+  `mailboxNoHomeToFetch`, `mailboxStillWaiting`, `mailboxHomeNoAnswer`, and the tests
+  of the button and the question. `me.json`'s `fetchQueued` and `remaining` stay: Check
+  now with no node queues as the button did, and Debug shows the count.
+- Help and lines that said the person fetches (`homeHelp`, `connectionPairedHome`,
+  `receivedMailboxHelp`) say the mail comes by itself, about ten minutes after a stop.
+
+**Tests.** `test/fetch_rules_test.dart`, the rules on a fake clock, one group a row of
+the table and one each for the retries, the hold, the rounds kept, home and guest;
+`test/contacts_test.dart`, where a text goes at 59 and 61 s, with and without a home,
+a message without an address and mail fetched late; `test/screens_test.dart`, no
+fetch button on either bar, Check now away and not at home, its answers.
+
+**The home in Bluetooth reach.** Not linked, the search takes the home first among
+nodes heard at −85 dBm or above; linked to another paired node, it scans for the home
+once a minute and moves when it hears it so, unless something is in flight
+(`Session.inFlight`, a fetch awaiting its answer among them). So a person with a
+pocket node at home is on the home, fetches nothing and reads through Inbox, unless
+the home is heard weakly; then the app is away, fetches, and the home sends each item
+over the air to the pocket node. No rule is added for it.
