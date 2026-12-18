@@ -1781,8 +1781,11 @@ fetch that opens under one record's mailbox key is answered with a
 summary and a batch of that record's items whose bit is set, encrypted
 again, through the core's one application send
 slot, the phone's own message first (`src/node.rs`, `LinkApp::take`),
-the rounds of several records in turn. An item sent to a record, or
-confirmed by its phone, has that record's bit cleared, a program of
+the rounds of several records in turn; then each item written for the
+record goes on at once, until the round's 32 places are used. A record's
+phone that links to the node ends the rounds under its key
+(`src/ble/node_side.rs`, `phones_moved`). An item whose reply the next
+fetch says came, or confirmed by its phone, has that record's bit cleared, a program of
 one byte without an erase; it stays in the ring. A phone that confirms
 an item past others of its own has their bits cleared too, a mark at a
 time. Every mark, a fetch's confirmation's as well, is queued only while more than an

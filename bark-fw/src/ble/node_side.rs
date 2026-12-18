@@ -375,7 +375,10 @@ pub fn linked_records() -> u8 {
 /// What Phones lists may have changed: the records, as `with` changed
 /// them (`phones.rs`), or which of their phones are linked. If it did,
 /// Status's `phones` moves and every phone still paired whose link is up
-/// is told; a guest is told nothing (spec "Phone link", Status).
+/// is told; a guest is told nothing (spec "Phone link", Status). A record
+/// whose phone has just linked ends the mailbox's rounds under its key:
+/// the person is here and reads their mail through Inbox (spec
+/// "Mailbox", What came).
 pub fn phones_moved() {
     let (listed, bonded) = crate::phones::read(|p| {
         let bonded = (0..RECORDS)
@@ -383,12 +386,13 @@ pub fn phones_moved() {
             .fold(0u8, |m, i| m | 1 << i);
         (p.listed(), bonded)
     });
-    let to = LINK.lock(|l| {
+    let (to, rose) = LINK.lock(|l| {
         let mut l = l.borrow_mut();
         let now = (listed, l.linked());
         if l.listed == now {
-            return 0;
+            return (0, 0);
         }
+        let rose = now.1 & !l.listed.1;
         l.listed = now;
         l.phones_told = l.phones_told.wrapping_add(1);
         if l.abandoned
@@ -400,8 +404,12 @@ pub fn phones_moved() {
             let p = &l.phones[s];
             p.live && p.record.is_some_and(|i| bonded & (1 << i) != 0)
         });
-        paired.fold(0u16, |m, s| m | 1 << s)
+        (paired.fold(0u16, |m, s| m | 1 << s), rose)
     });
+    for i in (0..RECORDS).filter(|&i| rose & (1 << i) != 0) {
+        log::info!("mailbox: record {} linked, the rounds under its key end", i);
+        crate::mailbox::with(|m| m.linked(i));
+    }
     for slot in (0..LINKS).filter(|&s| to & (1 << s) != 0) {
         notify_one(
             slot,

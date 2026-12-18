@@ -124,7 +124,11 @@ project's and, on a bench build, the bench key (roadmap D144, D154).
 
 **RAM (256 KiB):** every board holds a relay's tables, the heard table and
 the delivery queue included (roadmap D71); sizes: `core-interface.md`,
-Memory; `bark-image/src/layout.rs`.
+Memory; `bark-image/src/layout.rs`. Every board also holds the mailbox
+([mailbox](phone-link.md#mailbox)): an index of its ring's 1 024 slots, and for each of
+its eight records' rounds the number of the item at each of 32 places,
+8 × 32 × 3 bytes = 768 bytes (`bark-app-layer/src/mailbox.rs`,
+`PLACES_RAM`).
 
 **Stored state.** A node keeps in flash, written only when it changes, and
 comes back with ([channel at boot](protocol.md#channel-at-boot)):
