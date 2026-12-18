@@ -1916,10 +1916,13 @@ largest frames it can reach, an upper bound), 2026-11-11:
 | phone link, start-up | the host's key pair | 7 472 |
 | main | spawning the screen's task | 5 604 |
 
-Every other task's is under 1.2 KB. The largest frames:
-`mailbox::open` 5 024 B, the main task's 4 480, `handle` 4 248,
-`sign::verify` 4 168, `ble::gatt::server` 2 504, `ble::host` 1 888, the phone
-link's task 1 656.
+Every other task's is under 1.2 KB. The largest frames, measured again
+2026-12-18 from the prologues' pushes and stack adjustments:
+`mailbox::open` 12 544 B, which builds the mailbox on the
+stack before it moves it to its static, the main task's 5 656,
+`node::run` 4 592, `handle` 4 192, `sign::verify` 4 192,
+`ble::gatt::server` 2 840, `ble::host` 1 864. The main task opens the
+mailbox at boot, 18.2 KB together, under the floor below.
 
 **The floor.** The stack is the RAM static memory leaves, and nothing
 else bounds it: an image whose statics grow past it faults at boot. The
