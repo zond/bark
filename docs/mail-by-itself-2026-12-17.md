@@ -105,7 +105,8 @@ nearly what the proposal does and still leaves a half hour's wait.
 
 **The cost is the mail, not the method.** The button looks cheap because seven texts in
 ten are not yet read. Mail crosses the network twice however it is fetched; the capacity
-figure already says so, 23 / (1 + f) texts a person a day with a share f through homes.
+figure said so then, 23 / (1 + f) texts a person a day with a share f through homes; that
+earlier model is replaced by the mail's measured cost (spec "Capacity and sizing").
 
 **A sleepy node's battery**: it listens 139 s an hour, with the button 128 s.
 
@@ -221,7 +222,7 @@ In the walk world the knowing app reads 96 % of a trip's mail, median 8 minutes,
   repeat one that got no answer; why so many get none is not yet known.
 
 **Open.** A cheaper round: no summary when items follow, fewer items sent twice, and the
-fetches that get no answer (spec "Open items", O30). And whether the design rate of
+fetches that get no answer, of which O30 asks why (spec "Open items"). And whether the design rate of
 texting can go through homes at all when people move (O29). Of these, "no summary" was
 tried after the approval, with two other ideas (next section).
 
@@ -308,7 +309,7 @@ marked *settled here, for review*. Corrected after the first review (step 3).
 | the summary | the batch's count and the record's other marked items, as the fetch was taken | the same: items sent on later are in neither count |
 | a round under a removed key, or forgotten | sends its summary alone | the same, and sends nothing on |
 | a reboot of the home, an install among them | forgets every round: RAM only | the same: nothing more is sent on until the next fetch, by the app's 6 hours at the latest |
-| the record's phone links to the home | nothing | forgets the round: the person is there and reads through Inbox. The firmware knows which records' phones are linked (`bark-fw/src/ble/node_side.rs`, `linked_records`; `bonds.rs`, `linked`) and tells the mailbox |
+| a phone links to the home whose record holds the record's key | nothing | forgets the round, and the rounds of every record with that key: the person is there and reads through Inbox. The firmware knows which records' phones are linked (`bark-fw/src/ble/node_side.rs`, `linked_records`; `bonds.rs`, `linked`), and the mailbox holds each record's key (`mailbox.rs`, `Person::key`) to compare |
 | a confirmation through Inbox of one of the record's items | forgets the round, as its places move | forgets nothing: places no longer move |
 | a person at their home as a guest, as after a restore or an unpairing | | no record's link: the round goes on, and what is sent on goes to the address they left and comes again in a later round. A guest's link carries only a 1-byte tag, which cannot name a record |
 | the ring erases an item a round holds at a place | forgets nothing: places count from the newest | forgets nothing: that place confirms nothing |
@@ -321,16 +322,16 @@ marked *settled here, for review*. Corrected after the first review (step 3).
 |---|---|---|
 | the node it uses | the node it is linked to | the same, or as a guest the public node of its latest errand; a guest's link is down between errands, once a minute (`bark-app/README.md`, "Screens", A guest's errand) |
 | in reach | | the node it uses has an address and a live neighbour: Status bit 5, `heard` above 0. *Settled here, for review*; the alternative counts only the address |
-| where its mail should go | | that node's address, which changes when the phone uses another node, when the node takes another anchor, or when the node's own position (a relay's, or a sleepy node's with no anchor) moves more than the carried radius, 250 m. These cover every change of Status's address: its ID changes only with the node; its position is the anchor's or the node's own (spec "Addresses") |
-| the rounds it keeps | the 2 latest (`me.dart`, `keptRounds`) | 2: the latest fetch's, and the newest under which a reply came, which the home may still be sending on while a later fetch is lost. The newest round with a reply is the live round |
-| it fetches | when the person asks | (a) when where its mail should go has been new for 10 minutes, the phone in reach; a link to the home counts as no fetch sent; (b) when the phone is in reach again after 10 minutes or more out of it; (c) at a start, in reach, if its latest fetch's `sent` is 10 minutes old or more; (d) when a place of the live round is missing 10 minutes after a higher place came or the summary counted it; (e) when 24 of the live round's places have come with items new to the app; (f) when nothing has come from the home for 6 hours |
-| (a) at first | | no fetch sent yet counts as another address. *Settled here, for review* |
-| a fetch with no reply | the person is told after 32 minutes | a new fetch, with a new `sent`, 10 minutes after the node took it; each later one 20, 40, then 60 minutes after the one before, then each hour; started again by a reply to the latest fetch; waiting while out of reach. The person is told 32 minutes after the first fetch of an unanswered run |
+| where its mail should go | | that node's address. It differs from another when its node ID does; for a sleepy node also when its position does; for a relay when its position moved more than 200 m, the carried radius less the allowance, so that the owner of the old position, within 50 m of it, is at most 250 m from the node, inside the 300 m indoor reach |
+| the rounds it keeps | the 2 latest (`me.dart`, `keptRounds`) | 2: the live round, the newest under which a reply has come, which the home may still be sending on while a later fetch is lost; and its latest fetch's |
+| it fetches | when the person asks | (a) when where its mail should go has differed, for 10 minutes on end, from the address its latest fetch named, the phone in reach; with no fetch sent, or after a link to its home, every address differs; (b) when the phone is in reach again after 10 minutes or more in which its node had no address or no live neighbour, or it used no node and found none, time apart from a node that stayed in the mesh not counting; (c) at a start, in reach, if its latest fetch's `sent` is 10 minutes old or more; (d) when a place of the live round has not yet come, 10 minutes after a higher place came or after a summary whose count includes it; (e) when 24 of the live round's places have come, once any of its items was new to the app; (f) when nothing has come from the home for 6 hours |
+| (a) at first, and after home | | with no fetch sent, or after a link to the home, every address differs: the first fetch comes 10 minutes after the phone stops away from home. A node flipping between the fetch's address and another fetches nothing; between two others, once. A guest moving between public nodes is the same rule |
+| a fetch with no reply | the person is told after 32 minutes | a new fetch, with a new `sent`, 10 minutes after the node took it; each later one 20, 40, then 60 minutes after the one before, then each hour; started again only by a reply to the latest fetch, not by a fetch made for another reason; waiting while out of reach. The person is told 32 minutes after the first fetch of an unanswered run |
 | fetches in the queue | one a press | at most one its node has not taken; a reason to fetch meanwhile is ignored |
-| in the background | | the rules run while the app's process runs: whenever a node is linked or the app looks for one, under its foreground service (`bark-app/README.md`, "Notifications and the background link"). Android may delay a timer while the phone sleeps; where Android ends the app, nothing runs until it starts again, which (c) then covers. Nothing more is promised |
+| in the background | | the rules run only while the app's process runs: whenever a node is linked or the app looks for one, under its foreground service (`bark-app/README.md`, "Notifications and the background link"). Android may delay a timer while the phone sleeps; where the phone has stopped the app, the mail waits at the home until the app next runs, and (c) then fetches. The specification says this once |
 | times across a restart | | the timers are in RAM; the latest fetch's `sent` is stored already, and (c) reads it. No stored field is added |
 | Fetch my mail | a button on the first screen and in a thread's bar | gone |
-| Check now | | under Home node in Settings, away from home: a fetch at once, telling what came as today's button does. Not offered at home. *Settled here, for review* |
+| Check now | | under Home node in Settings, away from home only, as at home the mail comes through Inbox: a fetch at once, telling what came as today's button does. *Settled here, for review* |
 | what the person sees about mail | the button's states | mail fetched shows and notifies as any text; Settings' Home node keeps "Your home did not answer your last fetch." from 32 minutes after the first unanswered fetch. *Settled here, for review* |
 | a text to someone | to the address they were last known at while that is under a minute old; older, the person is asked each time: there, or the home | the same under a minute; older, to the home their card names; with no home, to that address however old; with neither, they cannot be written to until they write |
 | reactions and cards | to the home when there is a choice | the same |
@@ -367,6 +368,24 @@ was done, all on 2026-12-18:
 | the row "a round of a mailbox fetch" double-counted the mail | removed; the return of a district after an outage added, with what bounds it |
 | privacy: the home learns each address | said in "What the protocol omits" |
 | repetitions, words, order | the editor's ten rewrites taken; "where a text goes" moved after "When the app fetches"; "address" for where a contact was, "place" for a round's slot; "settle" replaced; O29 a question, O30 its own item; D128 and D132 "superseded in part"; RAM 768 bytes at 3-byte numbers |
+
+### Step 3: the second review, 2026-12-18
+
+One reviewer read the corrected change fresh. Each finding, and what was done, on
+2026-12-18:
+
+| finding | done |
+|---|---|
+| a second phone of the person, another record with the same key, linking at home did not end the round, which opens under the first record | a link forgets the rounds of every record that holds the linked record's key |
+| the address rule could flap, and "new" was unclear | (a) restated: differs, for 10 minutes on end, from the address the latest fetch named; with no fetch, or after a link home, every address differs. A node flipping back to the fetch's address fetches nothing |
+| the tolerance, 250 m from an owner up to 50 m off, put the node at the 300 m indoor reach, with no margin; and a sleepy node with no anchor was claimed as a relay | a relay's move counts beyond 200 m, the carried radius less the allowance, leaving 50 m; for a sleepy node any change of its address counts |
+| counting only new items let a round that mixes old and new fall short of 24 | once any item of the live round was new, every place that has come counts; the cost for two phones stated: each may fetch once in 10 minutes while both are away |
+| (b) counted time apart from a node that stayed in the mesh | only time the node reported no address or neighbour, or no node was found, counts; after time apart the app cannot tell, and counts none |
+| the missing place's 10 minutes was said to follow from the delivery TTL | a choice; the reply may take up to 32 minutes, and a late one still opens |
+| Check now and the background were not in the specification | both stated once in "When the app fetches" |
+| the live round's sentence, and whether another fetch resets the retries | reworded; it does not |
+| the two-phones cost said twice | said in "When the app fetches", referred to from "What came" |
+| the capacity left out m = 2.24; the button's 0.23 lacked the standing load; fetches a day were of one world | all three m used, 12 to 15 texts a user a day, 0.65 to 0.78 at a roof; 0.26; each fetch count with its world |
 
 ### Versions
 

@@ -2075,8 +2075,10 @@ heartbeats and beats:
 A relay on a roof hears the most and binds first.
 
 Mailbox fetches come not with each text but when people stop somewhere
-([mailbox](phone-link.md#mailbox), When the app fetches): 14 to 15 a day
-for each homed user in the simulator's district and city. They are
+([mailbox](phone-link.md#mailbox), When the app fetches): for each
+homed user 14 to 15 a day in the simulator's district and city, where one
+person in five walks 1 km and stays an hour; about 25 at rest and 36
+travelling on a day when everyone walks every three hours. They are
 counted with the mail, below.
 
 **What a text costs.** A hop between roof relays, a 129-byte DATA
@@ -2113,22 +2115,24 @@ users homed and texting at the design rate
 | 16 km² of the city, everyone walking every three hours; 1 run | 0.171 | 0.083 | 0.245 | 1.92 | 0.525 |
 
 A smaller world counts fewer of the senders a roof hears, which is why
-its texts take less than the 0.234 above. Taken with that 0.234, m of
-1.7 to 1.9 gives a roof 0.026 + 0.234 × (1 + m) = 0.65 to 0.71 at the
-design rate, and the channel stays usable to 39.7 / (1 + m) = 14 to 15
-texts a user a day:
+its texts take less than the 0.234 above. At the full city's 0.234 for
+texts, the mail brings a roof to 0.026 + 0.234 × (1 + m) = 0.65 to 0.78;
+the channel stays usable to 39.7 / (1 + m) = 12 to 15 texts a user a
+day:
 
 | | texts a second for each km² | for 28 km², the area within the hearing radius | the built-up city, ≈400 km² | a user a day |
 |---|---|---|---|---|
 | texts alone, at 35 % busy at a roof | 0.33 | 9.2 | 131 | ≈40 |
 | with homes, the mail as in the first district (m = 1.66) | 0.12 | 3.5 | 49 | ≈15 |
 | with homes, the mail as in 16 km² (m = 1.92) | 0.11 | 3.1 | 45 | ≈14 |
+| with homes, the mail as in the second district (m = 2.24) | 0.10 | 2.8 | 40 | ≈12 |
 | **design rate** | 0.19 | 5.3 | 76 | **23** |
 
 So the design rate fits the dense city without homes, 1.7 times below
 35 % busy, and with 70 % of users homed it does not: the 16 km² run,
 0.525, is over 0.43 as measured. Fetching only when a person asks gave
-0.23 on that day, only because it read a quarter of the mail. How much of
+0.26 on that day, the standing load included, only because it read a
+quarter of the mail. How much of
 the design rate can go through homes where people move is open
 ([open items](#open-items), O29).
 
