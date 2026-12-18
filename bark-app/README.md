@@ -925,8 +925,12 @@ as a guest's. Each errand keeps to the
 public node of the last, and takes the strongest only once two rounds in
 a row have not heard it at −85 dBm or above, as for the paired nodes
 (`ownGone`, `missesGuest`), so that two in reach, each heard by turns
-as the stronger, do not move the phone back and forth. A node no longer the phone's is, once its bond is gone, a
-public node like any other (Old bonds, above).
+as the stronger, do not move the phone back and forth. A round that hears
+it but could not choose it, as one made private, and an errand it does
+not serve, as when another guest has its link, count as such rounds; the
+node given up is then taken only while no other public node is heard. A
+node no longer the phone's is, once its bond is gone, a public node like
+any other (Old bonds, above).
 
 A paired node is connected by the same path as a tap and without
 a code; the search runs from the app's start, and after a link drops,

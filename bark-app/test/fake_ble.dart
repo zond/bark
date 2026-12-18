@@ -144,6 +144,9 @@ class FakeNodes extends UniversalBlePlatform {
   /// How long Android takes to make a link.
   Duration setUp = Duration.zero;
 
+  /// Devices heard advertising that no connection reaches.
+  final Set<String> noLink = {};
+
   @override
   Future<void> connect(
     String deviceId, {
@@ -153,7 +156,7 @@ class FakeNodes extends UniversalBlePlatform {
   }) async {
     connects.add(deviceId);
     if (setUp > Duration.zero) await Future<void>.delayed(setUp);
-    if (!on || !inReach.contains(deviceId)) {
+    if (!on || !inReach.contains(deviceId) || noLink.contains(deviceId)) {
       throw ConnectionException('timed out after 30 seconds');
     }
     _up.add(deviceId);

@@ -9,6 +9,7 @@ import 'dart:typed_data';
 import 'package:bark_app/alerts.dart';
 import 'package:bark_app/app.dart';
 import 'package:bark_app/ble_link.dart' show lookRound;
+import 'package:bark_app/decision.dart' show guestCheck, ownGone;
 import 'package:bark_app/contacts.dart';
 import 'package:bark_app/fetch_rules.dart';
 import 'package:bark_app/link.dart';
@@ -511,6 +512,64 @@ void main() {
         expect(app.mailbox.atHome, isTrue);
         expect(n.wakes.last, isNull);
       });
+    });
+
+    /// Runs until the phone, a guest of "a", has ended its second errand
+    /// there; then `fault`, and `each` every second after, make "a" of no
+    /// use to a guest, and within [ownGone] rounds and an errand the phone
+    /// is a guest of "b", though "a" is heard the stronger.
+    void givesUp(
+      void Function(AppModel, FakeNodes) fault, {
+      void Function(FakeNodes)? each,
+    }) {
+      run((async, app, ble, n, sleep) {
+        while (ble.connects.length < 2 || app.session.connected) {
+          async.elapse(const Duration(milliseconds: 100));
+        }
+        expect(app.links.guestNode, nodeName(aId));
+        fault(app, ble);
+        final wait = guestCheck + lookRound * (ownGone + 2);
+        for (var t = Duration.zero; t < wait; t += const Duration(seconds: 1)) {
+          each?.call(ble);
+          async.elapse(const Duration(seconds: 1));
+        }
+        expect(ble.connects.last, b);
+        expect(app.links.guestNode, nodeName([0x0c, 0xe4, 0, 0, 0, 0x0b]));
+        // And stays there.
+        ble.noLink.remove(a);
+        async.elapse(guestCheck * 2);
+        expect(ble.connects.last, b);
+      });
+    }
+
+    test('the guest\'s node made private, still heard: given up', () {
+      givesUp((app, ble) => ble.nodes[a]!.public = false);
+    });
+
+    test('the guest\'s node made private during an errand: given up', () {
+      givesUp((app, ble) {
+        void private() {
+          if (!app.session.connected) return;
+          app.session.removeListener(private);
+          ble.nodes[a]!.public = false;
+        }
+
+        app.session.addListener(private);
+      });
+    });
+
+    test('the guest\'s node with another guest on its link: given up', () {
+      givesUp(
+        (app, ble) {},
+        each: (ble) {
+          final node = ble.nodes[a]!;
+          if (node.guests.isEmpty) node.connectGuest();
+        },
+      );
+    });
+
+    test('the guest\'s node heard but never linked: given up', () {
+      givesUp((app, ble) => ble.noLink.add(a));
     });
 
     test('no node heard: the wakes back off by the retry\'s steps', () {

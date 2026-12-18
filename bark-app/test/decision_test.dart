@@ -39,6 +39,7 @@ Situation at({
   LinkNow? link,
   String? guest,
   int guestMissed = 0,
+  String? left,
   bool linking = false,
   bool radio = true,
   bool stopped = false,
@@ -57,6 +58,7 @@ Situation at({
   link: link,
   guest: guest,
   guestMissed: guestMissed,
+  left: left,
   linking: linking,
   radio: radio,
   stopped: stopped,
@@ -512,6 +514,16 @@ void main() {
       'Errand(b)',
     ),
     (
+      'the node given up heard the strongest: another',
+      at(left: 'a', heard: [h('a', -40), h('b', -60)]),
+      'Errand(b)',
+    ),
+    (
+      'the node given up heard alone: it',
+      at(left: 'a', heard: [h('a', -40)]),
+      'Errand(a)',
+    ),
+    (
       'between errands, the home heard: the home',
       at(
         home: 'home',
@@ -715,7 +727,11 @@ void main() {
       expect(missesGuest(at(guest: 'a', heard: [h('a', -50)])), isFalse);
       expect(missesGuest(at(guest: 'a', heard: [h('b', -50)])), isTrue);
       expect(missesGuest(at(guest: 'a', heard: [h('a', weakDbm - 1)])), isTrue);
-      // Passed over since, as if not heard.
+      // Heard well, but private now, or passed over since: as if not heard.
+      expect(
+        missesGuest(at(guest: 'a', heard: [h('a', -50, public: false)])),
+        isTrue,
+      );
       expect(
         missesGuest(at(nodes: [kept('a')], guest: 'a', heard: [h('a', -50)])),
         isTrue,
