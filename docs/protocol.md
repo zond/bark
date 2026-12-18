@@ -2074,11 +2074,10 @@ heartbeats and beats:
 
 A relay on a roof hears the most and binds first.
 
-Mailbox fetches ([mailbox](phone-link.md#mailbox)) come not with each
-text but as people settle: the app fetches by itself, 14 to 15 times a
-day for each homed user in the simulator's district and city
-(`docs/mail-by-itself-2026-12-17.md`). At ten a day their rounds take
-about 8 % at a roof, so at 15 about 12 %.
+Mailbox fetches come not with each text but when people stop somewhere
+([mailbox](phone-link.md#mailbox), When the app fetches): 14 to 15 a day
+for each homed user in the simulator's district and city. They are
+counted with the mail, below.
 
 **What a text costs.** A hop between roof relays, a 129-byte DATA
 (74.6 ms) and its ACK (17.0 ms), takes 1.07 s·km² of a roof's channel; a
@@ -2088,40 +2087,50 @@ with a wrong-hop cap of 64 (`docs/capacity-2026-12-13.md`; roadmap
 D290).
 
 **The capacity.** A roof's channel reaches 35 % busy when the texts take
-G = 0.43 − 0.026 for heartbeats and beats − 0.12 for fetch rounds = 0.284
-of it: 13 × 0.284 / 16 s·km² = 0.231 texts a second for each km². Over
-the city's 714 users a km², above, that
-is 0.231 × 86 400 / 714 = 27.9 texts a user a day; over the built-up city,
-0.231 × 400 = 92 texts a second.
-
-| | texts a second for each km² | for 28 km², the area within the hearing radius | the built-up city, ≈400 km² | a user a day |
-|---|---|---|---|---|
-| at 35 % busy at a roof | 0.23 | 6.5 | 92 | ≈28 |
-| the same, without fetch rounds | 0.33 | 9.2 | 131 | ≈40 |
-| **design rate** | 0.19 | 5.3 | 76 | **23** |
-
-The design rate is 23 texts a user a day, a margin of 27.9 / 23 = 1.2
-times below 35 % busy, and 39.7 / 23 = 1.7 times without fetch rounds:
-23 × 714 / 86 400 = 0.19 texts a second for each km². With a share f of
-messages fetched from a mailbox, which cross the city twice, it is
-23 / (1 + f) texts a person a day. A text in a 100-byte payload holds 39
+G = 0.43 − 0.026 for heartbeats and beats = 0.404 of it:
+13 × 0.404 / 16 s·km² = 0.328 texts a second for each km². Over the
+city's 714 users a km², above, that is 0.328 × 86 400 / 714 = 39.7 texts
+a user a day. The design rate is 23 texts a user a day,
+23 × 714 / 86 400 = 0.19 texts a second for each km², a heard load of
+0.19 × 16 / 13 = 0.234 at a roof. A text in a 100-byte payload holds 39
 to 52 bytes: the app's encryption and header take 48 to 61
 ([the payload](phone-link.md#the-payload)).
 
-**Where people move, the mail takes more than this.** An item sent on to
-a place its person has left goes again in a later round, and a person
-who settles often fetches often. In the simulator's city, on a day when
-everyone walks half an hour every three hours and 70 % have a home, the
-texts at the design rate and their mail give a roof a heard load of
-G = 0.48 to 0.50, over the 0.43 at which its channel stays usable; the
-texts alone 0.16 to 0.18. A text read through a home cost there, besides its way
-to the home, 0.9 fetches, 0.9 summaries and 1.6 sendings of the item. With
-one person in five moving, G is 0.21 in the district and 0.29 over the
-whole 28 km². Fetching only when a person asks gives 0.23 on that day,
-only because it reads a quarter of the mail
-(`docs/mail-by-itself-2026-12-17.md`, "An ordinary day, and two
-yardsticks"). How much of the design rate can go through homes where
-people move is open ([open items](#open-items), O29).
+**The mail.** A text to a person's home goes to the home, and on from it
+to wherever its person last fetched from ([mailbox](phone-link.md#mailbox)).
+A text read through a home cost, besides its way to the home, 0.9 fetches,
+0.9 summaries and 1.6 sendings of the item, as one sent on to an address
+its person has left goes again in a later round, in the simulator's city
+on a day when everyone walks half an hour every three hours. Measured as
+heard load at a roof, the mail took m times what the texts took, 70 % of
+users homed and texting at the design rate
+(`docs/mail-by-itself-2026-12-17.md`):
+
+| world | texts | fetches | replies | m | in all, with 0.026 for heartbeats and beats |
+|---|---|---|---|---|---|
+| a district of 4 km², one person in five walking 1 km and staying an hour; 3 runs | 0.080 | 0.022 | 0.111 | 1.66 | 0.239 |
+| a district of 4 km², everyone walking every three hours; 3 runs | 0.087 | 0.042 | 0.153 | 2.24 | 0.308 |
+| 16 km² of the city, everyone walking every three hours; 1 run | 0.171 | 0.083 | 0.245 | 1.92 | 0.525 |
+
+A smaller world counts fewer of the senders a roof hears, which is why
+its texts take less than the 0.234 above. Taken with that 0.234, m of
+1.7 to 1.9 gives a roof 0.026 + 0.234 × (1 + m) = 0.65 to 0.71 at the
+design rate, and the channel stays usable to 39.7 / (1 + m) = 14 to 15
+texts a user a day:
+
+| | texts a second for each km² | for 28 km², the area within the hearing radius | the built-up city, ≈400 km² | a user a day |
+|---|---|---|---|---|
+| texts alone, at 35 % busy at a roof | 0.33 | 9.2 | 131 | ≈40 |
+| with homes, the mail as in the first district (m = 1.66) | 0.12 | 3.5 | 49 | ≈15 |
+| with homes, the mail as in 16 km² (m = 1.92) | 0.11 | 3.1 | 45 | ≈14 |
+| **design rate** | 0.19 | 5.3 | 76 | **23** |
+
+So the design rate fits the dense city without homes, 1.7 times below
+35 % busy, and with 70 % of users homed it does not: the 16 km² run,
+0.525, is over 0.43 as measured. Fetching only when a person asks gave
+0.23 on that day, only because it read a quarter of the mail. How much of
+the design rate can go through homes where people move is open
+([open items](#open-items), O29).
 
 **Loads that come with events**, counted in no figure above, each with
 its cost:
@@ -2131,7 +2140,7 @@ its cost:
 | a burst ([heartbeat](#heartbeat)), begun by a person | 13 heartbeats over the 13 channels, a relay's with their timing, 15.68 ms each, 204 ms, a sleepy node's 14.4 ms each, 187 ms; and a 15.68 ms answer from each relay that hears it, on the node's home channel |
 | a status ask and its answer ([neighbour status](#neighbour-status)): the app's, and a sleepy node's that knows no position, after each beat until answered | 15.68 + 28.48 ms; the frame to a sleepy node with the long preamble, 249.92 or 262.72 ms |
 | a node in anchorless mode ([sleepy nodes alone](#sleepy-nodes-alone)) | 26 s an hour of beats over the 13 channels, and 4.0 s an hour on its channel from each sleepy neighbour that hears it ([beats](#beats)): with 9 such neighbours about 60 s an hour, about 250 times an anchored node's beats. It anchors at the first relay it hears, so it is a node out of the relays' reach, heard by few; how many there are the specification does not set |
-| a round of a mailbox fetch ([mailbox](phone-link.md#mailbox)) | the fetch and its summary each cross between the person and the home, two texts' cost, besides the items counted in 23 / (1 + f) |
+| phones back in reach after an outage of 10 minutes or more ([mailbox](phone-link.md#mailbox), When the app fetches) | each homed person's app fetches at once: about 2 000 fetches in the 4 km² district above, 500 a km², each answered by a summary and up to 32 items. Nothing spreads them; the harm is bounded where every message is: a node takes its phone's message only when ready ([sending](phone-link.md#sending)) and its bucket allows ([duty cycle cap](#duty-cycle-cap)), a relay with no room refuses with a time to wait ([receiving DATA](#receiving-data), [bans](#bans)), and the message waits at its origin ([overload waits](#overload-waits)); a home sends its replies one at a time through its send slot |
 | an update spreading ([updates over the mesh](#updates-over-the-mesh)) | pieces of 138.6 ms: on a channel, from the relays at home there together about one a pace, 13.86 s, or one a gap, 4.16 s, from one alone, and one a pace from each relay that streams there from elsewhere; while a sleepy node gathers, a section of 7.68 ms in every beat |
 
 ## Updates over the mesh
@@ -2521,8 +2530,9 @@ radio range can forge any frame, within its duty cycle:
 The app's end-to-end encryption keeps payloads private and authentic
 ([the payload](phone-link.md#the-payload)); it does nothing for routing. A listener
 near a home node can tie it, by timing, to the addresses its mail goes on
-to, which follow its person each time they settle
-([mailbox](phone-link.md#mailbox)).
+to. The home itself opens each fetch, and so learns each address its
+person stops at; a home may be another person's node
+([mailbox](phone-link.md#mailbox), The owner's commands).
 
 **No location privacy.** Anyone in radio range learns every node's ID and
 position from its heartbeats.
@@ -2742,7 +2752,8 @@ those of the bring-up order, `roadmap.md` Phase 2.
 | O26 | The duty-cycled receive's cycle is derived for a beat every 60 s, which no node has ([duty-cycled receive and the long preamble](#duty-cycled-receive-and-the-long-preamble)): the cycle of least current for the beats nodes send, and what a longer long preamble costs the senders | a protocol change, to be measured |
 | O27 | Whether node IDs' low bits spread as random bits, which [node identity](#node-identity) and the heartbeat interval take them to | `roadmap.md` Phase 2 |
 | O28 | A message whose next hop, owner, parent or addressed node shares no format with the relay that holds it, or whose formats it does not know, the heard table keeping none; and the neighbour table's eviction, which weighs no formats ([neighbour table](#neighbour-table), Live; `docs/format-byte-2026-12-14.md`): to be settled, with the constraints then real, before any release stops speaking a format (`docs/compatibility-2026-11-22.md`, "What a change is, by cost", 3) | before a format is dropped |
-| O29 | How much of the design rate of texting can go through homes where people move: on an ordinary day of the simulator's city the mail takes a roof's channel over its usable share ([capacity and sizing](#capacity-and-sizing)); a cheaper round, and why a quarter of the fetches get no answer | simulator, roadmap D315 |
+| O29 | How much of the design rate of texting can go through homes where people move: in 16 km² of the city, everyone walking every three hours, texts at the design rate and their mail gave a roof a heard load of 0.525, over the 0.43 at which a channel stays usable ([capacity and sizing](#capacity-and-sizing)) | simulator, roadmap D315 |
+| O30 | Why about a quarter of the mailbox's fetches get no answer, in the simulator's runs with people who move (`docs/mail-by-itself-2026-12-17.md`, "An ordinary day, and two yardsticks") | simulator, roadmap D315 |
 
 ## Sources
 
