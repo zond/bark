@@ -76,8 +76,10 @@ class FetchRules {
   /// differs: no fetch sent, or a paired link to the home since.
   Address? _to;
 
-  /// Since when where the mail should go has differed from [_to].
-  Duration? _differs;
+  /// Where the mail should go at the start of the current rest, and since
+  /// when it has not changed: each change starts the rest anew.
+  Address? _rest;
+  Duration? _restAt;
 
   /// Since when the phone has been out of reach, the part of it with no
   /// node in use, and the node it was on when last in reach.
@@ -158,11 +160,10 @@ class FetchRules {
     return p == null ? null : Address(p, n!.id);
   }
 
-  /// Whether `a`, of the node `n` in use, differs from where the latest
-  /// fetch named (spec "Mailbox", When the app fetches): the address rule,
-  /// all of it here.
-  bool _differsFrom(Address a, NodeSeen n) {
-    final to = _to;
+  /// Whether `a`, of the node `n` in use, differs from `to` (spec
+  /// "Mailbox", When the app fetches): the address rule's test, all of it
+  /// here. A null `to`, as with no fetch sent, differs from any.
+  static bool _differs(Address? to, Address a, NodeSeen n) {
     if (to == null || hex(to.id) != hex(a.id)) return true;
     if (n.sleepy) return to.pos != a.pos;
     return const Distance().as(
@@ -185,10 +186,10 @@ class FetchRules {
       _homeAt = t;
       if (n.paired) _homeLinked();
     } else if (_where(n) case final a?) {
-      if (!_differsFrom(a, n!)) {
-        _differs = null;
-      } else {
-        _differs ??= t;
+      // A relay's drift is measured from where the rest began.
+      if (_restAt == null || _differs(_rest, a, n!)) {
+        _rest = a;
+        _restAt = t;
       }
     }
     _reachChanged(was, n, reach, t);
@@ -199,7 +200,7 @@ class FetchRules {
   /// any address after it differs.
   void _homeLinked() {
     _to = null;
-    _differs = null;
+    _rest = _restAt = null;
     _run = 0;
     _takenAt = _runAt = null;
     _live = null;
@@ -256,9 +257,6 @@ class FetchRules {
     _quietBy = t;
     _takenAt = null;
     _run++;
-    _differs = null;
-    final n = _node, a = _where(_node);
-    if (n != null && a != null && !n.home && _differsFrom(a, n)) _differs = t;
   }
 
   /// What a fetch answers for: the reasons that called for it, and the
@@ -275,7 +273,7 @@ class FetchRules {
     final t = mono();
     switch (why) {
       case FetchWhy.moved:
-        _differs = t;
+        if (_restAt != null) _restAt = t;
       case FetchWhy.back || FetchWhy.started:
         _back = _started = false;
       case FetchWhy.missing:
@@ -347,6 +345,14 @@ class FetchRules {
 
   /// When the place missing longest, and not yet answered for, calls for
   /// a fetch.
+  /// When where the mail should go will have rested 10 minutes, if it
+  /// differs from where the latest fetch named.
+  Duration? get _movedAt {
+    final at = _restAt, rest = _rest, n = _node;
+    if (at == null || rest == null || n == null) return null;
+    return _differs(_to, rest, n) ? at + settle : null;
+  }
+
   Duration? get _missingAt {
     Duration? first;
     for (final MapEntry(key: p, value: at) in _known.entries) {
@@ -377,9 +383,7 @@ class FetchRules {
     if (n == null || n.home || _inReach != true) return null;
     final t = mono();
     bool past(Duration? at) => at != null && at <= t;
-    if (past(_differs == null ? null : _differs! + settle)) {
-      return FetchWhy.moved;
-    }
+    if (past(_movedAt)) return FetchWhy.moved;
     if (_back) return FetchWhy.back;
     if (_started) return FetchWhy.started;
     if (past(_missingAt)) return FetchWhy.missing;
@@ -400,10 +404,10 @@ class FetchRules {
   /// by the clock alone; null if none is ahead.
   Duration? get nextAt {
     final t = mono();
-    final differs = _differs, run = _runAt;
+    final run = _runAt;
     Duration? first;
     for (final at in [
-      differs == null ? null : differs + settle,
+      _movedAt,
       _missingAt,
       _quietAt,
       _retryAt,

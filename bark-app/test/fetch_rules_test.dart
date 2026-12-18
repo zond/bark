@@ -87,17 +87,68 @@ void main() {
       },
     );
 
-    test('flipping between two others fetches once', () {
+    test('flipping between two others fetches nothing until a rest of 10 '
+        'minutes at one', () {
       settled();
-      for (var i = 0; i < 4; i++) {
+      for (var i = 0; i < 8; i++) {
         r.uses(i.isEven ? b : c);
         pass(const Duration(minutes: 3));
+        expect(r.due(), isNull);
       }
+      pass(const Duration(minutes: 7));
       expect(r.due(), FetchWhy.moved);
       fetch(2, c);
       r.reply(2, items: 0);
       pass(const Duration(minutes: 20));
       expect(r.due(), isNull);
+    });
+
+    test('a rest of 10 minutes at another after a fetch fetches once; back '
+        'before them, nothing', () {
+      settled();
+      r.uses(b);
+      pass(const Duration(minutes: 9));
+      expect(r.due(), isNull);
+      r.uses(a);
+      pass(const Duration(minutes: 30));
+      expect(r.due(), isNull);
+      r.uses(b);
+      pass(const Duration(minutes: 10));
+      expect(r.due(), FetchWhy.moved);
+      fetch(2, b);
+      r.reply(2, items: 0);
+      pass(const Duration(minutes: 30));
+      expect(r.due(), isNull);
+    });
+
+    test('moving through a new relay every 4 minutes for 6 hours fetches '
+        'nothing by the address, then once 10 minutes after the stop', () {
+      settled();
+      var i = 0;
+      for (; i < 90; i++) {
+        r.uses(node(10 + i, lat: 50 + i * 0.01));
+        // Mail from the home now and then keeps the six hours away.
+        if (i % 30 == 0) r.reply(1, place: 1 + i ~/ 30);
+        for (var k = 0; k < 4; k++) {
+          pass(minute);
+          expect(r.due(), isNull);
+        }
+      }
+      pass(const Duration(minutes: 6));
+      expect(r.due(), FetchWhy.moved);
+    });
+
+    test('a relay\'s drift counts from where the rest began', () {
+      settled();
+      // 135 m, then 270 m from the fetch's address: each step under
+      // 200 m, the second over it from the rest's start.
+      r.uses(node(1, lat: 50.00135));
+      pass(const Duration(minutes: 5));
+      r.uses(node(1, lat: 50.0027));
+      pass(const Duration(minutes: 9));
+      expect(r.due(), isNull);
+      pass(minute);
+      expect(r.due(), FetchWhy.moved);
     });
 
     test('a sleepy node\'s new anchor is another address', () {
@@ -425,6 +476,28 @@ void main() {
   });
 
   group('a fetch with no reply', () {
+    test('a home that never answers: a fetch an hour at most once the run '
+        'is long, and the line on', () {
+      r.uses(a);
+      var round = 1;
+      fetch(round, a);
+      final at = <int>[0];
+      for (var minutes = 1; minutes <= 24 * 60; minutes++) {
+        pass(minute);
+        if (r.due() != null) {
+          fetch(++round, a);
+          at.add(minutes);
+        }
+      }
+      expect(r.silent, isTrue);
+      expect(at.take(4), [0, 10, 30, 70]);
+      for (var i = 4; i < at.length; i++) {
+        expect(at[i] - at[i - 1], lessThanOrEqualTo(60));
+        expect(at[i] - at[i - 1], greaterThanOrEqualTo(10));
+      }
+      expect(at.length, lessThanOrEqualTo(28));
+    });
+
     test('again after 10, 20, 40, 60 and 60 minutes', () {
       r.uses(a);
       var round = 1;
