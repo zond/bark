@@ -162,6 +162,7 @@ and its characteristics in the order of this table, `000f` unused:
 | | | read, notify | id(6) status(25), empty when none | 0, 31 |
 | Phones | `28bc0011-…` | write | 0 then slot(1) to read from; 1 for a code; 2 then number(2) what(1) code(3) to remove | 2, 1, 7 |
 | | | read | next(1), then per record number(2) flags(1) day(2) tag(1) name_len(1) name(0–32) | 1–244 |
+| Arrived | `28bc0012-…` | read, notify | msg_id(4) for each of up to 5, newest first; empty when none | 0, 4–20 |
 
 Positions and IDs are in the radio's encodings
 ([positions on the wire](protocol.md#positions-on-the-wire),
@@ -309,11 +310,40 @@ one's as the node does, and tells the person why:
   wait is over, after no neighbour once Status says ready or counts a
   neighbour heard;
 - no way: it offers it again only on the person's word, and as a message
-  with another ID ([message records](protocol.md#message-records)). A text goes
-  again whole, as a new text with a new `sent`
-  ([the payload](#the-payload); roadmap D126, D244).
+  with another ID ([message records](protocol.md#message-records)): a text
+  goes again with each part's `sent` and words, its attempt one higher
+  ([the payload](#the-payload); roadmap D244, D316).
 
 The person may give up a message given back for any reason.
+
+**Arrived.** When the node is told that a message of its application's
+has arrived ([confirmation of arrival](protocol.md#confirmation-of-arrival)),
+it puts the message's ID first in Arrived for the phone the record's tag
+names, keeping the newest 5, and notifies it. 5 IDs of 4 bytes fill the
+20 bytes of a notification at the default MTU, so one value is one
+notification. The value is that phone's own, by the same tag as Given
+back's, and a confirmation for a message whose pairing or guest's link
+has ended since it was taken is told to no one. A paired phone's value
+stays across its links, and a reboot keeps it as it keeps Given back; any
+other empties it. A phone away while more than 5 of its messages are
+confirmed misses the older ones.
+
+The app reads Arrived at every link, as it reads Given back, and marks
+each of its messages whose ID it finds there, among the IDs a text sent
+again replaced too, as arrived, whatever else it had shown of it, a give
+back for no way included; a value read again changes nothing. It sets the
+ask in Send's `dst_pos` for every text and text part a person writes to a
+contact, and for no other message: not a fetch, a reaction, a card or a
+home ([positions on the wire](protocol.md#positions-on-the-wire)). It shows
+a sent text arrived, at their node, or at their home for a text that
+went to a home, once every part has arrived by any attempt, and how many
+of its parts have while only some have. Without that it shows the text
+sent into the network, as before, and never says it is lost: a
+confirmation is lost now and then where a return would be, and in the
+simulator about one delivered text in seven, and one in four or five on
+a day when people move, was never confirmed
+([confirmation of arrival](protocol.md#confirmation-of-arrival), What it
+says). So a text without the mark has most often arrived.
 
 ### Receiving
 
@@ -539,8 +569,8 @@ An app and a node serve each other when each side's version is at least
 the other's oldest. When they do not, the node answers Recipient's write
 with the ATT error 0x82, incompatible, and ends the link, and the app
 tells the person which side to update (roadmap D177). This specification
-is link version 4, and each side's oldest is its own version (roadmap
-D188).
+is link version 5, which added Arrived, and each side's oldest is its
+own version (roadmap D188, D316).
 
 A later version may add characteristics and append fields to the values
 the node writes: Node, Status, Given back, Clock, Home, Update, Ask, and
@@ -584,9 +614,9 @@ On a public node:
 - *The advertisement* holds, in place of the service's UUID, the public
   node's, `28bc1001-a1b8-4893-9537-2ee3559d7644`, which no attribute has.
   The scan response is the same.
-- *Node, Status, Send, Inbox, Given back and Recipient* take any
-  link, encrypted or not, and so do the subscriptions to Status and Given
-  back. Map point, Clock, Home, Neighbours, Update, Image, Public, Ask and
+- *Node, Status, Send, Inbox, Given back, Arrived and Recipient* take
+  any link, encrypted or not, and so do the subscriptions to Status, Given
+  back and Arrived. Map point, Clock, Home, Neighbours, Update, Image, Public, Ask and
   Phones stay the paired phones'.
 - *Its one link more is a guest's* ([pairing](#pairing)); the node keeps
   no state for a guest beyond its link. A guest connects, writes its
@@ -687,14 +717,16 @@ from a 128-bit random seed, backed up as 12 words: the seed and the first
 
 No signatures; keys do not change.
 
-*Forms.* A payload's first byte is its format: the version, 2, in the high
-four bits, the form in the low four. Its second is the recipient tag
+*Forms.* A payload's first byte is its format: the version, 2 or 3, in the
+high four bits, the form in the low four. Its second is the recipient tag
 (below), in every version. A receiver drops a payload of a version or form
 it does not know. A sender writes each payload in a version its receiver
 is known to read: to a contact, at most the newest their card says (*the
 card*, below); to the home, at most the newest its summaries say
 ([mailbox](#mailbox), The answer); before either is known, the oldest
-version it writes. Version 2 is the only one (roadmap D238).
+version it writes. The app writes and reads versions 2 and 3; version 3
+differs only in the plaintext's attempt (below), which version 2 does not
+have, so a version 2 payload is read as attempt 0 (roadmap D238, D316).
 
 Version 15 and form 15 are reserved to say that the number follows in a
 byte of its own; nothing writes them, and a receiver drops them as
@@ -752,8 +784,8 @@ its card and its address change nothing. Payloads are not padded.
 
 | field | bytes | |
 |---|---|---|
-| flags | 1 | bit 0: an address follows; bit 1: the sender's identity is the greater of the two, byte by byte; the others zero |
-| sent | 4 | the sender's clock, seconds since 2026-01-01 00:00 UTC, on each phone later than any it sent before |
+| flags | 1 | bit 0: an address follows; bit 1: the sender's identity is the greater of the two, byte by byte; bits 2 to 4, in version 3: the attempt, 0 to 7, 0 when first sent; the others zero |
+| sent | 4 | the sender's clock, seconds since 2026-01-01 00:00 UTC, on each phone later than any it sent before, but for a text sent again (below) |
 | address | 0 or 13 | the address of the node the sender writes from |
 
 | record | bytes | |
@@ -772,6 +804,11 @@ its card and its address change nothing. Payloads are not padded.
   every payload it takes, for good (roadmap D296). Two phones of one
   identity that send the same content in the same second make the same
   bytes, and one copy is dropped, which loses nothing.
+- A receiver takes a text or a text part whose sender, `sent` and record,
+  its type, its part's number and count and its words, equal those of one
+  it holds as that one sent again, whatever the attempt: it neither shows
+  nor tells of it again. The first copy to come is the one kept, so one
+  sent again that comes first stands for the other.
 - The address is that of the node the sender's phone is connected to or
   was last; included until the contact has answered a message that carried
   it and whenever it changes.
@@ -780,6 +817,18 @@ its card and its address change nothing. Payloads are not padded.
   choice, and a text the node's first hop took is sent again only when the
   person says so (roadmap D126). One given back busy or for no neighbour
   never left the node, and the app offers it again ([sending](#sending)).
+- **Sent again.** A text given back for no way is sent again, on the
+  person's word ([sending](#sending), Given back), as the same parts, each
+  with its `sent`, its number and count and its words, its attempt one
+  higher, sealed as any message is then, to where a new text would go.
+  Its header carries the address by the rule above, unless a part would
+  no longer fit with it; that part goes without it, and the next message
+  carries it. Where a part would not fit even so, as an introduction whose
+  card has grown, or to a contact whose card says version 2, it goes as a
+  new text with new `sent`, attempt 0, and a receiver that had the first
+  shows both. The app offers it again while the attempt is below 7. A
+  reaction names the text by its `sent`, which stays, so a reaction to
+  either copy lands on the one text; Send again sends texts alone.
 - A reaction names the text by its first part's `sent`; the newest by its
   message's `sent` stands. A reader drops a message whose reaction is no
   character, more than one, or longer than the bound (roadmap D185, D187).
@@ -810,9 +859,9 @@ recipient tag; the card says that node is **temporary** (roadmap D162).
 
 A message has no ID field: the network identifies it by a hash of its
 destination and payload ([packet formats](protocol.md#packet-formats)). The app must
-make every payload unique ([message records](protocol.md#message-records)): `sent`,
-which `siv` hashes, the introduction's ephemeral key, and a reply's round
-and place do that.
+make every payload unique ([message records](protocol.md#message-records)): `sent`
+and a text's attempt, which `siv` hashes, the introduction's ephemeral
+key, and a reply's round and place do that.
 
 ## Mailbox
 
