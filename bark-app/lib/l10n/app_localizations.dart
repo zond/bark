@@ -250,6 +250,30 @@ abstract class AppLocalizations {
   /// **'Scan their card, or show them yours.'**
   String get startContactHow;
 
+  /// What bark is and what the three steps are for; opened from the info button on the Get started card.
+  ///
+  /// In en, this message translates to:
+  /// **'bark sends messages between phones through small radios, called nodes, without the internet. To start you need a name, a node in Bluetooth reach, and a contact to write to.\n\nThe manual, in the menu, explains the rest.'**
+  String get startHelp;
+
+  /// Help for the step Your name.
+  ///
+  /// In en, this message translates to:
+  /// **'Your name goes on your card, which you give to the people who are to write to you. You can change it in Settings.'**
+  String get startNameHelp;
+
+  /// Help for the step A node; Settings, Scan and Pair are the app's own labels.
+  ///
+  /// In en, this message translates to:
+  /// **'A node is a small radio that carries your messages. The phone reaches it over Bluetooth, a room or two away.\n\nWith no node of your own, the app uses a public node nearby by itself. To use your own: Settings, Scan, then Pair beside it, and type the code on its screen.'**
+  String get startNodeHelp;
+
+  /// Help for the step Your first contact; Contacts and My card are the app's own labels.
+  ///
+  /// In en, this message translates to:
+  /// **'To write to someone you need their card, a QR code in their app, and they need yours to answer.\n\nUnder Contacts, scan their card or paste one they sent. My card shows yours, to scan or share.'**
+  String get startContactHelp;
+
   /// No description provided for @barHearsNoOne.
   ///
   /// In en, this message translates to:

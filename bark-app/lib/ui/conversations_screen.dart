@@ -167,39 +167,52 @@ class _ConversationsScreenState extends State<ConversationsScreen> {
   List<Widget> _gettingStarted(BuildContext context) {
     final g = app.gettingStarted;
     if (g.name && g.node && g.contact) return [];
-    Widget step(bool done, String title, String how, VoidCallback onTap) =>
-        ListTile(
-          dense: true,
-          leading: Icon(
-            done ? Icons.check_circle : Icons.radio_button_unchecked,
-            semanticLabel: done ? tr.startDone : tr.startToDo,
-          ),
-          title: Text(title),
-          subtitle: done ? null : Text(how),
-          onTap: done ? null : onTap,
-        );
+    // Each step's help is a tap away while it is still to do.
+    Widget step(
+      bool done,
+      String title,
+      String how,
+      String help,
+      VoidCallback onTap,
+    ) => ListTile(
+      dense: true,
+      leading: Icon(
+        done ? Icons.check_circle : Icons.radio_button_unchecked,
+        semanticLabel: done ? tr.startDone : tr.startToDo,
+      ),
+      title: Text(title),
+      subtitle: done ? null : Text(how),
+      trailing: done ? null : HelpButton(title, help),
+      onTap: done ? null : onTap,
+    );
     return [
       Card(
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            ListTile(title: Text(tr.startTitle)),
+            ListTile(
+              title: Text(tr.startTitle),
+              trailing: HelpButton(tr.startTitle, tr.startHelp),
+            ),
             step(
               g.name,
               tr.startName,
               tr.startNameHow,
+              tr.startNameHelp,
               () => askMyName(context, app),
             ),
             step(
               g.node,
               tr.startNode,
               tr.startNodeHow,
+              tr.startNodeHelp,
               () => _open(context, SettingsScreen(app)),
             ),
             step(
               g.contact,
               tr.startContact,
               tr.startContactHow,
+              tr.startContactHelp,
               () => _open(context, ContactsScreen(app)),
             ),
           ],

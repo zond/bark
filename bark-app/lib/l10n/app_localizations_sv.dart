@@ -99,6 +99,22 @@ class AppLocalizationsSv extends AppLocalizations {
   String get startContactHow => 'Skanna personens kort, eller visa ditt.';
 
   @override
+  String get startHelp =>
+      'bark skickar meddelanden mellan telefoner via små radioenheter, som kallas noder, utan internet. För att börja behöver du ett namn, en nod inom Bluetooth-räckhåll och en kontakt att skriva till.\n\nHandboken, i menyn, förklarar resten.';
+
+  @override
+  String get startNameHelp =>
+      'Ditt namn står på ditt kort, som du ger till dem som ska skriva till dig. Du kan ändra det i Inställningar.';
+
+  @override
+  String get startNodeHelp =>
+      'En nod är en liten radio som bär dina meddelanden. Telefonen når den via Bluetooth, ett rum eller två bort.\n\nUtan egen nod använder appen själv en offentlig nod i närheten. För att använda din egen: Inställningar, Sök, sedan Parkoppla bredvid den, och skriv koden på dess skärm.';
+
+  @override
+  String get startContactHelp =>
+      'För att skriva till någon behöver du personens kort, en QR-kod i deras app, och de behöver ditt för att svara.\n\nUnder Kontakter skannar du deras kort eller klistrar in ett de har skickat. Mitt kort visar ditt, att skanna eller dela.';
+
+  @override
   String barHearsNoOne(String node) {
     return '$node hör ingen sedan uppdateringen';
   }

@@ -125,7 +125,8 @@ ended, says "Still busy with the last tap. Wait a moment."
   to a node over Bluetooth. Until the person has a name, a node (found
   by the search, or paired) and a first contact, a **Get started**
   card lists the three steps, each ticked when done and opening where
-  it is done; the card goes once all are. One row a conversation,
+  it is done; the card goes once all are. The card and each step still to
+  do has an info button that opens a few lines of help. One row a conversation,
   newest first, with the last text and, for a sent one, its state. A
   line at
   the top says which node the phone is on, in one of four ways:
