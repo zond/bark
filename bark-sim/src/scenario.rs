@@ -667,6 +667,12 @@ pub struct Movement {
     pub trip_m: f64,
     /// Mean time at a stop, seconds; exponential.
     pub stop_s: f64,
+    /// Walks in a trip: between them a pause of `pause_s`, between trips
+    /// a stop of `stop_s`.
+    pub walks_per_trip: u32,
+    /// Mean time of a pause between the walks of a trip, seconds;
+    /// exponential.
+    pub pause_s: f64,
     /// The distance over which the shadowing of a walker's links changes,
     /// metres.
     pub shadow_decorrelation_m: f64,
@@ -681,6 +687,9 @@ impl Default for Movement {
             speed_m_s: 1.4,
             trip_m: 1000.0,
             stop_s: 3600.0,
+            walks_per_trip: 1,
+            // A moment at a crossing or a door.
+            pause_s: 20.0,
             // 3GPP TR 38.901, urban macro, not in line of sight.
             shadow_decorrelation_m: 50.0,
         }
