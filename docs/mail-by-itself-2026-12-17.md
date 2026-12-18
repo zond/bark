@@ -210,8 +210,8 @@ In the walk world the knowing app reads 96 % of a trip's mail, median 8 minutes,
   home, 0.9 fetches, 0.9 summaries and 1.6 sendings of the item. The button takes a
   quarter of the channel only because it reads a quarter of the mail.
 - **The ordinary day is over the limit** with every method that reads the mail: 48 to
-  50 % of a roof's channel, where 43 % is usable. Half of that world's texting is people
-  in the street, heard widely.
+  50 % of a roof's channel, where 43 % is usable. The texts alone take 16 to 18 % there,
+  the mail twice that.
 - **Following the answer time did not help** in this form: fewer read, as much spent.
 - **Why the app fetched**, a 4 km² cut of the ordinary day: a new address 55 %, no answer
   to the last fetch within ten minutes 23 %, back in reach 15 %. A quarter of the fetches
