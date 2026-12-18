@@ -303,7 +303,7 @@ class AppLocalizationsUk extends AppLocalizations {
 
   @override
   String get receivedMailboxHelp =>
-      'Воно чекало на вашому домашньому вузлі й прийшло, коли ви забрали пошту.';
+      'Воно чекало на вашому домашньому вузлі, який переслав його вам.';
 
   @override
   String get receivedParts => 'Частини';
@@ -371,24 +371,15 @@ class AppLocalizationsUk extends AppLocalizations {
   }
 
   @override
-  String get commonFetchQueued =>
-      'Пошту заберемо, щойно телефон підключиться до вузла';
-
-  @override
-  String commonFetchWaiting(String wait) {
+  String homeCheckWaiting(String wait) {
     return 'Чекаємо відповіді вашого домашнього вузла, щонайбільше $wait';
   }
 
   @override
-  String get commonFetchToGo => 'Запит на пошту чекає надсилання';
+  String get homeCheckToGo => 'Запит на пошту чекає надсилання';
 
   @override
-  String get commonFetch => 'Забрати мою пошту';
-
-  @override
-  String commonFetchFailed(String error) {
-    return 'Не вдалося забрати пошту: $error';
-  }
+  String get homeCheck => 'Перевірити зараз';
 
   @override
   String get commonCardNoHome => 'Ваша картка змінилася: немає дому';
@@ -606,7 +597,7 @@ class AppLocalizationsUk extends AppLocalizations {
 
   @override
   String get connectionPairedHome =>
-      'Повідомлення для вас чекають у вашому домі; «Забрати мою пошту» приносить їх сюди.';
+      'Повідомлення для вас самі приходять сюди з вашого дому, приблизно за десять хвилин після вашого прибуття.';
 
   @override
   String get connectionMovesHome =>
@@ -989,19 +980,6 @@ class AppLocalizationsUk extends AppLocalizations {
 
   @override
   String get sessionNoNewMail => 'Нової пошти немає';
-
-  @override
-  String sessionMoreAtHome(int count) {
-    String _temp0 = intl.Intl.pluralLogic(
-      count,
-      locale: localeName,
-      other: 'Ще $count чекають у вашому домі: заберіть пошту знову',
-      many: 'Ще $count чекають у вашому домі: заберіть пошту знову',
-      few: 'Ще $count чекають у вашому домі: заберіть пошту знову',
-      one: 'Ще $count чекає у вашому домі: заберіть пошту знову',
-    );
-    return '$_temp0';
-  }
 
   @override
   String sessionClockNone(String offset) {
@@ -2518,9 +2496,6 @@ class AppLocalizationsUk extends AppLocalizations {
   String get mailboxFetchNoWay => 'Шляху до вашого дому не знайдено';
 
   @override
-  String get mailboxHomeNoAnswer => 'Ваш дім не відповів';
-
-  @override
   String homeAsking(String node) {
     return 'Запитуємо пошту у вузла $node…';
   }
@@ -2599,7 +2574,7 @@ class AppLocalizationsUk extends AppLocalizations {
 
   @override
   String get homeHelp =>
-      'Ваш дім — це вузол із живленням, що стоїть на одному місці: він зберігає повідомлення для вас, поки вас немає поруч, ваша картка містить його адресу, а «Забрати мою пошту» доставляє повідомлення на вузол, до якого ви підключені. Без дому ваша картка тимчасова: вона вказує на вузол, яким ви користуєтеся зараз або користувалися востаннє, а той зберігає вашу пошту, лише поки ви до нього повертаєтеся. Після відновлення з ваших 12 слів «Використати мій наявний дім» знову знаходить ваш дім за його адресою.';
+      'Ваш дім — це вузол із живленням, що стоїть на одному місці: він зберігає повідомлення для вас, поки вас немає поруч, ваша картка містить його адресу, а пошта з нього сама приходить на вузол, яким ви користуєтеся, приблизно за десять хвилин після того, як ви десь зупинилися. Без дому ваша картка тимчасова: вона вказує на вузол, яким ви користуєтеся зараз або користувалися востаннє, а той зберігає вашу пошту, лише поки ви до нього повертаєтеся. Після відновлення з ваших 12 слів «Використати мій наявний дім» знову знаходить ваш дім за його адресою.';
 
   @override
   String get homePeopleHelp =>
@@ -2626,10 +2601,6 @@ class AppLocalizationsUk extends AppLocalizations {
 
   @override
   String get homeAskIt => 'Запитати вузол';
-
-  @override
-  String get mailboxNoHomeToFetch =>
-      'Немає домашнього вузла, звідки забрати пошту';
 
   @override
   String get mailboxFetchQueued =>

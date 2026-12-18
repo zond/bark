@@ -1,6 +1,7 @@
-// Settings' Home node section: the home, the way to make the node the
-// phone is on the home or to have none, and what the node keeps of the
-// person's mail (spec "Mailbox"; `README.md`, "Making a node the home").
+// Settings' Home node section: the home, Check now away from it, the way
+// to make the node the phone is on the home or to have none, and what the
+// node keeps of the person's mail (spec "Mailbox"; `README.md`, "Making a
+// node the home").
 
 import 'package:flutter/material.dart';
 
@@ -9,6 +10,7 @@ import '../card.dart';
 import '../l10n.dart';
 import '../link.dart';
 import '../nodes.dart';
+import '../outgoing.dart';
 import 'common.dart';
 import 'people.dart';
 import 'scan_screen.dart';
@@ -40,8 +42,11 @@ class HomeSection extends StatelessWidget {
         ? s.node?.flashFails ?? false
         : guest?.flashFails ?? false;
     final full = guest?.room == 0;
+    // At the home the mail comes through its inbox.
+    final away = home != null && !atHome;
     return [
       SettingsHeading(tr.homeNode, help: tr.homeHelp),
+      MailNews(app),
       Text(home == null ? tr.homeNone : tr.homeAt(nodeLabel(home.id))),
       if (here == null && (paired ? st != null : guest != null))
         Padding(
@@ -84,6 +89,7 @@ class HomeSection extends StatelessWidget {
       Wrap(
         spacing: 8,
         children: [
+          if (away) _checkNow(),
           if ((paired || guest != null) &&
               here != null &&
               (!atHome || app.mailbox.homeKeyGone))
@@ -113,6 +119,7 @@ class HomeSection extends StatelessWidget {
             ),
         ],
       ),
+      if (away) _checking(),
       if (app.mailbox.tried case final t?)
         Padding(
           padding: const EdgeInsets.only(top: 8),
@@ -135,6 +142,48 @@ class HomeSection extends StatelessWidget {
       ..._people(context, atHome: atHome && paired),
     ];
   }
+
+  /// Check now: a fetch at once, off while one waits for a node, as the
+  /// app holds at most one (spec "Mailbox", When the app fetches).
+  Widget _checkNow() {
+    final s = app.session;
+    final waits = app.mailbox.fetchQueued || s.sending.fetchUntaken != null;
+    return OneAtATime(
+      (context, once, _) => OutlinedButton(
+        onPressed: waits
+            ? null
+            : once(
+                () => trySay(context, () async {
+                  final r = await app.mailbox.checkNow();
+                  if (context.mounted) say(context, r);
+                }, tr.failed),
+              ),
+        child: Text(tr.homeCheck),
+      ),
+    );
+  }
+
+  /// What the latest fetch to the home waits for, the app's own or the
+  /// person's: a node, its node's take, or the home's answer, with the
+  /// longest it may take.
+  Widget _checking() => Ticking(
+    when: app.session.sending.fetchWaiting != null,
+    (context) {
+      final s = app.session.sending;
+      bool home(OutFetch? o) => o != null && app.messenger.isHome(o.dst.id);
+      final w = s.fetchWaiting;
+      final left = home(w) ? s.fetchWaitLeftS(w!) : null;
+      final line = app.me.fetchQueued
+          ? tr.mailboxFetchQueued
+          : home(s.fetchUntaken)
+          ? tr.homeCheckToGo
+          : left != null
+          ? tr.homeCheckWaiting(clock(left))
+          : null;
+      if (line == null) return const SizedBox.shrink();
+      return Padding(padding: const EdgeInsets.only(top: 8), child: Text(line));
+    },
+  );
 
   /// The owner's list of the people with a home there, away from it; at
   /// the home, This node lists them as the node's phones.

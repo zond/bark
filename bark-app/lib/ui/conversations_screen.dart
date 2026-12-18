@@ -80,7 +80,7 @@ class _ConversationsScreenState extends State<ConversationsScreen> {
       appBar: AppBar(
         title: const Text('bark'),
         actions: [
-          FetchButton(app),
+          MailNews(app),
           IconButton(
             tooltip: tr.contacts,
             // A head, as a contact is a person; account_circle would read

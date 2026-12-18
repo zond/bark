@@ -156,7 +156,6 @@ class Session extends ChangeNotifier implements OnLink {
   /// once, saved after.
   Future<void> moveIn(Iterable<MovedNode> ns, Messages? messages) {
     file.moveIn(ns, messages);
-    sending.fetchNews = null;
     sending.queueRead();
     notifyListeners();
     return file.rewrite();

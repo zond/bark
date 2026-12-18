@@ -157,7 +157,7 @@ class _ThreadScreenState extends State<ThreadScreen> {
           ],
         ),
         actions: [
-          FetchButton(app),
+          MailNews(app),
           if (!archived)
             PopupMenuButton<void Function()>(
               onSelected: (f) => f(),

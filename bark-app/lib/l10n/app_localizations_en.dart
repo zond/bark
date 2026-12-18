@@ -298,7 +298,7 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get receivedMailboxHelp =>
-      'It waited at your home node and came when you fetched your mail.';
+      'It waited at your home node, which sent it on to you.';
 
   @override
   String get receivedParts => 'Parts';
@@ -366,23 +366,15 @@ class AppLocalizationsEn extends AppLocalizations {
   }
 
   @override
-  String get commonFetchQueued => 'Fetch waits for a node';
-
-  @override
-  String commonFetchWaiting(String wait) {
+  String homeCheckWaiting(String wait) {
     return 'Waiting for your home node to answer, $wait at most';
   }
 
   @override
-  String get commonFetchToGo => 'Your fetch waits to be sent';
+  String get homeCheckToGo => 'Your fetch waits to be sent';
 
   @override
-  String get commonFetch => 'Fetch my mail';
-
-  @override
-  String commonFetchFailed(String error) {
-    return 'Fetching failed: $error';
-  }
+  String get homeCheck => 'Check now';
 
   @override
   String get commonCardNoHome => 'Your card changed: no home';
@@ -593,7 +585,7 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get connectionPairedHome =>
-      'Texts to you wait at your home; Fetch my mail brings them here.';
+      'Texts to you come here from your home by themselves, about ten minutes after you arrive.';
 
   @override
   String get connectionMovesHome =>
@@ -966,17 +958,6 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get sessionNoNewMail => 'No new mail';
-
-  @override
-  String sessionMoreAtHome(int count) {
-    String _temp0 = intl.Intl.pluralLogic(
-      count,
-      locale: localeName,
-      other: '$count more at home: fetch again for them',
-      one: '$count more at home: fetch again for them',
-    );
-    return '$_temp0';
-  }
 
   @override
   String sessionClockNone(String offset) {
@@ -2471,9 +2452,6 @@ class AppLocalizationsEn extends AppLocalizations {
   String get mailboxFetchNoWay => 'No way found to your home';
 
   @override
-  String get mailboxHomeNoAnswer => 'Your home did not answer';
-
-  @override
   String homeAsking(String node) {
     return 'Asking $node for your mail…';
   }
@@ -2549,7 +2527,7 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get homeHelp =>
-      'Your home is a node on power in one place: it keeps texts to you while you are away, your card carries its address, and Fetch my mail brings the texts to the node you are on. Without a home your card is temporary: it names the node you use now, or used last, which keeps your mail only while you come back to it. After a restore from your 12 words, Use my existing home finds your home again by its address.';
+      'Your home is a node on power in one place: it keeps texts to you while you are away, your card carries its address, and your mail comes from it by itself to the node you use, about ten minutes after you stop somewhere. Without a home your card is temporary: it names the node you use now, or used last, which keeps your mail only while you come back to it. After a restore from your 12 words, Use my existing home finds your home again by its address.';
 
   @override
   String get homePeopleHelp =>
@@ -2576,9 +2554,6 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get homeAskIt => 'Ask it';
-
-  @override
-  String get mailboxNoHomeToFetch => 'No home node to fetch from';
 
   @override
   String get mailboxFetchQueued => 'The fetch waits for a node';

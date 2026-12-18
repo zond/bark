@@ -1813,7 +1813,7 @@ void main() {
         async.flushMicrotasks();
         app.me.setHome(home);
         String? told;
-        app.mailbox.fetchNow().then((t) => told = t);
+        app.mailbox.checkNow().then((t) => told = t);
         async.flushMicrotasks();
         expect(told, startsWith('The fetch waits for a node'));
         expect(app.me.fetchQueued, isTrue);
@@ -2204,7 +2204,7 @@ void main() {
         async.elapse(lookAround);
         expect(ble.connects, [near]);
         expect(app.links.linkDevice, near);
-        s.sending.fetchAnswered(1, nothingNew: true);
+        s.sending.fetchAnswered(1);
         expect(app.links.settled, isTrue);
         async.elapse(lookAround);
         expect(ble.connects, [near, home]);

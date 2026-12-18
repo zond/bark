@@ -883,7 +883,6 @@ void main() {
       // The home's ring holds items 1 to 70, none sent; it answers as
       // its mailbox does, and the replies come in any order: here each
       // round's summary after its items.
-      final news = <String?>[];
       var lastSent = 0;
       var came = Came.none;
       for (final (top, bottom) in [(70, 39), (38, 7), (6, 1)]) {
@@ -924,14 +923,7 @@ void main() {
         async.flushMicrotasks();
         expect(o.answered, isTrue);
         expect(p.me.remaining, bottom - 1);
-        news.add(p.session.sending.fetchNews);
-        p.session.sending.fetchNews = null;
       }
-      expect(news, [
-        '38 more at home: fetch again for them',
-        '6 more at home: fetch again for them',
-        null,
-      ]);
       final got = p.session.file.received.where((r) => r.mailbox).toList();
       expect(got.length, 70);
       // The same item again, read at home after its reply, is not kept
@@ -1538,7 +1530,6 @@ void main() {
       );
       async.flushMicrotasks();
       expect(again.session.sending.fetchWaiting, isNull);
-      expect(again.session.sending.fetchNews, 'No new mail');
     });
   });
 
@@ -1560,11 +1551,10 @@ void main() {
       );
       // From this node, so that the replies carry the person's tag here.
       final here = Address(elsewhere.pos, FakeNode.id);
-      for (final first in [true, false]) {
+      for (var i = 0; i < 2; i++) {
         p.messenger.fetch(here);
         async.elapse(FakeNode.fetchAnswerAfter + FakeNode.handOver);
         expect(p.session.sending.fetchWaiting, isNull);
-        expect(p.session.sending.fetchNews, first ? isNull : 'No new mail');
         expect(p.me.remaining, 0);
       }
       expect(

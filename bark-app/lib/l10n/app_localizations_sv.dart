@@ -306,7 +306,7 @@ class AppLocalizationsSv extends AppLocalizations {
 
   @override
   String get receivedMailboxHelp =>
-      'Det väntade på din hemnod och kom när du hämtade din post.';
+      'Det väntade på din hemnod, som skickade det vidare till dig.';
 
   @override
   String get receivedParts => 'Delar';
@@ -375,23 +375,15 @@ class AppLocalizationsSv extends AppLocalizations {
   }
 
   @override
-  String get commonFetchQueued => 'Hämtningen väntar på en nod';
-
-  @override
-  String commonFetchWaiting(String wait) {
+  String homeCheckWaiting(String wait) {
     return 'Väntar på svar från din hemnod, högst $wait';
   }
 
   @override
-  String get commonFetchToGo => 'Hämtningen väntar på att skickas';
+  String get homeCheckToGo => 'Hämtningen väntar på att skickas';
 
   @override
-  String get commonFetch => 'Hämta min post';
-
-  @override
-  String commonFetchFailed(String error) {
-    return 'Hämtningen misslyckades: $error';
-  }
+  String get homeCheck => 'Hämta nu';
 
   @override
   String get commonCardNoHome => 'Ditt kort har ändrats: inget hem';
@@ -605,7 +597,7 @@ class AppLocalizationsSv extends AppLocalizations {
 
   @override
   String get connectionPairedHome =>
-      'Meddelanden till dig väntar i ditt hem; Hämta min post hämtar dem hit.';
+      'Meddelanden till dig kommer hit från ditt hem av sig själva, ungefär tio minuter efter att du kommit.';
 
   @override
   String get connectionMovesHome =>
@@ -981,17 +973,6 @@ class AppLocalizationsSv extends AppLocalizations {
 
   @override
   String get sessionNoNewMail => 'Ingen ny post';
-
-  @override
-  String sessionMoreAtHome(int count) {
-    String _temp0 = intl.Intl.pluralLogic(
-      count,
-      locale: localeName,
-      other: '$count till väntar i ditt hem: hämta igen',
-      one: '$count till väntar i ditt hem: hämta igen',
-    );
-    return '$_temp0';
-  }
 
   @override
   String sessionClockNone(String offset) {
@@ -2501,9 +2482,6 @@ class AppLocalizationsSv extends AppLocalizations {
   String get mailboxFetchNoWay => 'Ingen väg hittades till ditt hem';
 
   @override
-  String get mailboxHomeNoAnswer => 'Ditt hem svarade inte';
-
-  @override
   String homeAsking(String node) {
     return 'Frågar $node efter din post…';
   }
@@ -2580,7 +2558,7 @@ class AppLocalizationsSv extends AppLocalizations {
 
   @override
   String get homeHelp =>
-      'Ditt hem är en nod som har ström och står på ett ställe: den sparar meddelanden till dig medan du är borta, ditt kort anger dess adress, och Hämta min post hämtar meddelandena till noden du är på. Utan hem är ditt kort tillfälligt: det anger noden du använder nu, eller använde senast, som sparar din post bara så länge du kommer tillbaka till den. Efter en återställning från dina 12 ord hittar Använd mitt befintliga hem ditt hem igen via dess adress.';
+      'Ditt hem är en nod som har ström och står på ett ställe: den sparar meddelanden till dig medan du är borta, ditt kort anger dess adress, och din post kommer därifrån av sig själv till noden du använder, ungefär tio minuter efter att du stannat någonstans. Utan hem är ditt kort tillfälligt: det anger noden du använder nu, eller använde senast, som sparar din post bara så länge du kommer tillbaka till den. Efter en återställning från dina 12 ord hittar Använd mitt befintliga hem ditt hem igen via dess adress.';
 
   @override
   String get homePeopleHelp =>
@@ -2607,9 +2585,6 @@ class AppLocalizationsSv extends AppLocalizations {
 
   @override
   String get homeAskIt => 'Fråga noden';
-
-  @override
-  String get mailboxNoHomeToFetch => 'Ingen hemnod att hämta från';
 
   @override
   String get mailboxFetchQueued => 'Hämtningen väntar på en nod';

@@ -116,10 +116,12 @@ class AppModel {
       installs: installs,
       now: now,
       updating: () => updater.underWay,
-      sendQueuedFetch: mailbox.sendQueuedFetch,
+      sendFetch: mailbox.sendFetch,
       bluetoothAllowed: bluetoothAllowed,
       requestBluetooth: requestBluetooth,
     );
+    // Between a guest's errands the node in use is the search's to say.
+    links.addListener(mailbox.fetchWhenDue);
     alerts = Alerts(notifier, contacts);
     messenger.onScreen = alerts.showing;
     session.receiving.kept = (r) =>
@@ -199,6 +201,7 @@ class AppModel {
       if (s.fault != null) session.note(s.fault!);
     }
     _checkWhenDue();
+    mailbox.started();
   }
 
   /// Keeps the app running while a node is connected by Bluetooth, so
@@ -358,6 +361,7 @@ class AppModel {
     for (final n in [session, me, installs, links]) {
       n.removeListener(_link);
     }
+    links.removeListener(mailbox.fetchWhenDue);
     links.dispose();
     mailbox.dispose();
     installs.dispose();
