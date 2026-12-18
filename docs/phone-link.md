@@ -812,7 +812,8 @@ its card and its address change nothing. Payloads are not padded.
   new to the app ([mailbox](#mailbox), When the app fetches).
 - The address is that of the node the sender's phone is connected to or
   was last; included until the contact has answered a message that carried
-  it and whenever it changes.
+  it and whenever it changes. A receiver takes an address only from a
+  message whose `sent` is newer than any it has heard from that sender.
 - The app makes no message by itself but its fetches
   ([mailbox](#mailbox), When the app fetches): a reaction is sent by the person's
   choice, and a text the node's first hop took is sent again only when the
@@ -823,8 +824,10 @@ its card and its address change nothing. Payloads are not padded.
   known to have reached the node they are addressed to ([sending](#sending),
   Arrived), each with the same records and `sent`, its attempt one higher,
   sealed in the form the contact takes now, to where a new text would go.
-  A part sent again carries no address and does not count as having told
-  the contact the sender's address; the next message carries it. The app
+  A part sent again carries the address by the rule above where its words
+  leave the 13 bytes free, as all but a full part of a long text do. It
+  never counts as having told the address, as its `sent` is old; the next
+  message carries it. The app
   offers it while the attempt is below 7. Send again sends texts alone.
 - A reaction names the text by its first part's `sent`; the newest by its
   message's `sent` stands. A reader drops a message whose reaction is no

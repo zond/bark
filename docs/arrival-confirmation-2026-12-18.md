@@ -414,7 +414,7 @@ each with the alternative.
 |---|---|---|
 | version | 2, the only one | 3, the only one: bits 2 to 4 of the plaintext header's flags are the **attempt**, 0 to 7. The app and the home's mailbox write and read 3 alone; a contact whose card, or a home whose summary, says another version is not written to or fetched from until it says 3. On the bench every board and phone is updated together |
 | Send again, after no way | a new text, new `sent`; a receiver that had the first shows both | only the parts not known to have reached the node they are addressed to, each with the same records and `sent`, the attempt one higher, sealed in the form the contact takes now, to where a new text would go |
-| the address in a part sent again | | none, and it does not count as having told the contact the address; the next message carries it. A receiver ignores the address of a message whose `sent` is not newer than it has heard, so an address in a resend would be lost while the sender believed it told |
+| the address in a part sent again | | by the rule for any message, where the part's words leave its 13 bytes free, which is all but a full part of a long text. It never counts as having told the contact the address: a receiver takes an address only from a message whose `sent` is newer than any it has heard from the sender (`bark-app/lib/contacts.dart`, `heard`), and a resend keeps its old `sent`; the next message carries it |
 | Send again's limit | none | offered while the attempt is below 7 |
 | `sent` | later than any the phone sent before | the same, but for a text sent again |
 | the receiver | drops a payload it has taken already, by its 8-byte hash | also shows a text or part once: a later one with the same sender, `sent` and record, whatever its attempt, is taken, neither shown nor told of, and not new to the app for D315's rule of 24 places. *Settled here, for review* |
@@ -471,6 +471,7 @@ on 2026-12-18:
 | D316 cited "Receiving DATA" and left out sections changed; D10's mark not in the neighbours' form | the list made true; D10 marked as D128 is |
 | the proposal's "a reboot empties it" and "a refusal is one ban" | the proposal now says that step 1 governs where they differ |
 | the 16 km² world named three ways | "16 km²" in the note; "16 km², people walking between stops" in the specification |
+| the owner, 2026-12-18: a resend should carry the sender's address where the contact has not been told it, so that they can answer to the right node | a part sent again carries the address by the usual rule where it has room, every part but a full one; it still never counts as telling; the receiver's rule, an address taken only from the newest `sent`, stated in "The payload", where it was missing |
 | the editor's rewrites and cuts | taken in substance: the section's opening, the one-notice rule, the ID, the refusal, the losses in two halves, "Sending" and "The payload" shorter, the history ("which brought", "which added Arrived", "which is now true", "as before") cut, the no-way bullet no longer repeats Sent again, the reaction said once |
 
 ### Versions
