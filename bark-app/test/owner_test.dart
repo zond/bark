@@ -328,7 +328,7 @@ void main() {
         said(async, app.mailbox.askList()),
         'Your request waits for a node, then goes to your home',
       );
-      // Fetch my mail too waits, in the same fetch.
+      // Check now too waits, in the same fetch.
       said(async, app.mailbox.checkNow());
       expect((app.mailbox.commandWaits, app.mailbox.fetchQueued), (true, true));
       expect(fetches.length, before);
