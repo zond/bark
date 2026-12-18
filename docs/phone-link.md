@@ -775,7 +775,23 @@ its card and its address change nothing. Payloads are not padded.
 - The address is that of the node the sender's phone is connected to or
   was last; included until the contact has answered a message that carried
   it and whenever it changes.
-- The app makes no message by itself: a reaction is sent by the person's
+- A text goes to the place its contact was last known at while that is
+  under a minute old: the address of their newest message or card that
+  carries one, aged from the newest of their messages and cards, so that a
+  message without an address keeps the place and renews it. A message
+  counts from its `sent`, or from its arrival if that is earlier, so that
+  mail fetched late does not pass for fresh; a card from its node's time;
+  both on the receiving phone's clock. Older, the text goes to the home
+  the contact's card names; with no home, to that place however old; with
+  neither, the contact cannot be written to until they write. Reactions
+  and cards go to the home when the card names one. In a minute a person
+  on foot, at a brisk 1.5 m/s, moves about 90 m, within the ≈750 m a relay
+  hears a handheld in the street ([physical layer](protocol.md#physical-layer));
+  later the home is the surer way, and costs seconds more, as it sends
+  mail on to where its person last fetched from ([mailbox](#mailbox), The
+  answer; roadmap D132, D315).
+- The app makes no message by itself but its fetches
+  ([mailbox](#mailbox), When the app fetches): a reaction is sent by the person's
   choice, and a text the node's first hop took is sent again only when the
   person says so (roadmap D126). One given back busy or for no neighbour
   never left the node, and the app offers it again ([sending](#sending)).
@@ -849,17 +865,23 @@ bytes, a payload of 44 to 110. The node takes it only if it opens under one of
 its records' mailbox keys and its own node ID, and its `sent` is later
 than the last fetch's that record took, which the node keeps for each; the
 record's items are those with its tag. The node has that `sent` on flash
-before it hands the round's first reply to the core (roadmap D224). A
-fetch is sent only on a person's act: when they ask, or as a choice they
-made calls for (roadmap D128).
+before it hands the round's first reply to the core (roadmap D224). The
+app sends fetches by itself (When the app fetches, below; roadmap D315).
 
-**The answer.** The node answers a fetch once, to the fetch's address, one
-reply at a time through its send slot: first a summary, then one reply for
-each of the newest 32 of the record's items whose bit is set, newest
-first. An item's **place** is its rank in that order, 1 to 32.
+**The answer.** The node answers a fetch with a **round** of replies to
+the fetch's address, one at a time through its send slot: first a
+summary; then one reply for each of the newest 32 of the record's items
+whose bit is set, newest first; then, while the round lasts, one for each
+item of the record's that arrives, as it arrives, until the round's 32
+places are used. An item's **place** is its rank in the round, 1 to 32. With
+each record's round the node keeps, in RAM, the number of the item at
+each place. An item sent on as it arrives reaches the person within
+seconds, where their last fetch said they are, instead of waiting for
+the next fetch (`docs/mail-by-itself-2026-12-17.md`).
 
-- The summary: how many items the round carries, and how many more of the
-  record's items have their bit set, both as the fetch was taken. Its
+- The summary: how many items the round carries, and how
+  many more of the record's items have their bit set, both as the fetch
+  was taken; an item sent on later is in neither. Its
   flags: bit 0, the record's key is the owner's
   ([the node's owner](#the-nodes-owner)) once any command of the fetch has
   run; high four bits, the newest payload version the home reads
@@ -868,15 +890,15 @@ first. An item's **place** is its rank in that order, 1 to 32.
 - A fetch taken counts as its person seen ([pairing](#pairing)).
 - A record has one round at a time, which a later fetch of its own ends;
   the rounds of several records run at once, their replies handed to the
-  send slot in turn. An item that arrives after the fetch waits for the
-  next one.
+  send slot in turn. An item that arrives while its record has no round,
+  or once its round's places are used, waits for the next fetch.
 - A reply given back to the mailbox as busy or for no neighbour goes
   again; one given back for no way does not.
 
 A fetch taken under a removed key ([pairing](#pairing)) is answered by its
 summary alone: no item, none remaining, the owner's bit clear, outcome 5,
-removed (The owner's commands, below); a command in it does not run. Its
-`sent` is kept as any fetch's.
+removed (The owner's commands, below); a command in it does not run, and
+nothing is sent on in its round. Its `sent` is kept as any fetch's.
 
 Every reply carries the fetch's recipient tag and is under the record's
 **reply key**, `crypto_kdf_derive_from_key(mailbox key, 3, "bark-rpl")`,
@@ -901,13 +923,10 @@ with the reply reserve left ([send queue](protocol.md#send-queue)).
 
 **What came.** A fetch names one round of its record's, by that round's
 `sent` (4), and the places of it whose replies came, place p in bit p − 1
-(4); `sent` 0 names none. With each record's last fetch the node keeps, in
-RAM, the number of the newest item that fetch's round carries, 0 when it
-carries none. When the node takes a fetch that names the last fetch its
-record took, while that number is not 0, it clears the bits of the items
-at the places the fetch names, counting places from that number down
-through the record's items whose bit is set, as they stand before any is
-cleared, from 1. Then it runs the
+(4); `sent` 0 names none. When the node takes a fetch that names the
+last fetch its record took, while that round is not forgotten (below),
+it clears the bits of the items whose numbers it keeps at the places the
+fetch names (The answer, above). Then it runs the
 fetch's command (below) and counts the new round. An item whose reply
 did not come, given back for no way or lost on its way, keeps its bit
 and goes in a later round; one given back for no way every time goes in
@@ -918,17 +937,18 @@ behind them, at most one program of a byte for each slot of the ring,
 1 024 × 3 ms = 3.1 s (ZD25WQ16B datasheet, page program), within the
 30 s of an ATT transaction (Bluetooth Core Vol 3 Part F §3.3.3).
 
-A round also ends, and is **forgotten**, its number set to 0 so that
-nothing of it is confirmed and what it carried goes again: at a reboot;
-at a confirmation through Inbox that clears one of the record's bits
+A round also ends, and is **forgotten**, its numbers dropped so that
+nothing of it is confirmed or sent on and what it carried goes again: at
+a reboot; at a confirmation through Inbox that clears one of the
+record's bits, as the person then reads their mail at the home
 ([receiving](#receiving)); at a change to the record's key, its removal
 among them ([pairing](#pairing)), to its tag, or to its last fetch but
 by a fetch. A round forgotten before its summary went still sends it,
 under the key the fetch opened under: no item, and as remaining every item
 the round would have carried and the others counted, as the fetch was
 taken. The ring's erasing of its oldest
-page forgets nothing: it takes a round's items from the oldest, and
-places count from the newest. Two phones of one person fetch under one
+page forgets nothing: a place whose item it erased confirms nothing, and
+an item it erased before its reply went leaves its place empty. Two phones of one person fetch under one
 record ([pairing](#pairing)): fetching in turn, each names a round the
 other's fetch has ended, nothing is confirmed, and each fetch carries the
 same items again until one phone fetches twice running. A known cost:
@@ -942,6 +962,38 @@ the payload, as one taken already. With none it names `sent`
 0 and no place: at its first fetch, and once it has lost what it kept,
 as a phone restored from an identity file has. An item may so come
 twice, and the app takes a payload once ([the payload](#the-payload)).
+
+**When the app fetches.** Away from its home, the app fetches by itself,
+so that the mail kept there comes without the person asking, and what
+arrives next goes where they are (The answer, above). The phone's
+**address** is that of the node it is linked to, as a fetch carries it,
+while that node's Status says it has an address and a live neighbour
+(bit 5, `heard` above 0; [the service](#the-service)); with no node
+linked, or with neither, the phone has none and is out of reach. A
+sleepy node's address carries its anchor's position
+([addresses](protocol.md#addresses)), so a new anchor is a new address.
+Linked to its home, the app fetches nothing: it reads the mail there
+through Inbox ([receiving](#receiving)). Elsewhere, it fetches when:
+
+| | why |
+|---|---|
+| the phone's address has been one for 10 minutes, and the latest fetch to the home carried another, or none was sent | the person has settled: the mail at home comes there, and what arrives next follows. 10 minutes is the delivery TTL, 600 s ([nodes](protocol.md#nodes)), the least time the network keeps what it holds for a node at an address |
+| the phone has an address again after 10 minutes or more without one, or the app starts, as it keeps no time out of reach across a restart | items sent on meanwhile may have waited at the address longer than the network keeps them for certain |
+| a place of the latest round has not come 10 minutes after a place above it came, or after the summary counted it | its reply was lost or given back; the home sends it again only in a later round |
+| the app has taken 24 of the latest round's places | the round keeps 8 places for what arrives while the next fetch is on its way |
+| nothing has come from the home for 6 hours | what no other rule sees: a home that rebooted, which forgets its rounds, and a lost item that nothing followed |
+
+A fetch with no reply of its round 10 minutes after its node took it is
+sent again, then 20 and 40 minutes after that, then each hour, which
+bounds what a home out of reach costs; any reply from the home starts
+this count again, and it waits while the phone is out of reach. At most
+one fetch waits in the app's queue for its node; a reason to fetch while
+one waits does nothing. The person may fetch at any time as well. The 6
+hours and the retries' waits are choices, not measurements: the 6 hours
+cost at most 4 fetches a day. In the simulator's district at the design
+rate a homed person fetched 14 times a day and read 95 % of their mail,
+66 % within a minute; on a day of a walk every three hours, 25 to 36
+times (`docs/mail-by-itself-2026-12-17.md`; roadmap D315).
 
 **The owner's commands.** A fetch's plaintext may end in one command, its
 first byte saying which. A fetch whose command the node does not read
