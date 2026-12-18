@@ -43,29 +43,40 @@ means. For what bark is, start at the <a href="./">front page</a>.</p>
 <ul>
 <li><strong>Node:</strong> the small radio device. Each has an ID of twelve letters
 and digits, shown on its screen, such as <code>BAE6E6CBF4F5</code>.</li>
-<li><strong>Relay:</strong> a node that passes on other people's messages. A node on a
-charger is a relay.</li>
-<li><strong>Sleepy node:</strong> a node saving its battery. It sleeps most of the
-time and talks through one relay near it, its <strong>anchor</strong>.</li>
+<li><strong>Plugged in:</strong> the node's USB cable has power, whatever feeds it.</li>
+<li><strong>Relay:</strong> a node you put somewhere and leave plugged in: a
+windowsill, a roof, a shelf. It passes on everyone's messages, and it can
+be someone's home.</li>
+<li><strong>Pocket node:</strong> a node you carry, on its battery. It saves power by
+sleeping most of the time, and sends and receives through a relay near
+it.</li>
+<li><strong>Place:</strong> a node's position on the map, from its GPS or set by hand
+in the app.</li>
 <li><strong>Address:</strong> a node's place and its ID. Messages are sent to an
 address.</li>
 <li><strong>Card:</strong> what you give someone so they can write to you. It holds
-your name, your key and the address to reach you at. It is shown as a
-QR code.</li>
-<li><strong>Home node:</strong> a node that stays in one place on power and keeps your
-messages until you fetch them.</li>
+your name, the code that lets them encrypt messages only you can read,
+and the address to reach you at. It is shown as a QR code.</li>
+<li><strong>Home node:</strong> a relay that keeps your messages until you fetch
+them. The messages waiting there are your <strong>mail</strong>.</li>
 <li><strong>Owner:</strong> the one person who decides who else may have a home on a
 node.</li>
 <li><strong>Public node:</strong> a node that anyone nearby may use from the app.
-Every node is public until its people make it private.</li>
+Every node is public until a phone paired with it turns that off.</li>
 <li><strong>Paired:</strong> your phone and a node know each other, after you typed
 the code from the node's screen once.</li>
+<li><strong>Guest:</strong> a phone using a public node it is not paired with.</li>
 </ul>
+<p>The node decides everything else by itself, from whether it is plugged
+in and from its GPS.
+Its screen and the app show some of what it decides in words of their
+own; <a href="#the-nodes-screen-and-buttons">The node's screen and
+buttons</a> explains them.</p>
 <h2 id="what-you-need">What you need</h2>
 <ul>
 <li>A <strong>LILYGO T-Echo for 433 MHz</strong> with its antenna. Or no node at all,
 if a public node is near you.</li>
-<li>A USB cable and, for a relay, a charger.</li>
+<li>A USB cable and, for a relay, something to plug it in to.</li>
 <li>An <strong>Android phone</strong>.</li>
 </ul>
 <h2 id="setting-up-a-node">Setting up a node</h2>
@@ -86,59 +97,71 @@ restarts. Some computers show an error as it disappears; ignore it.</li>
 </ol>
 <p>The screen now shows a QR code with the node's ID under it. You do this
 once: later versions arrive by themselves (<a href="#updates">Updates</a>).</p>
-<p><strong>Give it a place.</strong> A relay must know where it stands, because
-addresses are places. It finds out from its GPS, which needs a view of
-the sky and may take some minutes the first time. Indoors, or to be
-exact, set the place from the app instead: <strong>Settings</strong>, <strong>This node</strong>,
-<strong>Place</strong>. A sleepy node is reached at the place of the relay it
-talks through, so one carried in a pocket needs no GPS fix.</p>
-<p><strong>Give it power.</strong> The node chooses what it is by its power and
-by whether it moves:</p>
+<p><strong>Give it a role.</strong></p>
 <ul>
-<li><strong>On a charger</strong> it is a relay, and helps everyone around it.</li>
-<li><strong>On battery, standing still,</strong> it goes on relaying until the
-battery is low, then turns sleepy. This is on purpose: when the power
-goes out, the relays of a whole district lose it together, and the
-network must not go with it. A full battery relays for about four
-days.</li>
-<li><strong>On battery, carried,</strong> it is sleepy.</li>
+<li><strong>A relay:</strong> plug it in where it can stay, high up and
+in the open if you can (<a href="#where-to-put-nodes">Where to put
+nodes</a>). A relay must know its place, because messages are sent
+toward places. It finds it from its GPS, which needs a view of the sky
+and may take some minutes the first time. Indoors, or to be exact, set
+the place from the app instead: <strong>Settings</strong>, <strong>This node</strong>,
+<strong>Place</strong>. Until it has a place, it cannot work as a relay.</li>
+<li><strong>A pocket node:</strong> carry it, on its battery. It needs no place of
+its own: messages for it go to the place of the relay it talks through.</li>
 </ul>
-<p>A sleepy node passes on nobody else's messages. The one exception is
-when it hears no relay at all: then sleepy nodes pass messages among
+<p>A pocket node passes on nobody else's messages. The one exception is
+when it hears no relay at all: then pocket nodes pass messages among
 themselves, slowly, until a relay turns up.</p>
+<p><strong>When it is plugged in or unplugged.</strong> The node follows its cable
+and its GPS, so what it does can differ from its role for a while:</p>
+<ul>
+<li><strong>A relay that is unplugged</strong> and stays where it is goes on relaying on
+its battery until the battery is low, then sleeps like a pocket node.
+This is on purpose: when the power goes out, the relays of a whole
+district lose it together, and the network must not go with it. A full
+battery relays for about four days.</li>
+<li><strong>A pocket node that is plugged in</strong> passes on everyone's messages at
+once, like a relay. After about four hours in one place, plugged in, it
+counts as staying put: unplugged then, it goes on relaying on its
+battery until its GPS tells it it is carried away, or the battery is
+low.</li>
+</ul>
 <p>To choose yourself, hold the lower button for 3 seconds: it switches
-the node between relay and sleepy
+the node between relay and pocket node until its cable is next plugged
+in or pulled out
 (<a href="#the-nodes-screen-and-buttons">the screen and buttons</a>).
-A pocket node that lies still for long, on a desk or in a drawer, counts
-as standing still and relays; make it sleepy this way if you would
-rather keep its battery for yourself.</p>
+Unplug a pocket node first, then hold the button, if you would rather
+keep its battery for yourself.</p>
 <figure class="anim">
-<canvas id="a-sleepy" role="img" aria-label="Two relays and a sleepy node. A message waits at the sleepy node's relay until the sleepy node wakes."></canvas>
-<figcaption>Relays announce themselves often and pass messages on at once. A sleepy node wakes now and then; the relay it talks through keeps its messages until it does.</figcaption>
+<canvas id="a-sleepy" role="img" aria-label="Two relays and a pocket node. A message waits at the relay the pocket node talks through until the pocket node wakes."></canvas>
+<figcaption>Relays often send a short signal saying who and where they are, and pass messages on at once. A pocket node wakes now and then; the relay it talks through keeps its messages until it does.</figcaption>
 </figure>
-<p><strong>Switch it on.</strong> A node that stays put, or whose place you set in
-the app, asks who is in reach when it is switched on. Within seconds the
-relays nearby answer, and the app's map shows them. A node carried
-about can be reached once it has found a relay to talk through, GPS fix
-or not.</p>
+<p><strong>Switch it on.</strong> A relay that knows its place asks who is in reach
+when it is switched on. Within seconds the relays nearby answer, and the
+app's map shows them. A pocket node can be reached once it has found a
+relay to talk through, with or without a GPS position.</p>
 <h2 id="the-nodes-screen-and-buttons">The node's screen and buttons</h2>
 <p>The node has two buttons on its side. A small label on the screen
-points at each.</p>
+points at each. Beside the lower button, <code>SLEEP (3s)</code> or
+<code>WAKE (3s)</code> says what holding it would do: make the node a
+pocket node, or a relay.</p>
 <ul>
 <li><strong>The upper button restarts the node.</strong> Pressed twice quickly, it
 opens the drive for new software instead.</li>
 <li><strong>The lower button, pressed briefly,</strong> switches the screen between
-the QR code and the node's state, which stays for 30 seconds.</li>
+the QR code and the node's status, which stays for 30 seconds.</li>
 <li><strong>The lower button, held 3 seconds,</strong> switches the node between relay
-and sleepy, whatever its power. It stays so until you plug the cable
+and pocket node, plugged in or not. It stays so until you plug the cable
 in or pull it out. A node made a relay this way asks around at once,
-and within a few seconds the <code>KNOWN</code> line counts the relays
-that answered; sleepy nodes show later.</li>
+and within a few seconds the <code>KNOWN</code> line (below) counts the
+relays that answered; pocket nodes show later.</li>
 </ul>
 <p><strong>The QR code</strong> leads to the project's page, where anyone can get the
 app. Under it is the node's ID. While a phone pairs, the pairing code
 is shown there instead.</p>
-<p><strong>The state</strong> has a line for each of these:</p>
+<p><strong>The status</strong> has a line for each of these. The first line says
+what the node is doing now, in words of its own; the app's map uses the
+same ideas, in the words given here in brackets.</p>
 <div class="table"><table>
 <thead>
 <tr>
@@ -148,16 +171,28 @@ is shown there instead.</p>
 </thead>
 <tbody>
 <tr>
-<td><code>FIXED RELAY</code>, <code>CARRIED RELAY</code>, <code>RELAY NO PLACE</code></td>
-<td>a relay: standing still, being carried, or not yet knowing its place</td>
+<td><code>FIXED RELAY</code></td>
+<td>a relay that stays put (app: <q>relay</q>, <q>stays put</q>)</td>
 </tr>
 <tr>
-<td><code>SLEEPY ANCHORED</code>, <code>SLEEPY NO ANCHOR</code></td>
-<td>a sleepy node: with a relay to talk through, or still looking for one</td>
+<td><code>CARRIED RELAY</code></td>
+<td>a relay that is moving, by its GPS, or has stood still for less than about four hours, such as a pocket node just plugged in: it passes messages on, but keeps no new mail for others (app: <q>relay</q>, <q>carried</q>)</td>
+</tr>
+<tr>
+<td><code>RELAY NO PLACE</code></td>
+<td>a relay that does not yet know its place, and cannot work until it does (<a href="#when-something-does-not-work">When something does not work</a>)</td>
+</tr>
+<tr>
+<td><code>SLEEPY ANCHORED</code></td>
+<td>a pocket node, asleep most of the time, with a relay to talk through (app: <q>sleepy</q>, and that relay is its <q>anchor</q>)</td>
+</tr>
+<tr>
+<td><code>SLEEPY NO ANCHOR</code></td>
+<td>a pocket node still looking for a relay to talk through (app: <q>sleepy</q>, <q>no anchor yet</q>)</td>
 </tr>
 <tr>
 <td><code>STARTING</code></td>
-<td>just switched on, still learning its neighbours</td>
+<td>just switched on, still learning the nodes around it</td>
 </tr>
 <tr>
 <td><code>ID</code></td>
@@ -193,7 +228,7 @@ is shown there instead.</p>
 </tr>
 <tr>
 <td><code>POWER USB</code> or <code>BATTERY 73%/9D</code></td>
-<td>its power, and on battery about how long it lasts as it runs now</td>
+<td>plugged in, or on battery how full it is and about how long it lasts as it runs now, in minutes, hours or days (<code>9D</code>: nine days)</td>
 </tr>
 <tr>
 <td><code>UP</code></td>
@@ -219,8 +254,9 @@ a node. A <strong>Get started</strong> card then lists three steps:</p>
 <li><strong>A node.</strong> See the next section.</li>
 <li><strong>Your first contact.</strong></li>
 </ol>
-<p>The app also makes your <strong>12 words</strong>. They are your identity. Write
-them down and keep them safe: if you lose the phone, they bring your
+<p>The app also makes your <strong>12 words</strong>. They are your identity: whoever
+has them can take it. Write them down and keep them safe and secret: if
+you lose the phone, they bring your
 identity back (<a href="#backup-and-moving-to-a-new-phone">Backup</a>).</p>
 <h2 id="connecting-to-a-node">Connecting to a node</h2>
 <p>The app looks for a node by itself, over Bluetooth, which reaches a
@@ -259,7 +295,7 @@ scan it, or tap <strong>Share</strong> to send it some other way.</li>
 you were sent, under <strong>Contacts</strong>.</li>
 </ul>
 <p>A card says where to reach its person. With a home node it stays good
-for as long as that home stands. Without one the card is marked
+for as long as you keep that home. Without one the card is marked
 <strong>TEMPORARY</strong>: it names the node you use now, or used last, which helps only while
 you keep coming back to it.</p>
 <p>When your card changes, for example after you choose a new home, the
@@ -271,14 +307,14 @@ verified yet</strong>: the app cannot yet know they are who they say.</p>
 are kept under <strong>Archived</strong> and come back when the person writes.</p>
 <h2 id="writing-and-reading-messages">Writing and reading messages</h2>
 <p>Open a conversation, write, send. Small marks under each message tell
-its story; tap the message to see what its state means and what you
+its story; tap the message to see what its status means and what you
 can do with it. What the other marks mean is a tap further, under
 <strong>What the marks mean</strong>.</p>
 <p><strong>A message you sent</strong> shows, in turn:</p>
 <ul>
 <li>a clock: waiting on the phone for a node;</li>
 <li>two arrows: being handed to the node;</li>
-<li>a check: the network has taken it.</li>
+<li>a check: sent into the network.</li>
 </ul>
 <p>The check does not mean it has arrived: a message can still be lost on
 the way. The network sends no news of arrival; you know it came only when
@@ -293,12 +329,12 @@ itself once it does.</p>
 <p>If the network finds no way to the person's address, the message comes
 back, sometimes minutes later, and the app says "Found no way there".
 Their node may be off, their address old, or the nodes near you cut off
-from the rest. A text to your own node comes back so when its memory
+from the rest. A message to your own node comes back so when its memory
 chip is not working. The app does not
 try again by itself: tap <strong>Send again</strong> to send it once
 more, as a new message, or <strong>Cancel</strong> to remove it.</p>
 <p><strong>Long messages.</strong> A single message holds about 200 letters, fewer in
-scripts that take more room for each letter. A longer text is sent in
+alphabets that take more room for each letter. A longer message is sent in
 parts, up to 16, and shown as one message. The app says how many parts
 before you send.</p>
 <p><strong>Reactions.</strong> Tap a message you received and choose <strong>React</strong>,
@@ -308,15 +344,15 @@ home, if they have one. But each message also carries, encrypted, the
 address of the node its sender wrote from, so a quick reply goes
 straight to where they are.</p>
 <figure class="anim">
-<canvas id="a-route" role="img" aria-label="A message hops from node to node toward a place, turns back at a dead end and goes round another way."></canvas>
-<figcaption>Each node hands the message to the neighbour nearest the place it is for. At a dead end it goes back and tries another way. Every hop is confirmed.</figcaption>
+<canvas id="a-route" role="img" aria-label="A message goes from node to node toward a place, turns back at a dead end and goes round another way."></canvas>
+<figcaption>Each node hands the message to the nearby node closest to the place it is for. At a dead end it goes back and tries another way. Each node confirms it got it.</figcaption>
 </figure>
 <h2 id="your-home-node">Your home node</h2>
 <p>Without a home, messages for you go to the node you last used and wait
 there. That works for someone who always uses the same node. If you
 move around, set a home.</p>
-<p><strong>A home must stay in one place, on power, and know its place.</strong> A node
-in your window on a charger is the usual choice.</p>
+<p><strong>A home must be a relay: in one place, plugged in, and knowing its place.</strong>
+A node plugged in in your window is the usual choice.</p>
 <figure class="anim">
 <canvas id="a-home" role="img" aria-label="A message from a friend waits at a home node. A request from a phone far away travels to the home, and the message travels back to the phone. The reply goes straight to the friend's node, not through the home, and the friend's answer comes straight back. Then the phone leaves, a clock runs forward, and the next message waits at the home again."></canvas>
 <figcaption>Messages wait at your home. When you fetch, the request travels to your home and the messages come back to the node you are on. Your reply goes straight to the node your friend wrote from, and for the next minute so do their messages to you. After that they wait at your home again.</figcaption>
@@ -336,13 +372,13 @@ home</strong>. Your old home sends you what it still keeps, then forgets
 you. If it was out of reach just then, the app finishes the job the
 next time your phone is connected to it.</li>
 <li><strong>After restoring your identity on a new phone:</strong> <strong>Use my existing
-home</strong>, and give the home's address.</li>
+home</strong>, and give the home's address or your old card.</li>
 </ul>
 <h2 id="sharing-a-node-with-others">Sharing a node with others</h2>
 <p><strong>Public or private.</strong> Under <strong>Settings</strong>, <strong>This node</strong>, the switch
 <strong>Public</strong> decides whether phones that are not paired may use the node
 as guests. It is on from the start.</p>
-<p><strong>The phones at a node.</strong> The same place lists every phone paired with
+<p><strong>The phones at a node.</strong> The same screen lists every phone paired with
 the node and every person with a home there. From here you can
 <strong>Unpair</strong> your own phone, or remove someone else's; the node then
 shows a <strong>CONFIRM</strong> code to type, so that only someone standing at the
@@ -362,22 +398,23 @@ people.</p>
 <h2 id="the-map-of-nearby-nodes">The map of nearby nodes</h2>
 <p><strong>Nearby nodes</strong>, in the menu, shows the node you are connected to and
 the nodes it hears, on a street map. The map itself needs the internet;
-the nodes are shown without it. A node asleep on
-battery is drawn where your phone is, once you have tapped the pin and allowed
+the nodes are shown without it. A pocket node has no place of its own:
+it is drawn where your phone is, once you have tapped the pin and allowed
 location.</p>
 <p>The line to each node is green, amber or red for a good, fair or
 weak radio link. A dashed line is a node skipped for now: it did not
 answer lately, or asked to wait, and is tried again later. The
 <strong>Legend</strong> at the top says what the colours and icons
-mean; tap it to open it. Tap a node for what is known of it: relay or
-sleepy, fixed or carried, its place, its power, how well it is heard,
+mean; tap it to open it. Tap a node for what is known of it: its role and whether it moves
+(the words are explained under
+<a href="#the-nodes-screen-and-buttons">The node's screen and buttons</a>), its place, its power, how well it is heard,
 when it was last heard, its software's version, and which of your
 contacts were last seen there.</p>
 <p>The round arrow at the top asks again who is in reach. It becomes a
 spinning circle for a few seconds while the answers come in. If the node
 cannot ask just then, a line at the bottom says so; try again later.</p>
-<p>A sleepy node hears little besides its anchor, so the map from a pocket
-node is nearly empty.</p>
+<p>A pocket node hears little besides the relay it talks through, so its
+map is nearly empty.</p>
 <p>A node whose software is too old or too new for yours to talk to
 shows with an update icon, and its details say which one needs an
 update: <q>The node needs an update.</q> or <q>This neighbour needs an
@@ -386,17 +423,17 @@ through it until then.</p>
 <h2 id="updates">Updates</h2>
 <p><strong>The app.</strong> When a newer version is out and the phone has internet, a
 bar at the top says so. Tap it to install.</p>
-<p><strong>A node, by itself.</strong> A node that hears a neighbour with a newer
+<p><strong>A node, by itself.</strong> A node that hears another node with a newer
 version collects it over the radio, piece by piece, checks that the
 project signed it, and restarts into it. While it collects, it already
-passes the pieces it has on to its own neighbours. Nothing needs to be
+passes the pieces it has on to the nodes around it. Nothing needs to be
 done. It
-takes a few hours for a relay and most of a day for a sleepy node.
+takes a few hours for a relay and most of a day for a pocket node.
 Pairings, homes and stored mail are kept. A node on a low battery waits
-until it has power.</p>
+until it is plugged in.</p>
 <figure class="anim">
 <canvas id="a-update" role="img" aria-label="A phone gives one node a new version, and it spreads from node to node until all have it."></canvas>
-<figcaption>One node gets a new version from a phone. Its neighbours collect it in pieces, and pass on the pieces they have while they still collect the rest. A node with all of it checks it and restarts into it.</figcaption>
+<figcaption>One node gets a new version from a phone. The nodes around it collect it in pieces, and pass on the pieces they have while they still collect the rest. A node with all of it checks it and restarts into it.</figcaption>
 </figure>
 <p><strong>A node, from the phone.</strong> To start a new version off, or to hurry:
 <strong>Settings</strong>, <strong>Updates</strong>, <strong>Send to the node</strong>, then <strong>Reboot into
@@ -427,10 +464,10 @@ open the app, go to <strong>Settings</strong>, <strong>Battery</strong>, <strong
 <h2 id="where-to-put-nodes">Where to put nodes</h2>
 <ul>
 <li><strong>High and in the open</strong> is what counts. A node on a roof or in an
-upstairs window reaches far more neighbours than one on a desk. Radio
+upstairs window reaches far more nodes than one on a desk. Radio
 at this frequency goes through a wall or two but not through a hill.</li>
-<li><strong>A relay at home, a node in the pocket</strong> is the usual pair: the
-relay is your home and helps the neighbourhood; the pocket node is
+<li><strong>A relay at home and a pocket node</strong> are the usual setup: the
+relay is your home and helps everyone near it; the pocket node is
 your way in wherever you are.</li>
 <li><strong>Outdoors, keep it dry.</strong> A case that lets you reach the buttons and
 see the screen saves trouble later.</li>
@@ -443,14 +480,14 @@ can do nothing but wait.</p>
 <ul>
 <li><strong>Only the recipient can read a message.</strong> The app encrypts it for
 them alone, and no node on the way can open it.</li>
-<li><strong>Places are not private.</strong> Anyone with a radio in range learns each
+<li><strong>Places are not private.</strong> Anyone with a radio in reach learns each
 node's ID and where it stands. Someone listening near your home node
 may work out that your mail passes through it.</li>
 <li><strong>The network trusts every node.</strong> It was built for when
-infrastructure fails, not to resist an attacker. Someone who wants to
+the phone network and the internet fail, not to resist an attacker. Someone who wants to
 disturb the nodes around them can.</li>
-<li><strong>It shares the air fairly.</strong> The law limits how much each node may
-send, so the network carries short texts and refuses more when it is
+<li><strong>It shares the radio fairly.</strong> The law limits how much of the time
+each node may send, so the network carries short texts and refuses more when it is
 full, telling the app when to try again.</li>
 <li><strong>Arrival is not promised.</strong> A message can be lost on the way, and only
 an answer tells you it came
@@ -472,7 +509,7 @@ an answer tells you it came
 </tr>
 <tr>
 <td><code>RELAY NO PLACE</code> on the node</td>
-<td>It has no GPS fix. Give it a view of the sky, or set its place in the app. Off its charger it turns sleepy and needs none.</td>
+<td>It has no GPS position. Give it a view of the sky, or set its place in the app. Unplugged, it becomes a pocket node and needs none.</td>
 </tr>
 <tr>
 <td><code>SLEEPY NO ANCHOR</code>, or "No relay in reach" in the app</td>
@@ -518,7 +555,7 @@ send along, when reporting a fault: <strong>Copy the log</strong> copies it.</p>
 <h2 id="for-the-curious">For the curious</h2>
 <p>Things in the project that most people never need:</p>
 <ul>
-<li><strong><code>bark</code>, a command-line phone.</strong> Everything the app does over
+<li><strong><code>bark</code>, a command-line stand-in for the app.</strong> Everything the app does over
 Bluetooth, from a Linux computer (<a href="https://github.com/zond/bark/blob/main/bark-cli/README.md"><code>bark-cli/README.md</code></a>).</li>
 <li><strong>The simulator.</strong> Runs the same software as the nodes for a whole
 city at once, tens of thousands of nodes, to test the design before

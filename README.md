@@ -20,9 +20,10 @@ shows as a QR code. Both pages are also in Swedish and Ukrainian.
   433 MHz, a radio band anyone may use without a licence in the EU and
   Ukraine at the low power bark uses.
 - **Relays and pocket nodes.** You give a node one of two roles by how
-  you use it. A **relay** is put somewhere and left on power, on a
-  windowsill, a roof or a shelf: it passes on everyone's messages. A
-  **pocket node** is carried, on its battery: it saves power by sleeping
+  you use it. A **relay** is put somewhere and left plugged in, its
+  USB cable powered by whatever feeds it, on a windowsill, a roof or a
+  shelf: it passes on everyone's messages. A **pocket node** is carried,
+  on its battery: it saves power by sleeping
   most of the time, and sends and receives through a relay near it.
 - **Messages travel toward a place.** A relay stays put and knows its
   **place**, its position on the map, from its GPS or set by hand in the
@@ -36,7 +37,7 @@ shows as a QR code. Both pages are also in Swedish and Ukrainian.
   write to you.
 - **A home.** As you carry a pocket node from relay to relay, its
   address changes with it. So you can make a relay your **home**: it
-  stays put on power, its address goes on your card, and it keeps your
+  stays put plugged in, its address goes on your card, and it keeps your
   messages until you fetch them, from anywhere the network reaches.
 - **Public nodes.** A café, a library or a school can put up a node
   that anyone nearby can use with the app, without owning one.
