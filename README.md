@@ -20,9 +20,9 @@ shows as a QR code. Both pages are also in Swedish and Ukrainian.
   433 MHz, a radio band anyone may use without a licence in the EU and
   Ukraine at the low power bark uses.
 - **Relays and pocket nodes.** You give a node one of two roles by how
-  you use it. A **relay** is put somewhere and left plugged in, its
-  USB cable powered by whatever feeds it, on a windowsill, a roof or a
-  shelf: it passes on everyone's messages. A **pocket node** is carried,
+  you use it. A **relay** is put somewhere, on a windowsill, a roof or a shelf,
+  and left plugged in to a USB cable with power: it passes on everyone's
+  messages. A **pocket node** is carried,
   on its battery: it saves power by sleeping
   most of the time, and sends and receives through a relay near it.
 - **Messages travel toward a place.** A relay stays put and knows its
