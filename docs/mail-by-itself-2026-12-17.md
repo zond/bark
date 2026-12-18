@@ -387,6 +387,16 @@ One reviewer read the corrected change fresh. Each finding, and what was done, o
 | the two-phones cost said twice | said in "When the app fetches", referred to from "What came" |
 | the capacity left out m = 2.24; the button's 0.23 lacked the standing load; fetches a day were of one world | all three m used, 12 to 15 texts a user a day, 0.65 to 0.78 at a roof; 0.26; each fetch count with its world |
 
+### Step 3: the owner on the rate, 2026-12-18
+
+The owner: "We will adjust the design rate to what the city sim can handle - we don't
+need to support a certain rate, we need to know what rate we can support." Done on
+2026-12-18: spec "Capacity and sizing" gives the rate as a result, about 40 texts a user a
+day sent straight and 12 to 15 with 70 % of users homed and people moving; the delivery
+queue and a sleepy node's current say the 23 a day they were sized or measured at; O29
+asks how the rate carried with homes can be raised; D315 no longer says a rate does not
+fit. No rule changed.
+
 ### Versions
 
 Nothing is raised. Checked in the code on 2026-12-18:
