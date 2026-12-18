@@ -351,7 +351,8 @@ The steps of `AGENTS.md`, "Changing the protocol", each marked with its date whe
    again and the receiver's test in `bark-app/lib`; the simulator on the real code. The
    trial on branch `e2e-ack` (`bark-proto/src/node/relay/confirm.rs`, its `node`
    variant) shows the shape, but is not the model: its stand-in for texts only, reading
-   the payload's format byte, gives way to the bit.
+   the payload's format byte, gives way to the bit. *Planned 2026-12-18* (below,
+   "Step 4").
 5. Agents build, each in its own checkout; their work reviewed, then reviewed
    adversarially by others, before it lands.
 6. The simulations run before anything reaches `main`; then the boards and a phone: a
@@ -700,3 +701,405 @@ change, and their new wording:
 end to end." becomes "A protocol question; the sender's node hears of arrival only
 where an arrived notice gets back, and of a text not picked up where a not-there notice
 does (D316)."
+
+## Step 4: the code's plan, 2026-12-18
+
+D315's code (branch `mail`, 19ea726d) reaches `main` first; this plan is made against it,
+and every `path:line` below is as on `mail` at that commit. `confirm` holds D316's
+specification and no code. Nothing here is written yet.
+
+### The one choice that shapes the rest
+
+`dst_pos` as the DATA carries it, the ask included, is one value of its own: a newtype
+`DstPos([u8; 7])` in `bark-proto/src/position.rs`, with `DstPos::new(Position, ask)`,
+`position()` and `asks()`. It replaces `Position` in every type that holds a message's
+destination: `wire::Data`, `send_queue::Message`, `delivery::Queued`, `reboot::Held`,
+`AppCommand::Send`, `bark_node::app::Outgoing`, `bark_link::Send`. `MsgId::of` hashes its
+bytes as they are. So no path can decode the position and encode it again without the
+ask, which today four do (Risks, 1), and the compiler finds every rule that reads a
+position, each of which then says `.position()`. Seven bytes in place of `Position`'s
+eight leave room for a notice's kind in `Message` and `Queued` at their sizes today
+(`tables/mod.rs:112-133`).
+
+A notice waiting at a node is a `Message` whose `notice` is set: the send queue, the
+delivery queue, admission, the gate, the hand-over and the kept pages then serve it as
+they serve a return, and each place that must differ asks `message.notice()`. Its
+`id` is the notice's own ID, so the ACK, the owed reply and the hand-over match it
+without change; the message it tells of is that ID XORed back.
+
+### 1. The shape, crate by crate, in building order
+
+**`bark-proto`, the wire and the IDs**
+
+| where | change |
+|---|---|
+| `position.rs` | add `DstPos` (above); `Position` stays geometry and keeps ignoring the low five bits |
+| `wire.rs:35` | `FORMAT` 1 → 2; the module table (`wire.rs:10-23`) gains `NOTICE` |
+| `wire.rs` | add `pub enum NoticeKind { Arrived = 13, NotThere = 14 }`, ordered so that not there comes before arrived ("only moves forward"), with `code()`; add `pub struct Notice { kind, dst_hop, src_hop, home: Channel, of: MsgId }`, `NOTICE_LEN = 21` with offsets after `BODY` (the DATA header's `dst_hop`, `src_hop` at the same places), `Packet::Notice(Notice)`, its `encode` (`id` = `of.to_bytes()`, the 32-bit ID then the top 16, as `ids.rs:94`), its `decode` (`exact`, `format`, `channel(home)` else `ChannelOutOfRange`) ahead of `decode_update`, and `sender()` = `src_hop` |
+| `wire.rs:496-521` | `Data.dst_pos: DstPos`; `Data::msg_id` unchanged in form; encode writes the bytes (`wire.rs:857`), decode reads them (`wire.rs:1004`; `get_pos` stays for positions) |
+| `wire.rs:710-712` | `DecodeError::Reserved` is 18 to 63 |
+| `ids.rs:77-84` | `MsgId::of(dst_pos: DstPos, dst_id, payload)`; add `MsgId::notice(self, kind) -> MsgId`, each of the six bytes XORed with `kind.code()`, its own inverse; the 32-bit part is the notice's ACK `id` |
+
+**`bark-proto`, the tables**
+
+| where | change |
+|---|---|
+| `tables/records.rs:51`, `:167`, `:189` | `ARRIVED`, `arrived()`, `set_arrived()` → `DONE`, `done()`, `set_done()`, and every caller (`forward.rs:775`, `:1183`, `:1288`, `:1305`, `:1368`, `:1970`, `:2197`, `:2204`, `:2825`, the tests) |
+| `tables/records.rs` | the record's **notice** in two spare bits of `flags` (32 and 64; `OWN` and `FROM_SLEEPY` hold 8 and 16): `notice() -> Option<NoticeKind>`, `moves_to(kind) -> bool` (none to either, not there to arrived), `set_notice(kind)`. `Record` stays 48 B. `kept`/`restore` (`records.rs:406-480`) carry the byte as now |
+| `tables/send_queue.rs:131-186` | `Message { dst_pos: DstPos, dst_id, id, len, notice: Option<NoticeKind>, payload }`; `Message::new` takes a `DstPos` and drops the re-encoding at `:150`; add `Message::notice_of(of: MsgId, kind)` (no payload, `dst_id` `NodeId::NONE`, `id` = `of.notice(kind)`), `notice()`, `told_of()` and `record_id()` (`told_of()` for a notice, else `id`) |
+| `tables/send_queue.rs:306-325` | `Outgoing::frame` builds `Packet::Notice` for a notice (its `home` this node's home, `of` = `told_of()`), `airtime` its 21 bytes; `Outgoing::data` is never called for one (a `debug_assert`) |
+| `tables/delivery.rs:74-182` | `Queued.dst_pos: DstPos`, `Queued.notice: Option<NoticeKind>`, `Queued::notice_of(of, kind, parent, now)`; `returns()` stays (a message held for its sleepy parent); add `for_parent()` = `returns() \|\| notice.is_some()` |
+| `tables/delivery.rs:294-343` | the stale rule goes: `stale`, `stale_from`, the stale branches of `places`, `room_at`, `make_room`. In its place: `places(now)` = free + entries `for_parent()`; `give_place()` takes the oldest `for_parent()` entry; `expires_at(except)` = the earliest `enqueued + ttl` of an entry for a node, not `for_parent()`, not `waits()` (D186), not the delivery under way (`except`); `expired(now, except)` the oldest such past it; `room_at` = now if a place is free or would be given, else `expires_at`. The module doc (`:1-12`) says the age, not stale |
+
+**`bark-proto`, the relay**
+
+A new module `node/relay/notice.rs` holds what is the notices' alone; `forward.rs` and
+`relay/delivery.rs` call it at the points listed.
+
+| function (new, in `notice.rs`) | does (spec "Notices") |
+|---|---|
+| `begin(of, kind, now, emit)` | the record of `of` must exist, ask (`DstPos::asks` of the message, which the caller has), `moves_to(kind)`, and hold a sender or a parent; at the origin (`record.tag()`) set the notice and emit `AppEvent::Notice`; else only with the place a notice passed on would take (`admits`, below), then set the notice and queue or hold it (`send`). Emits `Trace::NoticeBegun` |
+| `heard(n: Notice, now, emit)` | from `relay.rs` for a notice addressed here: the verdict (taken, or refused for want of room with the wait `refusal_wait` tells, as any refusal), an ACK owed with `Take` holding `Message::notice_of`, as `forward.rs:1050-1104` does for a DATA; `renews` for a sleepy node that takes it |
+| `admits(of, kind, parent, offered)` | the regular room and the bucket as for a packet to send on at count 0, so never a hop place and no gate (`forward.rs:679` `admit`); for a sleepy parent (`holds_for`) a free place in the delivery queue, or the place of a waiting not-there notice of the same message for an arrived one |
+| `taken(take, now, emit)` | once the ACK has gone (`forward.rs:1339` dispatches a notice here): checks the place again, moves the record, then `send`; one that does not move the record, has no record, no parent and no sender, or whose parent is a sleepy node this node does not hold for and that needs a window, ends here, nobody told |
+| `send(of, kind, record, now, emit)` | the origin: `AppEvent::Notice`. A parent `holds_for`: held in the delivery queue (an arrived notice replacing a waiting not-there notice of the message unless that one's hand-over is under way). `needs_window`: dropped, `ReturnUnheard`. Else queued, `Kind::Return`, `to` the parent |
+| `route(out) -> Routed` | from the top of `forward.rs:2141` `route` for a notice: the parent from the record (gone: dropped, `NoRecord`); banned: `Routed::Banned`; demoted or out of the table after a failure: dropped; else `Routed::To` the parent. Never `next_hop`, so no untried neighbour takes it |
+
+Changes in the existing relay code:
+
+| where | change |
+|---|---|
+| `relay.rs:1146-1172` | a `Packet::Notice` arm: the sender's channel, signal and heard-table note as for a DATA (`home` for `aux`), then, addressed here, `answer_from` and `notice::heard` |
+| `forward.rs:2822-2827` | the addressed node took a forward or return: the record done, as now, and `begin(Arrived)` |
+| `relay/delivery.rs:188` `delivered_to` | the node took a delivery: `begin(Arrived)`, the ask passed in from the hand-over's message, as the entry is removed here |
+| `forward.rs:2806` `returned_held`, the flush (`forward.rs:1524` `hand_on`, `relay/delivery.rs:206-267` `feed_direct`) | a held notice is treated as a held return: one attempt in a flush, never handed on |
+| `forward.rs:2111-2128` `make_way` | a notice stays `Kind::Return` |
+| `forward.rs:2511` `stamp`, `:2547` `count`, `:2598` `wrong_hop` | a notice carries no counts: skipped |
+| `forward.rs:2738` `refused` | a notice waits the told wait for its parent and goes again; no going round, no wait for a refuser |
+| `forward.rs:2869` `handover_failed` | a notice: the failure counted against the parent as any (`count_failure`), then `route` drops it if that left the parent demoted or gone |
+| `forward.rs:1451-1491` `arrive` | `make_room` → `give_place`; `Pushed::Full` (an owner that came to own a queued message, its queue full) drops it, `DeliveryFull`, and `begin(NotThere)` |
+| `forward.rs:1586-1612` `wait_for` (D186) | takes a place by `give_place` too; never dropped by age (`expires_at` skips `waits()`) |
+| `relay/delivery.rs:297-312` | `make_room` becomes `give_place`, dropping the entry given up (`ReturnEvicted` for a held return or notice); new `expire(now, emit)`: drops `expired(...)`, `QueueExpired`, and for one that asks `begin(NotThere)` |
+| `relay.rs:119-160`, `:868-918` | a timer `DeliveryAge` at `delivery.expires_at(current)` running `expire`; `HeardExpiry` runs `heard_expired`, which also drops every `for_parent()` entry whose node left the heard table, nobody told. `next_wakeup` then includes both |
+| `forward.rs:1411-1428` `record_place` | protects `record_id()` of what is queued, so a queued notice keeps the record it is routed by |
+| `relay.rs:809` | `returns` counts returns, not notices |
+| `node/transfer.rs:277-318` `Take` | unchanged in form; `Take::data` only for a message |
+
+**`bark-proto`, the interface** (`event.rs`)
+
+| where | change |
+|---|---|
+| `event.rs:121-132` | `AppCommand::Send.dst_pos: DstPos`: the application gives the ask; the core never sets it |
+| `event.rs:367-413` | `AppEvent::Notice { msg_id: MsgId, kind: NoticeKind, tag: u8 }` |
+| `event.rs` `Trace` | `NoticeBegun { of, kind }`, so the simulator tells a notice never begun from one lost; a notice dropped is `Trace::Dropped` with its own ID and the reasons a return has |
+| `node/relay/reboot.rs:22-180` | `Held.dst_pos: DstPos`, `Held.notice: Option<NoticeKind>`; `held()` yields queued notices (`HeldAt::Forward { parent: None, place: 0 }`) and held ones (`HeldAt::Return`), `put_back` takes them back. A time away past the TTL drops messages for nodes through the age rule at the first step, whose records are gone too, so it begins no notice |
+
+**`bark-node`**
+
+| where | change |
+|---|---|
+| `app.rs:14-24` | `Outgoing.dst_pos: DstPos`; the mailbox's replies never ask |
+| `carry.rs:29-62`, `:90-190` | `LAYOUT` 1 → 2, which moves the layout to `AT`'s bits 6-7 (`LAYOUT_SHIFT` 6) and gives bits 4-5 the page's form: 00 a message, 01 an arrived notice, 10 a not-there notice. `POS` holds the `DstPos` bytes, ask included (today `carry.rs:97`, `:181` lose it, and the ID check then rejects the page). A notice's page: `LEN` 0, `DST` the long ID of the message it tells of, `ID` the notice's own 32-bit ID, which checks the first four bytes of `DST` and the kind; the CRC-8 also covers `DST` for a notice page. `CHECK` stays at byte 255: there is no byte to add |
+| `tables.rs:27` | `VERSION` 4 → 5 |
+
+**`bark-driver`**: `lib.rs:1105` passes `Outgoing.dst_pos` as it is. Nothing else.
+
+**`bark-link`**
+
+| where | change |
+|---|---|
+| `lib.rs:18`, `:22` | `VERSION`, `OLDEST` 4 → 5 |
+| `lib.rs:48-94` | `uuid::NOTICES = 0x28bc0012_…` |
+| `lib.rs` | `Notices`: up to 48 entries of `msg_id(4) kind(1)`, newest first; `encode(room)` writes the newest whole entries that fit `room` (`value_room(mtu)`, `lib.rs:38`): 4 at the default MTU, 48 at 247; `decode` for the CLI and the tests |
+| `lib.rs:430-470` | `Send.dst_pos: DstPos`: `decode` keeps the ask; `msg_id` hashes it, so Given back and Notices name the ID the app computed |
+
+**`bark-app-layer`**: `lib.rs:39` `VERSION` 2 → 3 (cards' `reads` and summaries' `newest`
+follow it); `plain.rs:140-145`, `:219-232`: `Header.attempt: u8`, bits 2 to 4, written
+and read, bits 5 to 7 still rejected; `vectors.rs` regenerates `vectors.json` with a
+text of attempt 0 and one of attempt 3. The mailbox (`mailbox.rs`) is untouched: its
+replies go with the ask clear because `bark-node` never sets it.
+
+**`bark-fw`**
+
+| where | change |
+|---|---|
+| `logic/src/notices.rs` (new) | `Notices`: one list of 48 per pairing record and one for the guest's link, the only guest at a time, 9 × 240 B = 2 160 B; `told(to, msg_id, kind)` puts the entry first; `read`, `linked`, `ended` (the guest's dropped), `record_changed` (emptied); nothing kept across a reboot |
+| `logic/src/given_back.rs:182-200` | the tag-to-phone lookup factored out of `give_back` as `whose(tag) -> Option<To>`, used by both |
+| `src/ble/gatt.rs:150`, `:184` | the Notices characteristic, read and notify, its CCCD, a 240-byte value |
+| `src/ble/values.rs:48`, `serving.rs:175`, `state.rs:151`, `:296-315` | `notices_now(slot, mtu)`, a `notices` change flag, the notification at each new entry |
+| `src/ble/node_side.rs:123`, `mod.rs:69`, `:307`, `:332` | `notice(tag, id, kind)`; the guest's list made and dropped with its link; `record_changed` |
+| `src/node.rs:406-457` | `AppEvent::Notice` → `crate::ble::notice`, logged `notice id=<id> kind=arrived` or `kind=not-there` |
+| `src/bench.rs:597-620` | a notice of the bench's tag logs `bench: notice id=<id> kind=arrived` or `kind=not-there` |
+| `logic/src/bench.rs:204-228` | `text` sends with the ask set; `payload` with it clear (its address is the app's 13 bytes) |
+| `scripts/checks.py`, `bench/d316-notices.toml` (new) | the step-6 checks read the `bench: notice` lines (Tests, below) |
+
+**`bark-cli`**: `link.rs` `Char::Notices`; `phone.rs:766` `send` takes a `DstPos`,
+`messages.rs:40` `send` sets the ask for each part of a text; a `notices(l)` read,
+printed by `messages` as `notice <id> arrived` or `not-there` after the given-back line
+(`messages.rs:155`); `person.rs` `open` prints a text's attempt; `fake.rs` serves
+Notices. The link and payload versions come from the crates' constants.
+
+**`bark-sim`**
+
+| where | change |
+|---|---|
+| `app.rs:97-144`, `:169` | the traffic model's texts ask (`traffic.rs` `TRAFFIC` tag), fetches and replies (`homes.rs`) do not; `AppEvent::Notice` → `texts.rs` |
+| `texts.rs` | per text: when its arrived notice and its not-there notice reached its origin; the summary's share of delivered texts with an arrived notice, the delay from arrival to it (median, 9 in 10, 99 in 100), not-there notices and how many named delivered texts, texts dropped at the age (`texts.rs:402` reads `QueueExpired`, now a loss and no longer "stale") |
+| `metrics.rs:931` `TypeAirtime` | `notice_us` for `Packet::Notice` and the ACKs that answer one, by the notice ID |
+| `checks.rs` | at the end of a run: no arrived notice for a text not delivered; at most one of each kind per text at its origin; no not-there after an arrived one there |
+| `install.rs:423`, `:822` | the notice pages through `bark_node::carry`, as messages |
+| `scenarios/` | the 16 km² world of the trial (`target/claude/e2e-ack/day16.toml`) added as `walkers-16km.toml`, so the figures can be run again; the district is `review-s4-small.toml` at the trial's 6 300 s |
+
+**`bark-app`** (where D316 meets D315's code: `messenger.dart`, `sending.dart`,
+`mailbox.dart`, `contacts.dart`)
+
+| where | change |
+|---|---|
+| `lib/link.dart:12-16` | `linkVersion` 5 (`oldestNode` follows); `Uuids.notices`; `Notices.decode` of `msg_id(4) kind(1)` entries |
+| `lib/link.dart:243`, `:515` | `msgId(dst, payload, {ask})` and `encodeSend(dst, payload, {ask})` set bit 0 of `dst_pos`'s last byte; `Address` stays a position and an ID |
+| `lib/node_link.dart:92`, `:179`, `lib/ble_link.dart:471-480`, `:595`, `test/fake_node.dart` | `readNotices()`, `noticesNotified`; the fake node keeps 48 per pairing and the guest's |
+| `lib/session.dart:232-246`, `lib/sending.dart:77-111` | Notices read at every link after Given back, and on each notification: `Sending.noticesCame` marks attempts by ID |
+| `lib/outgoing.dart:212-277` | `Outgoing.asks`: true for `OutText` alone. `OutText` keeps `attempts`, one per attempt sent: its message ID, where it went (`Toward`), arrived, not there; the payload and ID are the newest attempt's. `replaced` goes |
+| `lib/messenger.dart:174-204`, `:213-229` | `_text` seals with `Header(..., attempt)`; `sendAgain` seals again only the parts not arrived, each with its `sent` and words, the attempt one above the text's highest, to `c.toward(now())` (D315's rule), the address by `_withAddress` (`:132`) where the part leaves 13 bytes, and never writes `sentMine` for it (`:117`); offered while the highest attempt is below 7 |
+| `lib/sending.dart:356-386` | `sendAgain` takes the newest attempt not arrived after no way or a not-there notice of that attempt; the resent part keeps its place in the thread, as its `sent` is the same |
+| `lib/messenger.dart:449-502` | `_open` tells a repeat: a text or part whose sender, `sent`, record, part and words a shown one has, whatever the attempt, is taken, not shown, not told, and `_take` returns false, so D315's `itemCame` (`:396`) does not count it new (spec "The payload") |
+| `lib/app_layer.dart:21`, `:850`, `:955` | `formatVersion` 3; `Header.attempt`; `writePlain`, `readPlain` (`p[0] & ~0x1f`) |
+| `lib/contacts.dart:301` | `contacts.json` 2 → 3: a version-2 file is read with every card's `reads` set to 3 (every phone and board takes this release together); a contact whose card says another version is not written to, with a line saying their app needs an update (the rule exists today in the specification and not in the app, `card.dart:58-71`) |
+| `lib/message_file.dart:76` | `bark.json` 6 → 7: the attempts. A version-6 file is set aside, as the store does at every version (`store.dart:34-56`) |
+| `lib/ui/common.dart:181`, `:234`, `:423`, `lib/ui/thread_screen.dart:566-760` | the marks of step 1: `SentMark.arrived`, `arrivedHome`, `notPickedUp`; "2 of 3 arrived"; Send again beside "Not picked up" as beside no way, hidden at attempt 7 |
+| `lib/l10n/app_{en,sv,uk}.arb`, `l10n.dart` | the strings of "The pages people read" in three languages |
+
+### What the trial shows, and what the real code keeps of it
+
+| trial (`e2e-ack`) | real |
+|---|---|
+| `node/relay/confirm.rs`, a module beside `forward.rs` | kept as `notice.rs`; its switches, variants, small and middle frames, `asks()` reading the payload's format byte, `absent_stale` run at every event and `expire_held` go |
+| `wire.rs` `Confirm` with `absent`, aux 13 and 19 | `Notice` with a `kind`, 13 and 14; the same 21 bytes and the same field order |
+| `ids.rs` `confirm_twin`, `absent_twin`, arbitrary masks | `MsgId::notice(kind)`, each byte XORed with the kind |
+| `tables/records.rs` `CONFIRMED`, `ABSENT`, `last_handed` (record 56 B) | one two-bit notice in `flags`, moving forward only; `last_handed` goes, the record stays 48 B |
+| `send_queue.rs` `CONFIRM_MARK` as `dst_id` and the form in `lat` | `Message.notice` |
+| `confirm_heard`: admission at count 0, refused with one ban | the same admission; the refusal tells the wait the line gives, as any |
+| `confirm_on`: record, origin, `holds_for`, `needs_window`, `regular() >= SEND_QUEUE` | the same order; room by `admits`, the bucket included |
+| begun at `handover_done` and at the delivery | the same, and the not-there notice only at the age and a full queue, never at the count cap (`absent_given_up(HandOverCap)`, `FlushCap`) |
+| the age drop by a check at every event | `Timer::DeliveryAge`, so `next_wakeup` includes it |
+| `bark-sim/src/confirms.rs` (1 300 lines, environment switches) | counting in `texts.rs`, airtime in `metrics.rs`, checks in `checks.rs` |
+
+### 2. What is removed
+
+- The delivery queue's stale rule: `tables/delivery.rs:294-343` in part, its two tests
+  (`:461`, `:488`), `relay/reboot.rs:342-348`, the doc at `tables/delivery.rs:1-12`.
+- The re-encoding of `dst_pos`: `send_queue.rs:150`, the `Position` in `Queued`,
+  `Held`, `Data`, `Message`, and `get_pos` for DATA.
+- 13 and 14 among the reserved kinds (`wire.rs:710`, the test at `wire.rs:1464`).
+- `Record::arrived` and its name everywhere.
+- In the app: `OutText.replaced`; Send again's whole new text with new `sent`
+  (`messenger.dart:206-229`); the old `sentTakenHelp`, `sentNoWayHelp` wording.
+- `me.dart:84-87` `homeReads`, if the correction of "Gaps" (below) is taken.
+
+### 3. The versions and the commit that raises each
+
+| version | from → to | commit |
+|---|---|---|
+| the air's format, `wire.rs:35`; the test byte of D208 0x22 → 0x23 (`wire.rs:1578-1601`, `tests/formats.rs:19`) | 1 → 2 | the interface commit, which brings the frame and the ask |
+| what an install keeps, `bark-node/src/tables.rs:27` | 4 → 5 | part A's commit that keeps the records' notices and the notice pages |
+| a kept page, `bark-node/src/carry.rs:61` | 1 → 2 | the same commit |
+| the link and `oldest`, `bark-link/src/lib.rs:18`; the app's `link.dart:12` | 4 → 5 | part B's commit adding Notices to the table; part C's commit reading it |
+| the payload, `bark-app-layer/src/lib.rs:39`, `app_layer.dart:21` | 2 → 3 | part C's first commit, both languages and the vectors together |
+| `contacts.json`, `contacts.dart:301` | 2 → 3 | the same commit, with the migration |
+| `bark.json`, `message_file.dart:76` | 6 → 7 | part C's commit of the attempts |
+
+The image version and the app's build rise with the release, not here.
+
+### 4. The split
+
+**First, one interface commit**, by the coordinator, on a branch from `main` once D315 is
+merged; the parts branch from it. It changes types and call sites and no behaviour but
+the bits kept:
+
+- `bark-proto`: `DstPos` through `Data`, `Message`, `Queued`, `Held`, `MsgId::of`;
+  `NoticeKind`, `Notice`, `Packet::Notice` and its codec, `FORMAT` 2; `MsgId::notice`;
+  `AppEvent::Notice`, `AppCommand::Send.dst_pos: DstPos`, `Trace::NoticeBegun`; a
+  `Packet::Notice` arm in `relay.rs` that ignores it.
+- `bark-node` `Outgoing.dst_pos`, `carry.rs` writing the `DstPos` bytes; `bark-driver`;
+  `bark_link::Send`; every call site in `bark-sim`, `bark-fw`, `bark-cli`, the ask clear.
+
+The contract the parts build on, stated there and in the specification:
+
+| | |
+|---|---|
+| `AppCommand::Send { dst_pos: DstPos, dst_id, payload, tag }` | the ask is `dst_pos.asks()` |
+| `AppEvent::Notice { msg_id: MsgId, kind: NoticeKind, tag }` | at most once per kind per message, arrived never followed by not there |
+| Notices, `28bc0012-…` | `msg_id(4) kind(1)` × up to 48, newest first, kind 13 or 14 |
+| the plaintext's flags | bit 0 address, bit 1 greater, bits 2-4 attempt, 5-7 zero; payload version 3 |
+
+**Then three parts, each in its own checkout:**
+
+| part | owns | depends on | stub |
+|---|---|---|---|
+| A, the protocol | `bark-proto`, `bark-node`, `bark-driver`, `bark-sim`, `scenarios/` | the interface | none |
+| B, the node's link | `bark-link`, `bark-fw` (all of it, `bark-fw/README.md` too), `bark-cli` | the interface | none: `AppEvent::Notice` exists, and its host tests drive `logic/notices.rs` directly; the bench lines are checked on boards after A |
+| C, the payload and the app | `bark-app-layer`, `bark-app`, `site/` | nothing of A or B | the fake node (`test/fake_node.dart`) serves Notices as the table says |
+
+No file is in two parts. `docs/status.md`, `README.md`, `DEVELOPING.md` and the note are
+the coordinator's. Merge order: interface, A (the simulations then run on it), B, C;
+B and C may land in either order, as each is tested against the contract above. Each part
+runs what CI runs (`.github/workflows/ci.yml`) before it is offered.
+
+### 5. Tests
+
+**Each rule of step 1, and its test.** Core tests in a new
+`bark-proto/src/node/relay/tests/notices.rs` on the harness of `tests.rs`, unless a
+place is named.
+
+| rule | test |
+|---|---|
+| the frame: 21 B, both kinds, 19.52 ms and 253.76 ms; rejected at another length, `home` 13-15, another format; 13 and 14 not reserved, 18 reserved | `wire.rs` tests, the `round_trip` list and `reserved` |
+| the ask kept: decode then encode, through `Message`, `Queued::message`, a held page, `Send` | `wire.rs`, `send_queue.rs`, `tables/delivery.rs`, `bark-node/src/carry.rs`, `bark-link` tests; `MsgId::of` differs with the ask (`ids.rs` `every_field_counts`) |
+| every rule reading a position ignores the ask | a route test: the same search with and without the ask, the same hops |
+| the notice's ID: XOR by byte, its own inverse, three IDs apart | `ids.rs` |
+| the record: done; notice forward only; kept | `tables/records.rs` |
+| an arrived notice goes hop by hop to the origin, once, `AppEvent::Notice` with the tag | a line of four relays |
+| no ask: nothing anywhere | the same line |
+| begun at the origin: no frame; to the node itself: nothing | two tests |
+| a delivery to a sleepy node: begun at the holder at its ACK; a refusal or a seen answer begins none | the sleepy-node harness (`tests.rs` holders) |
+| two copies by two paths: each begins one; the second goes no further | a ring |
+| a sleepy parent: held in the delivery queue, goes in the window, not dropped by age, dropped when the node leaves the heard table; not heard beat: dropped | the sleepy-node harness |
+| a notice taken in a sleepy node's window keeps it listening a hand-over more | `tests/watch.rs` |
+| refused: waits the told wait, goes to the parent again, and an untried neighbour that arrives meanwhile never takes it | a line with a third neighbour added |
+| unanswered: counted against the parent, dropped once it is demoted or gone | a line, the parent silenced |
+| admission: the regular room and the bucket, never a hop place, not the gate; refused without room | `tests/queue.rs` |
+| the gate counts it toward its parent; chosen as one that travelled no hop; none chosen while closing | `tests/queue.rs`, `tests/timing.rs` |
+| the age: a message for a node dropped at 600 s, with a not-there notice if it asks; under way: when that hand-over ends; D186's wait: not by age; `next_wakeup` at the age | `tests/gave_way.rs` |
+| a full queue: a message for a node takes the oldest held return or notice, else is refused | `tests/queue.rs` |
+| an arrived notice ends a waiting not-there notice and takes its place; a not-there never follows an arrived one | the sleepy-node harness |
+| none begun: record gone, no parent or sender, the count cap, the wrong-hop cap, a flush's hand-on, a relay's refusal | one test each |
+| a queued notice keeps its record (`record_place`) | `tests.rs`, a full record table |
+| an install keeps the notices queued and held and the records' notice; a time away past the TTL begins none | `relay/reboot.rs`, `bark-proto/tests/put_back.rs` |
+| a notice page: both kinds, torn, layout 1 refused; tables of layout 4 keep nothing | `bark-node/src/carry.rs`, `tables.rs` |
+| sizes unchanged | `tables/mod.rs` `table_sizes` |
+
+**The simulator**, before anything reaches `main` (step 6): the trial's worlds, the
+district (`review-s4-small.toml`, 6 300 s, seeds 1-3) and 16 km² (`walkers-16km.toml`,
+seed 1), at most 8 runs at once. The real code asks only
+for texts, which the trial did not in its first runs, so the shares are compared with
+its texts-only variants:
+
+| figure | the note | within |
+|---|---|---|
+| delivered texts with an arrived notice at the sender's node | 0.86, 0.77 | ± 0.02 |
+| arrived notices for texts not delivered | 0 | exactly |
+| delay from arrival: median, 9 in 10 | 122 / 295 s, 129 / 393 s | ± 20 % |
+| notices and their ACKs, of all airtime | about 1.65 % *(estimated)* | 1.4 to 1.9 % |
+| delivered share and latency, against `main` | unchanged | the seeds' spread, 74 to 128 s for the 90th |
+| district at 23 texts a day, 8 seeds: texts not delivered; senders told; median to it | 636; 184; 714 to 933 s by run | ± 10 %, ± 15 %, ± 20 % |
+| not-there notices for delivered texts, the runs without nodes away | 107 of 961, 11 % | ± 3 points |
+| messages dropped or refused for a full delivery queue | 0 | exactly |
+
+The 28 km² city runs (`s4-capacity.toml`, ×1 and ×3) only once the district agrees,
+for their cost, about 5 GB each. D315's runs of homes (`bark-sim/src/homes.rs`) are
+repeated too: a mail item held for a sleepy person is now dropped at the age and comes
+again in a later round, so the share of mail read may move a little; it is compared
+with D315's figures, not assumed.
+
+**The firmware's host tests**: `logic/notices.rs` (48 newest first; a pairing's across
+its links; the guest's dropped with its link and never the next guest's; a record that
+changes hands emptied; the mailbox's, the bench's and an unknown tag reach none);
+`bark-link` (4 entries in 20 bytes, 48 in 244, empty); `logic/bench.rs` (`text` asks,
+the `bench: notice` line); `uf2.py --stack` and `image.py size` on the release build.
+
+**The app's tests**: `app_layer_test` (the vectors, bits 5-7 refused); `link_test`
+(Notices, `msgId` with the ask); a new `notices_test.dart` (read at a link and by
+notification; arrived marks every attempt and stays; not there on the newest attempt
+gives "Not picked up", on an older one nothing); `messenger` and `given_back_test`
+(Send again: the parts not arrived, the same `sent`, one attempt above the highest,
+the address where it fits and `sentMine` unchanged, none past 7; the ask on texts
+alone); the receiver's test (a repeat neither shown nor notified nor new to
+`itemCame`); `contacts_test` (the migration; a card of another version not written
+to); `message_file_test` (`bark.json` 7); `screens_test` and `l10n_test` (the marks,
+the tooltips, the help, three languages).
+
+**Boards and a phone** (step 6), with `forget` first and versions from 1
+(`bark-fw/bench/`):
+
+| case | from where | shows |
+|---|---|---|
+| a text between two pocket nodes through the house relays | each phone writes to the other; and the console's `text` on each pocket board | `bench: notice id=… kind=arrived` on the sender; the relays' `Forwarded`/`ReturnedToParent` lines for the notice ID; two checks in the thread, tooltip "Arrived at their node" |
+| the receiver away more than 10 minutes | the receiving board in the closed metal jar (`bark-fw/README.md`) 12 minutes, the sender writes meanwhile | the holder's `Dropped { … QueueExpired }`, `kind=not-there` on the sender, "Not picked up" with Send again; after Send again, two checks and one text at the receiver |
+| the sender back after more than 10 minutes out of reach | the sending board in the jar 12 minutes, then a text | either two checks or one; a `Dropped { … ReturnUnheard }` at the first relay where the burst's relay took it; never a false mark |
+| the sender changed anchor | the sending board carried to another relay's reach after sending | the notice held at the old anchor; one check if it never hears the node beat |
+| a Send again whose first copy arrived, shown once | `phone_steps`' **receive** step: a board sends Bench friend's text sealed at attempt 0, then at attempt 1 | one text on the phone, one notification |
+
+### 6. Risks
+
+1. **Where the code re-encodes `dst_pos`**, which loses the ask and so changes the
+   message's ID: `send_queue.rs:150`, `tables/delivery.rs:150` (`Queued::message`
+   through `Message::new`), `bark-node/src/carry.rs:97`, `:181` (the page's ID check
+   then refuses it: a message silently gone after an install), `bark-link`
+   `Send::decode` (the node would name another ID than the app's in Given back and
+   Notices). `DstPos` removes the cause; the tests above prove each.
+2. **What assumes the delivery queue keeps stale messages**: `places`, `room_at`,
+   `make_room` (`tables/delivery.rs:294-334`); the set-aside message's wake-up
+   (`forward.rs:1913` `room_for`, `relay/delivery.rs:351` `feed_wakeup`), which now waits
+   for an age drop; `arrive` (`forward.rs:1477`) and `wait_for` (`:1597`); the simulator's
+   `QueueExpired` counting (`texts.rs:402`, `metrics.rs:758`). The timer loop asserts
+   that a timer is not due after it ran (`relay.rs:928`): `expires_at` must skip the
+   delivery under way, or it fires forever.
+3. **The sleepy node's own message**: its record's parent at the first relay is the
+   sleepy node, so its notice goes back only through a holder that hears its beat; a
+   relay that took it after a burst drops it, measured as two fifths of the arrived
+   notices lost. That is the rule, not a fault. `record_place` must protect the record a
+   queued notice is routed by, or a busy relay evicts it and drops the notice.
+4. **The inbox's set-aside rule**: a held return or notice counts as a place a
+   message for a node may take, as a held return does today; a DATA is still taken only
+   for a place beyond the one a set-aside message waits for (`forward.rs:1240-1246`).
+5. **The kept page has no spare byte**: `CHECK` is byte 255 of 256, so the notice's
+   marks take `AT`'s bits and the layout moves to bits 6-7.
+6. **Counting notices as returns**: `Kind::Return` serves both; `relay.rs:809`,
+   `Trace::ReturnedToParent` and the simulator's return figures must tell them apart.
+7. **RAM and stack**: Notices take 2 160 B of static RAM, so the stack falls from
+   45 432 B to about 43 270 B against its floor of 24 576 B (`core-interface.md`,
+   Memory; `bark-fw/README.md`, "Tasks and the stack"); the core's tables keep their
+   sizes if `DstPos` and the kind fit `Message`'s and `Queued`'s padding, else
+   `Outgoing` grows 8 B, 103 entries, 824 B. `notice::heard` holds a `Take` as
+   `forward.rs:1024` `data` does, so the deepest step is unchanged.
+8. **Image size**: 33 of the budget's 40 blocks (`docs/status.md`, 2026-12-16), a block
+   15 808 B. The frame, `notice.rs` and the Notices value are estimated at 6 to 10 KB,
+   one block; `image.py size` in CI fails past 40.
+9. **The app**: version 3 alone means an app of this release writes to nobody on
+   version 2 and reads nothing from them; with the migration, every bench phone must
+   take this release before anyone texts. D315's `itemCame` counting and the 24 places
+   depend on the receiver's repeat test returning false.
+
+### 7. Pages to change when built
+
+The list under "The pages people read" holds, with these added:
+
+- `README.md`, "No delivery receipts": the bullet says the app shows two checks when
+  their node has taken a text, and one check does not mean it is lost.
+- `site/manual.html`, the bullet "Arrival is not promised" (with `sv/`, `uk/`).
+- `site/manual.html`, the homes section: the sentence of "The owner on the cost".
+- `DEVELOPING.md`, "Layout": "nothing the network has taken is dropped for its age" is
+  no longer true of a message waiting for a sleepy node.
+- `docs/status.md`: the row above, and the next one, a text to a node out of reach
+  now dropped at 10 minutes with its sender told where it asked.
+- `bark-app/README.md`, the phone steps' **send** step: "The network says nothing of
+  arrival" becomes the arrived notice the script can read.
+- `bark-fw/README.md`: the `text` row and the `bench: notice` line (step 3 above), the
+  Notices characteristic among the phone link's values, the static RAM and stack
+  figures once measured.
+- `bark-cli/README.md`: the `notice` lines of `messages`.
+- `docs/core-interface.md`: `AppCommand::Send` carries the ask in `dst_pos` as a
+  `DstPos`, as "Gaps" below says.
+
+### Gaps found in planning
+
+- **A home's version.** "The payload", Forms: a home whose summary says another version
+  "is not ... fetched from, until it says 3". Only a fetch brings a summary, so that
+  wait never ends; and a version-3 fetch is dropped by a version-2 home, so no summary
+  can say 2 anyway. Smallest correction: drop "nor fetched from" and the home's half of
+  the rule, and `homeReads` with it.
+- **`contacts.json`** is missing from the versions table (step 1, "Versions"): the card
+  rule needs the stored contacts marked as reading 3, which raises it from 2 to 3.
+- **`core-interface.md`** says the ask is "the lowest bit of `dst_pos`" given to
+  `AppCommand::Send`, where the core's `Position` cannot hold it: it should say the
+  command carries `dst_pos` as the wire bytes, ask included.
