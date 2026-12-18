@@ -66,20 +66,27 @@ that also holds the plan:
 
 ## Versions
 
-Release 54 is the first that goes to people outside the project. From it on, an older
-node or app may meet a newer one for real, and nodes update themselves over the mesh
-while a phone updates only when its owner acts.
+No release has gone to anyone outside the project yet (2026-12-18): every board and
+phone is updated together, and no change has to be one an older node or app can
+follow. Write the release's number here when the first one does go out. From it on, an
+older node or app may meet a newer one for real, and nodes update themselves over the
+mesh while a phone updates only when its owner acts.
 
-- A change an older node or app cannot follow goes out in two releases: the first
-  understands the new form and does not send it, the second sends it once the first
-  has spread (`docs/compatibility-2026-11-22.md`). It raises the version of what it
-  changes in the same commit: the format of packets on the air, the phone link, a
-  layout of stored data.
+In force now:
+
+- A change raises the version of what it changes in the same commit: the format of
+  packets on the air, the phone link, a layout of stored data.
 - The phone link's version is raised with every change to its table of
   characteristics, of which a bonded phone keeps a copy, and each side's `oldest` is
   the oldest version it still serves.
 - The firmware image's version and the app's build number order builds and rise with
   each release.
+
+From the first release that goes out:
+
+- A change an older node or app cannot follow goes out in two releases: the first
+  understands the new form and does not send it, the second sends it once the first
+  has spread (`docs/compatibility-2026-11-22.md`).
 - A review of a packet, a link value or a stored layout asks whether an older side
   can follow it.
 
