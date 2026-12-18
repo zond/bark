@@ -163,7 +163,7 @@ and its characteristics in the order of this table, `000f` unused:
 | | | read, notify | id(6) status(25), empty when none | 0, 31 |
 | Phones | `28bc0011-…` | write | 0 then slot(1) to read from; 1 for a code; 2 then number(2) what(1) code(3) to remove | 2, 1, 7 |
 | | | read | next(1), then per record number(2) flags(1) day(2) tag(1) name_len(1) name(0–32) | 1–244 |
-| Notices | `28bc0012-…` | read, notify | msg_id(4) kind(1) for each of up to 49, newest first, kind 0 arrived, 1 not there; empty when none | 0, 5–245 |
+| Notices | `28bc0012-…` | read, notify | msg_id(4) kind(1) for each of up to 49, newest first, kind 13 arrived, 14 not there; empty when none | 0, 5–245 |
 
 Positions and IDs are in the radio's encodings
 ([positions on the wire](protocol.md#positions-on-the-wire),
@@ -316,9 +316,10 @@ one's as the node does, and tells the person why:
 
 The person may give up a message given back for any reason.
 
-**Notices.** When the node is told by a notice what became of a message
-of its application's ([notices](protocol.md#notices)), it puts the
-message's ID and the notice's kind first in Notices for the phone the
+**Notices.** When the node is told by an arrived or a not-there notice
+what became of a message of its application's
+([notices](protocol.md#notices)), it puts the message's ID and the
+notice's kind, as on the air, first in Notices for the phone the
 record's tag names, and notifies it. Notices keeps as many entries as one
 read returns: a read carries the MTU's 247 bytes less 1 (Vol 3 Part F
 §3.4.4.4), so 49 of 5 bytes; a notification at the default MTU carries
@@ -336,16 +337,16 @@ text and text part a person writes to a contact, and for no other
 message: not a fetch, a reaction, a card or a home
 ([positions on the wire](protocol.md#positions-on-the-wire)).
 
-- **Arrived.** It marks as arrived each message whose ID comes with
-  arrived, earlier attempts of a text sent again included, even one given
-  back for no way or told not there; that mark stays, whatever comes
-  after. It shows a sent text arrived, at their node, or at their home for
-  a text that went to a home, once every part has, and how many parts have
-  while only some have.
-- **Not there.** A part told not there and not arrived it shows as it
-  shows one given back for no way, and offers it again on the person's
-  word in the same way (Given back, above; [the payload](#the-payload),
-  Sent again).
+- **Arrived.** It marks as arrived each message whose ID comes with an
+  arrived notice, earlier attempts of a text sent again included, even one
+  given back for no way or told by a not-there notice; that mark stays, whatever
+  comes after. It shows a sent text arrived, at their node, or at their
+  home for a text that went to a home, once every part has, and how many
+  parts have while only some have.
+- **Not picked up.** A part of the newest attempt that a not-there notice
+  names, and not arrived, it marks "Not picked up" and offers Send again on the person's
+  word ([the payload](#the-payload), Sent again). A not-there notice for
+  an attempt already sent again changes nothing shown.
 
 Otherwise it shows the text as sent, never as lost: notices are sometimes
 lost. In the simulator about one delivered text in seven, and one in four
@@ -827,7 +828,7 @@ its card and its address change nothing. Payloads are not padded.
   choice, and a text the node's first hop took is sent again only when the
   person says so (roadmap D126). One given back busy or for no neighbour
   never left the node, and the app offers it again ([sending](#sending)).
-- **Sent again.** A text given back for no way, or told not there, is sent
+- **Sent again.** A text given back for no way, or marked not picked up, is sent
   again on the person's word ([sending](#sending), Given back, Notices):
   those of its parts not known to have reached the node they are addressed
   to, each with the same records and `sent`, its attempt one higher,
@@ -934,6 +935,11 @@ their last fetch said they are (roadmap D315).
   once its round's places are used, waits for the next fetch.
 - A reply given back to the mailbox as busy or for no neighbour goes
   again; one given back for no way does not.
+- A reply that the person's owner drops after the delivery TTL
+  ([delivery queue](protocol.md#delivery-queue)) comes again in a later
+  round: after the app's 10 minutes for a place not come, or at worst
+  after 6 hours when it was the round's last (When the app fetches,
+  below).
 
 A fetch taken under a removed key ([pairing](#pairing)) is answered by its
 summary alone: no item, none remaining, the owner's bit clear, outcome 5,
@@ -1030,7 +1036,7 @@ keeps it and its latest fetch's round. The app fetches when:
 | | why |
 |---|---|
 | where its mail should go has not changed for 10 minutes and differs from the address its latest fetch named, the phone in reach; with no fetch sent, or after a link to its home, which ends the home's round, every address differs | the person has stopped somewhere: the mail at home comes there, and what arrives next follows. While the person moves, from relay to relay, the app fetches nothing: a fetch would name an address about to be left. A node that keeps changing between relays without resting 10 minutes at one fetches by this rule only when it does rest. 10 minutes is a choice: fetching after 1 minute read one point more of the mail for 4 more fetches a day (`docs/mail-by-itself-2026-12-17.md`) |
-| the phone is in reach again after 10 minutes or more in which the node it used had no address or no live neighbour, or it used no node and found none to use | what was sent on meanwhile may have waited longer than the delivery TTL, 600 s, the least time the network keeps what it holds for a node ([nodes](protocol.md#nodes)). Time apart from a node that stayed in the mesh does not count, as that node kept what was sent on. The app sees Status only while linked: linking again after time apart, it cannot tell whether the node was out of reach meanwhile, and counts none |
+| the phone is in reach again after 10 minutes or more in which the node it used had no address or no live neighbour, or it used no node and found none to use | what was sent on meanwhile may have waited longer than the delivery TTL, 600 s, the longest the network keeps a message it holds for a node ([delivery queue](protocol.md#delivery-queue)). Time apart from a node that stayed in the mesh does not count, as that node kept what was sent on. The app sees Status only while linked: linking again after time apart, it cannot tell whether the node was out of reach meanwhile, and counts none |
 | the app starts, the phone in reach, and its latest fetch is 10 minutes old or more, by its `sent` | the app knows nothing of the time it did not run |
 | a place of the live round has not yet come, 10 minutes after a higher place came or after a summary whose count includes it | its reply is most likely lost, as a round's replies go one after another; the home sends it again only in a later round. 10 minutes is a choice: a reply may take longer (below), and one that comes later still opens under the round kept |
 | 24 of the live round's places have come, once any of its items was new to the app | the app learns that a place is used only when its reply comes, so a count below 32 lets any of the last eight call for the next fetch, where waiting for the 32nd would hang on one lost reply. 24 is a choice; its cost is that the items still on their way are sent again in the next round. A round that only repeats what the app has calls for no fetch |

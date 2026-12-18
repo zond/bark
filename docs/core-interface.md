@@ -222,16 +222,16 @@ codes are those of the phone link's Given back (spec "Sending"):
 
 The driver hands the event to the sender the tag names, which may offer the message again
 or give it up. Busy or for no neighbour the core forgets the origin's record, so the same
-message offered again is new to it. After a no way it keeps the record, marked arrived, so
+message offered again is new to it. After a no way it keeps the record, marked done, so
 that a copy of the message still searching ends there (spec "Return to parent"); the same
 message offered again is given back at once, no way, with nothing sent. A message given back
 for no way goes again only as a new message with another ID, as the relays that searched
 for it keep their records too (spec "Message records").
 
 The node tells its application what became of a message of its own that asked as
-`AppEvent::Notice` with the message's long ID, the notice's kind, arrived or not there, and
+`AppEvent::Notice` with the message's long ID, the notice's kind, 13 arrived or 14 not there, and
 its `tag`, when a notice ends at the origin (spec "Notices"): at most once for each kind,
-never a not there after an arrived, and for a message whose notice never comes, never. The
+never a not-there notice after an arrived one, and for a message whose notice never comes, never. The
 driver hands it to the sender the tag names: the firmware puts the ID and kind in that
 phone's Notices (spec "Phone link", Sending).
 

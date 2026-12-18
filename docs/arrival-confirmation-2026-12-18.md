@@ -1,9 +1,11 @@
-# Telling the sender a text arrived, 2026-12-18
+# Telling the sender a text arrived, or was not picked up, 2026-12-18
 
 **An approved change, roadmap D316.** The owner agreed parts of the proposal below in
 conversation on 2026-12-18, each marked *agreed*, chose the frame on 2026-12-18, and
 approved it on 2026-12-18: "Yes, continue with the confirmation message through the
-protocol steps please." Nothing under "Measured and not taken" or "Not proposed" is part
+protocol steps please." The same day the owner added the second kind of notice and the
+drop after the delivery TTL: "let's add the nack after 10 minutes to the arrival notice
+spec." ("Step 1 again"). Nothing under "Measured and not taken" or "Not proposed" is part
 of it. The measurements that led to it are kept. The change is made in the order
 `AGENTS.md` sets ("Changing the protocol"), and each step is marked below as it is done
 ("The work"). Terms are the specification's (`docs/protocol.md`, "Message records",
@@ -24,7 +26,8 @@ traffic.
 ## The proposal
 
 As proposed and approved. It calls the frame a confirmation; the specification calls it an
-**arrival notice**, as "confirm" already names the app's confirming of an inbox item.
+**arrived notice**, one of two kinds of **notice**, as "confirm" already names the app's
+confirming of an inbox item.
 Where this part and "The work" differ, "The work", step 1, governs: among others the
 time Arrived is kept, how many IDs it holds, the wait a refusal tells, and the payload's
 versions.
@@ -334,7 +337,7 @@ The steps of `AGENTS.md`, "Changing the protocol", each marked with its date whe
    hash it encoded again, so that the bit would be lost; the record's mark in
    `tables/records.rs`; the beginning at the arrived hand-over and at a delivery, and the
    way back, in `node/relay/forward.rs` and `delivery.rs`; what the install keeps in
-   `bark-node` (`tables.rs`, `carry.rs`); the event and Arrived in `bark-fw` and
+   `bark-node` (`tables.rs`, `carry.rs`); the event and Notices in `bark-fw` and
    `bark-link`; the attempt in `bark-app-layer/src/plain.rs`; the app's marks, Send
    again and the receiver's test in `bark-app/lib`; the simulator on the real code. The
    trial on branch `e2e-ack` (`bark-proto/src/node/relay/confirm.rs`, its `node`
@@ -359,53 +362,70 @@ each with the alternative.
 
 | | today | will be |
 |---|---|---|
-| a frame kind | 13, 14 and 18 to 63 reserved | 13, the **arrival notice**: first(1) format(1) dst_hop(6) src_hop(6) home(1) id(6), 21 bytes, 19.52 ms at the shortest preamble, 253.76 ms at the long; `home` the sender's home channel, where the ACK goes, 0 to 12, else rejected; `id` the long ID of the message that arrived. 14 and 18 to 63 reserved |
+| a frame kind | 13, 14 and 18 to 63 reserved | 13, the **arrived notice**, and 14, the **not-there notice**, each first(1) format(1) dst_hop(6) src_hop(6) home(1) id(6), 21 bytes, 19.52 ms at the shortest preamble, 253.76 ms at the long; `home` the sender's home channel, where the ACK goes, 0 to 12, else rejected; `id` the long ID of the message it tells of. 18 to 63 reserved. The kind is a value of the first byte, which tells every frame apart, not a spare bit of `home`, which would give that byte two meanings |
 | DATA `dst_pos` | low five bits zero, ignored by a reader | its lowest bit, the **ask**, set by the origin's application, asks for a notice; never changed on the way; the other four zero, ignored. Every rule that reads `dst_pos` as a position ignores the ask. In a spare bit of `dst_pos`, not a header byte: chosen in the proposal, no fault found |
 | the message ID and the long ID | hashes of `dst_pos ‖ dst_id ‖ payload` | the same, over `dst_pos` as the DATA carries it, the ask included. (The code hashes the position encoded again, so it must keep the bit; step 4) |
-| the long ID | kept in a node's tables, never sent | sent in an arrival notice, and nowhere else |
+| the long ID | kept in a node's tables, never sent | sent in a notice, and nowhere else |
 | the format | 1; a node speaks format 1 alone; the bench build's test byte 0x22 | 2. A node speaks format 2 alone, byte 2; the bench build's test byte 0x23, formats 3 and 2 |
-| the record | arrived among its fields | gains **noticed**: a notice of the message began here, was passed on from here or ended here; a node sends at most one for a message. A bit of the record's flags byte, which an install's reboot keeps. A notice changes nothing else in a record: arrived stays as today, so a forged notice can neither end a search nor take away a "no way" |
-| the ACK of a notice | | an ordinary ACK. A notice's own ID is its message's long ID with every bit flipped, and its ACK carries the 32-bit part, so the node's tables tell it apart from its message. *Settled here, for review*; the trial's mask was an arbitrary constant |
+| the record | **arrived** among its fields: this node owns the destination, or the node took the message from it, or (at the origin) it gave the message back for no way | **arrived** renamed **done**, the same meaning: this node is finished with the message, and a later copy is only ACKed (in the code `Record::arrived()`, `set_arrived()`, `ARRIVED` in `tables/records.rs`, and their callers in `relay/forward.rs` and the tests). It gains **notice**, two bits of the flags byte, which an install's reboot keeps: none, not there or arrived, the last notice that began here, was passed on from here or ended here. It only moves forward, none to either kind and not there to arrived; a node begins, passes on or ends a notice only if it moves its record so. So a node sends at most one notice of each kind for a message; an arrived notice still follows a not-there one, never the reverse. A notice changes nothing else in a record: done stays as today, so a forged notice can neither end a search nor take away a "no way" |
+| the ACK of a notice | | an ordinary ACK. A notice's own ID is its message's long ID with each byte XORed with the kind, 13 or 14, and its ACK carries the 32-bit part, so the node's tables tell the message and its two notices apart. *Settled here, for review*; the trial's masks were arbitrary constants |
 
-**Who begins** (spec "Notices"):
+**Who begins an arrived notice** (spec "Notices"):
 
 | case | will be |
 |---|---|
 | a DATA without the ask | nothing, anywhere |
-| the node the message is addressed to (`dst_id`) takes a hand-over of it, forward, return or delivery, by an ACK that takes it | the node that handed it over begins, as that ACK comes: the moment its record is marked arrived today, or, at a holder, the record arrived already by owning |
-| a holder whose record of the message is gone by the delivery (the delivery queue outlives it) | begins nothing. *Settled here, for review*; the alternative keeps the parent in the delivery queue's entry, 7 bytes more each |
+| the node the message is addressed to (`dst_id`) takes a hand-over of it, forward, return or delivery, by an ACK that takes it | the node that handed it over begins, as that ACK comes: the moment its record is marked done today, or, at an owner, the record done already by owning |
+| an owner whose record of the message is gone by the delivery (the delivery queue outlives it) | begins nothing. *Settled here, for review*; the alternative keeps the parent in the delivery queue's entry, 7 bytes more each |
 | the beginning node is the origin | the notice ends where it begins: the application is told, no frame sent |
 | the origin's application sends to a contact on the node itself | nothing: no second check |
-| a refusal (a full inbox, an application that takes no messages, D307, no budget) or a seen answer | nothing begins |
-| the message arrives twice, by two paths | each node that hands it to the addressed node begins one, true each; where they meet, at a record noticed already, the second is taken and goes no further. *Settled here, for review* |
+| a refusal (a full inbox, an application that takes no messages, D307, no budget) or a seen answer | no arrived notice; at a sleepy node's owner the copy is then dropped at the delivery TTL with a not-there notice (below) |
+| the message arrives twice, by two paths | each node that hands it to the addressed node begins one, true each; where they meet, at a record whose notice is arrived already, the second is taken and goes no further. *Settled here, for review* |
 | no place for it where it would wait | never begun |
 | the node's own messages | a node never sets or clears the ask: it is set only by a phone through Send, never by the mailbox |
 | the app | sets the ask for every text and text part a person writes to a contact (forms 0 and 1 holding a text or text part record); not for a fetch, a reaction, a card or a home |
 
-**On the way back** (spec "Notices", "Return to parent", "Send queue"):
+**Who begins a not-there notice, and the delivery queue** (spec "Notices", "Delivery
+queue", "Receiving DATA", "Bounds", "Overload waits"):
+
+| | today | will be |
+|---|---|---|
+| a message for a sleepy node in a delivery queue | waits at least the delivery TTL; once **stale** it stays, and makes way for a new message at a full queue | dropped once it has waited the delivery TTL, 600 s, or when its hand-over under way then ends, asking or not, in a flush as at any other time. The stale rule goes |
+| who begins a not-there notice | | the owner that queued the message for its node, as it drops undelivered, for a message that asks, a message for another node that it holds or would hold in its delivery queue: at the age, or for want of a place (an owner that came to own a message queued to send on, with its queue full). A node whose record has gone or has neither a parent nor a sender begins none. No other loss begins one: the wrong-hop cap, the count cap, a flush's hand-on, a refusal by a relay |
+| a return or a notice held for a sleepy parent | stale like any | dropped by no age; a full queue gives up the oldest of them to a message for a node. A return is the sender's only word of no way, and an arrived notice waits past 1 100 s at the 99th percentile |
+| a message arriving at a full queue | takes the oldest stale message's place, else a held return's | takes the place of the oldest return or notice held for a sleepy parent; else a message for another node is refused |
+| a text waiting for a leaving neighbour (D186) | by the queue's rules of age and place | takes a place as any queued message, but is not dropped by age: its wait ends with the neighbour's next heartbeat or its entry |
+| a mail item a home sends on, dropped at the person's owner | stale, then gives way | dropped at the age, silently, as the mailbox's replies do not ask; it comes again in a later round: after the app's 10 minutes for a place not come, or at worst after 6 hours when it was the round's last (phone-link "Mailbox") |
+| a node that refuses every offer (a full inbox; an application that takes no messages) | offered once a ban for as long as it lasts | for a sleepy node, until the age, then dropped with a not-there notice; for a relay, unchanged |
+| an arrived notice where the not-there notice of its message waits | | ends that one, unless its hand-over is under way, and takes its place in a full queue |
+| the delivery TTL's row in Terms | "the network keeps what it holds for a node at least this long" | the longest the network keeps a message it holds for a node, and how long a relay keeps a sleepy node it has stopped hearing |
+| an install's reboot whose time away outlasts the TTL | the delivery queue kept, stale | its messages for nodes dropped |
+| the core | `next_wakeup()` includes when the oldest turns stale | when the oldest message for a node has waited the TTL |
+
+**On the way back** (spec "Notices", "Return to parent", "Send queue"); both kinds alike:
 
 | | will be |
 |---|---|
 | where it goes | routed as a return, the parent its only candidate; an untried neighbour never takes it forward |
-| a sleepy parent | held in the delivery queue under every rule of a return held for a sleepy parent, stated by reference |
+| a sleepy parent | held in the delivery queue under every rule of a return held for a sleepy parent, stated by reference: dropped by no age |
 | refused | waits the told wait and goes to the parent again. *Settled here, for review*; the trial told one ban |
 | unanswered | as a return: to the parent again, dropped once the failure leaves it demoted or out of the table |
 | in choosing what to send | counts as having travelled no hop; at the gate, as one queued for its parent; a node closing for a reboot chooses none, as for any packet, so nothing is added for it |
 | taking one it would pass on | only for a place: in the regular room with the bucket, as any packet to send on, never a hop place, not the gate; for a sleepy parent, a place in the delivery queue that a return held there would take. Else refused for want of room |
-| taking any other | taken, and it goes no further: at the origin, known by its record naming the application's sender; and where it ends, nobody told: no record, a record noticed already, a sleepy parent to which a return would be dropped, a record with neither parent nor sender (a message handed on after a flush, or released from a wait for a refuser) |
+| taking any other | taken, and it goes no further: at the origin, known by its record naming the application's sender; and where it ends, nobody told: no record, a notice that would not move the record forward, a sleepy parent to which a return would be dropped, a record with neither parent nor sender (a message handed on after a flush, or released from a wait for a refuser) |
 | a sleepy node in its window | a notice it takes keeps it listening a hand-over more, as a DATA does |
-| at the origin | it tells its application the long ID and the record's sender |
-| a reboot into a new image | keeps the records' noticed mark and the notices held or queued, each with its parent; any other reset loses them. *Settled here, for review*; the proposal kept only those held for a sleepy parent |
+| at the origin | it tells its application the long ID, the kind and the record's sender: `AppEvent::Notice` |
+| a reboot into a new image | keeps the records' notice and the notices held or queued, each with its parent; any other reset loses them. *Settled here, for review*; the proposal kept only those held for a sleepy parent |
 
 **The phone link** (spec "The service", "Sending", "Public nodes", "Versions"):
 
 | | today | will be |
 |---|---|---|
-| Arrived | none | `28bc0012-…`, read, notify: the IDs, 4 bytes each, of the phone's messages that arrived lately, newest first; empty when none. As many as one read returns: 247 − 1 = 246 bytes, 61 IDs; a notification at the default MTU carries the newest 5. Five lost parts when two three-part texts arrived while the phone was away |
+| Notices | none | `28bc0012-…`, read, notify: msg_id(4) kind(1) for each of the phone's messages lately told of, newest first, the kind as on the air, 13 arrived, 14 not there; empty when none. As many as one read returns: 247 − 1 = 246 bytes, 49 entries; a notification at the default MTU carries the newest 4. One list with a kind, not a second list, which would double the RAM |
 | whose | | the phone's own, by the record's tag as Given back's; a guest's while its link lasts |
-| kept | | in RAM only, across the pairing's links; any reboot empties it. 244 bytes for each of 8 pairings and the guest's link, 2 196 bytes, out of the 20 856 bytes the call stack has above its floor (`core-interface.md`, Memory) |
-| on a public node | Given back takes any link | Arrived too |
-| the app | | reads Arrived at every link and marks each message whose ID is there arrived, earlier attempts included, even one given back for no way |
+| kept | | in RAM only, across the pairing's links; any reboot empties it. 245 bytes for each of 8 pairings and the guest's link, 2 205 bytes, out of the 20 856 bytes the call stack has above its floor (`core-interface.md`, Memory) |
+| on a public node | Given back takes any link | Notices too |
+| the app | | reads Notices at every link and marks each message an arrived notice names arrived, earlier attempts included, even one given back for no way or named by a not-there notice; that mark stays. A not-there notice for the newest attempt of a part not arrived marks it "Not picked up" with Send again; for an attempt already sent again it changes nothing shown |
 | the link version, `oldest` | 4, 4 | 5, 5 |
 
 **The payload** (spec "The payload"):
@@ -413,7 +433,7 @@ each with the alternative.
 | | today | will be |
 |---|---|---|
 | version | 2, the only one | 3, the only one: bits 2 to 4 of the plaintext header's flags are the **attempt**, 0 to 7. The app and the home's mailbox write and read 3 alone; a contact whose card, or a home whose summary, says another version is not written to or fetched from until it says 3. On the bench every board and phone is updated together |
-| Send again, after no way | a new text, new `sent`; a receiver that had the first shows both | only the parts not known to have reached the node they are addressed to, each with the same records and `sent`, the attempt one higher, sealed in the form the contact takes now, to where a new text would go |
+| Send again, after no way or not picked up | a new text, new `sent`; a receiver that had the first shows both | only the parts not known to have reached the node they are addressed to, each with the same records and `sent`, the attempt one higher, sealed in the form the contact takes now, to where a new text would go |
 | the address in a part sent again | | by the rule for any message, where the part's words leave its 13 bytes free, which is all but a full part of a long text. It never counts as having told the contact the address: a receiver takes an address only from a message whose `sent` is newer than any it has heard from the sender (`bark-app/lib/contacts.dart`, `heard`), and a resend keeps its old `sent`; the next message carries it |
 | Send again's limit | none | offered while the attempt is below 7 |
 | `sent` | later than any the phone sent before | the same, but for a text sent again |
@@ -421,7 +441,7 @@ each with the alternative.
 | a reaction | names the text by its first part's `sent` | the same; it lands on the one text |
 | the home | keeps what reaches it | the same: two attempts that reach it are two items, shown once |
 
-**The app** (`bark-app`, spec "Sending", Arrived):
+**The app** (`bark-app`, spec "Sending", Notices):
 
 | | today | will be |
 |---|---|---|
@@ -429,20 +449,21 @@ each with the alternative.
 | the check's help | "The node has it and passes it on. The network does not say whether it arrives: if their node is off or has moved, it may never. It comes back if no way there is found." | "The node has it and passes it on. Two checks show it reached their node. One check does not mean it is lost: that news does not always come back. It comes back if no way there is found." |
 | arrived: help | | "Their node took it; their phone gets it when it connects." For a home: "Their home took it; they get it when they next get their mail." |
 | a text in parts | "2 of 3 sent" | two checks once every part has arrived; "2 of 3 arrived" while only some have |
+| not picked up | | a part of the newest attempt named by a not-there notice and not arrived: the mark "Not picked up", with Send again. Help: "A relay kept it ten minutes and their node did not take it. It may be off, full or elsewhere, and now and then the message reached them another way. Send again tries once more." A text to a home is never told not there, as a home is a relay and holds its own mail |
 | no notice | | the text stays "sent", as today; the app never says "lost" |
-| `bark.json` | 6 | 7: a text's attempt and its arrival |
+| `bark.json` | 6 | 7: a text's attempt and its notices |
 
 ### Step 2: the specification
 
 - `docs/protocol.md`: "Duty-cycled receive and the long preamble"; "Addresses";
-  "Message records" (noticed); "Delivery" (the window); a new section "Arrival notice", now "Notices",
+  "Message records" (notice); "Delivery" (the window); a new section "Notices",
   after "Sleepy nodes"; "Capacity and sizing"; "Updates over the mesh", the install;
   "What the protocol omits" (a listener; a forged notice); "Packet formats";
   "Positions on the wire".
-- `docs/phone-link.md`: "The service" (Arrived), "Sending" (Arrived; no way), "Versions"
+- `docs/phone-link.md`: "The service" (Notices), "Sending" (Notices; no way), "Versions"
   (5), "Public nodes", "The payload" (version 3, the attempt, the receiver's test, Sent
   again, unique payloads).
-- `docs/core-interface.md`: `AppEvent::Arrived`; the ask in `AppCommand::Send`; §5's row.
+- `docs/core-interface.md`: `AppEvent::Notice`; the ask in `AppCommand::Send`; §5's row.
 - `docs/node.md`: what an install keeps, layout 5.
 - `docs/roadmap.md`: D316; D10 and D126 marked superseded in part.
 
@@ -477,8 +498,7 @@ on 2026-12-18:
 ### Step 1 again: the not-there notice, 2026-12-18
 
 The owner added to D316 on 2026-12-18: "let's add the nack after 10 minutes to the
-arrival notice spec." Where this list and the step 1 above differ, this list governs; the
-names in it are the specification's from now on.
+arrival notice spec." Step 1's rows above now say the change with it.
 
 **Measured.** On branch `e2e-ack`, commits 992079ee to 72463c10, variant `drop600`
 (`bark-proto/src/node/relay/confirm.rs`, `expire_held`), against `drop`, which drops a
@@ -491,68 +511,43 @@ held text only when its queue needs the place; outputs in
 | texts not delivered, `drop` | 185, every one silent | 500: 495 silent, 5 given back for no way; 91 still queued at the end, a median 4 335 s |
 | texts not delivered, `drop600` | 252: 62 told not there (25 %), 1 given back | 523: 104 told not there (20 %), 3 given back, 416 silent |
 | from sending to not there at the sender's node, median and 9 in 10 | 719 to 933 s, 982 to 1 305 s by run | 772 s, 1 120 s |
-| silent texts that never reached a holder | | 362 of 416, 229 of them dropped at the wrong-hop cap |
-| texts delivered after more than 600 s at their holder, `drop` | 36 of 13 302 (0.27 %) | 62 of 17 503 (0.35 %) |
+| silent texts that never reached a delivery queue | | 362 of 416, 229 of them dropped at the wrong-hop cap |
+| texts delivered after more than 600 s at their owner, `drop`: an estimate of the loss | 36 of 13 302 (0.27 %) | 62 of 17 503 (0.35 %) |
 | not-there notices and their ACKs, of all airtime | 0.007 to 0.015 % by run | 0.013 % |
 | mean messages in a delivery queue | | 0.87, `drop`; 0.48, `drop600` |
 | arrived notices for texts not delivered | 0 | 0 |
+| delivered texts named by a not-there notice whose arrived notice never came, `drop600` | 14 of 13 186 | 12 of 17 437 |
+| texts not delivered / share of all messages delivered | 185 → 252; 97.8 → 97.4 % | 500 → 523; 96.2 → 96.1 % |
 
-The coordinator's 0.011 to 0.013 % airtime is the spread of the run means; the district's
-runs give 0.012, 0.015 and 0.007 %. The specification states 0.011 to 0.013 % as the
-means of the two worlds: district (4.4 + 6.3 + 3.5 s and 3.1 + 3.9 + 2.5 s of
-60 251 + 69 483 + 90 227 s) 0.011 %, 16 km² 0.013 %.
+The airtime the specification states, 0.011 % and 0.013 %, is each world's pooled mean:
+the district's 4.4 + 6.3 + 3.5 s of notices and 3.1 + 3.9 + 2.5 s of their ACKs in
+60 251 + 69 483 + 90 227 s; single runs give 0.007 to 0.015 %. These figures, and those of
+cost in the specification, are as measured on 2026-12-18; more runs (load ×2 and ×3,
+more seeds, nodes away for hours, a longer age) are under way and will replace them.
 
-**The change.**
+**The decision.** The rows of step 1 above are amended in place with the second kind and
+the drop at the age, so that a builder has one list. The words people read are in step
+1's app table and in "The pages people read" below.
 
-| | today | will be |
-|---|---|---|
-| the frame | an **arrival notice**, kind 13 | a **notice**, of two kinds: **arrived**, kind 13, and **not there**, kind 14, the same 21 bytes. The kind is a reserved value of the first byte, which tells every frame apart, not a spare bit of `home`, which would give that byte two meanings |
-| the section | "Arrival notice" | "Notices" |
-| a notice's own ID | the long ID with every bit flipped | the long ID with each byte XORed with the kind, so the two kinds of one message, and the message, are three IDs in every queue and in the ACK |
-| the record | **noticed**, one bit | **notice**: none, not there or arrived, two bits of the flags byte: the last that began here, was passed on or ended here |
-| the order | one notice per message per node | a node begins, passes or ends a notice only if it moves the record forward, none to either, not there to arrived: at most one of each kind per node, an arrived still passes after a not there (another copy may have arrived), no not there after an arrived. An arrived that reaches a node where the not there of its message waits ends that one, but for a hand-over under way |
-| where a not there begins | | at a node that drops undelivered a message for another node it holds in its delivery queue, or that would enter there: after the delivery TTL there; with no place in a full queue, at the owner that came to own it; at the count cap of 2 097 151 as it would deliver it or hand it on. Not where its record went while it waited, and not for a return or a notice held for a sleepy parent. Any other loss, as at the wrong-hop cap, or of a message handed on after a flush, whose record there has no parent, tells nobody |
-| how a not there travels | | as an arrived one: routed, admitted, held and taken by the same rules |
-| what a not there says | | the holder that kept it for a sleepy node gave that copy up, most often after ten minutes without the node taking it; not that the person cannot be reached |
-| the delivery queue's age | a message waits at least the delivery TTL; once **stale** it stays and makes way for a new message at a full queue | everything in it held for a sleepy node is dropped once it has waited the delivery TTL, or when its hand-over under way then ends: a message for a node, asking or not, and a return or a notice held for a sleepy parent. The stale rule goes; a full queue makes way only with a return or notice held for a sleepy parent |
-| a text waiting for a leaving neighbour (D186) | waits by the queue's rules of age and place | takes a place as a message for a node does, and is dropped by no age: its wait ends when the neighbour's heartbeat tells another role or its entry goes |
-| a mail item sent on that waits | stale, then gives way | dropped at the TTL, silently; its home keeps it |
-| the delivery TTL's row | "the network keeps what it holds for a node at least this long" | how long a holder keeps a message for a sleepy node, and a relay a sleepy node it heard |
-| an install's reboot whose time away outlasts the TTL | the delivery queue's messages kept, stale | dropped, as any that waited the TTL |
-| the core | `next_wakeup()` includes when the oldest turns stale | when the oldest has waited the TTL |
-| the core's event | `AppEvent::Arrived(long ID, tag)` | `AppEvent::Notice(long ID, kind, tag)`: at most once for each kind, never a not there after an arrived |
-| the phone link | Arrived, `28bc0012-…`, msg_id(4) each, 61 | **Notices**, the same UUID, msg_id(4) kind(1) each, kind 0 arrived, 1 not there, up to 49 = ⌊246 / 5⌋ newest first; a notification at the default MTU carries 4; 245 bytes per value, 2 205 in all. One list with a kind, not a second list, which would double the RAM for a value that is rare |
-| the app | marks arrived | marks arrived as before, and that mark wins whatever comes before or after; a part told not there and not arrived is shown as one given back for no way, and Send again offers it on the person's word as for no way |
-| Capacity and sizing | arrived notices' airtime | a clause: not-there notices took 0.011 % and 0.013 % |
+### Step 3: the review of the not-there notice, 2026-12-18
 
-**Settled here, for review.**
+Two reviewers went over the change; the coordinator weighed their findings. Kept as
+sound: the kind as a value of the first byte, the IDs XORed per byte, the record's notice
+moving forward only, one list with a kind on the link, the stale rule's removal for
+messages, D186's exception, the queue's sizing. Corrected, on 2026-12-18:
 
-- Returns and notices held for a sleepy parent take the same age rule as messages: one
-  rule for the whole queue, no exception to state. The trial kept them; they go at the
-  parent's next beat, so one held a TTL has missed two beats.
-- A text waiting for a leaving neighbour is not held for a sleepy node and its wait ends
-  by the neighbour's heartbeat or entry, so it takes no age rule; the trial kept it too.
-- The count cap and the full queue at an owner that came to own a queued message begin a
-  not there, one clause; the trial did both. The flush's hand-on and the wrong-hop cap do
-  not: the message is no longer held, and past a flush the record has no parent.
-- The record field "arrived" (this node owns the destination, or the node took it from
-  this one) shares a word with the notice kind. A holder that drops a message at the TTL
-  keeps its record saying arrived, so a later copy is only ACKed, as when a stale message
-  made way before. To review: rename one of them.
-
-**Words people read**, once built:
-
-- the mark of a text told not there: "not taken: their node was not heard"; for a home,
-  "not taken: their home was not heard".
-- its help: "The relay holding it for them heard nothing from their node for ten
-  minutes and gave it up. Their node may be off or elsewhere. Send again tries once more."
-- `site/manual.html`, "Writing and reading messages", after the "Found no way there"
-  paragraph: "If their node is not heard for ten minutes, the message comes back as
-  \"Not taken\". Tap **Send again** to try once more." And the table of what a mark means
-  gains a row: "\"Not taken\" under a sent message | Their node was off, away or out of
-  reach while a relay held the message. Tap **Send again** later."
-- `bark-app/README.md`, "A thread": "a text told not there shows as one given back for
-  no way, with its own words, and Send again".
+| finding | done |
+|---|---|
+| returns and notices held for a sleepy parent dropped by age: a return is the sender's only word of no way, and an arrived notice waits past 1 100 s at the 99th percentile | dropped by no age; a full queue gives up the oldest. The age is said once, in "Delivery queue"; "Bounds" refers; the repeat in "Sleepy nodes" cut; the Terms row, phone-link's "the least time", `bark-fw/README.md` and D316 made true |
+| a not-there notice began at the count cap too | one beginning: the owner that drops undelivered a message it holds or would hold in its delivery queue; none from a node whose record has no parent or sender; one dropped in a flush as any |
+| "a holder" sends it, though a holder is one that hears the node beat; "discarded"; bare "arrived" and "not there" as nouns; the link's kinds 0 and 1 | "the owner that queued it for its node"; "dropped"; "an arrived notice", "a not-there notice"; 13 and 14 on the link as on the air |
+| the record's "arrived" shares the word with the notice | renamed **done** in the specification and `core-interface.md`; the code names for the builders in step 1 |
+| a refused delivery at a sleepy node now ends at the age with a not-there notice, which "Notices" and "An application that takes no messages" denied | both say so |
+| what a not-there notice says was too strong and its false case unmeasured | the owner dropped this copy after ten minutes in which the node did not take it; not that the node was not heard, not that the message did not arrive (14 of 13 186 and 12 of 17 437 delivered texts were also named by one), not that the person cannot be reached |
+| the cost given as an estimate only | measured: texts not delivered 185 → 252 and 500 → 523, delivered share 97.8 → 97.4 % and 96.2 → 96.1 %, beside the estimate; that the simulator has no node off for hours stated; D66 superseded in part, its why made true; D186's mark reworded |
+| "Notices" in a different order, with forward references | ordered: the ask, the two kinds and what each says, where one begins, the record, the ID, the way back, taking one, losses and figures; the editor's sentences taken |
+| the app's words and a not-there notice for an attempt already sent again | "Not picked up", with Send again, for the newest attempt only; help and manual words in step 1 and below; the home line cut, as a home is a relay |
+| the note in two lists | step 1 amended in place; this section and "Step 1 again" keep the measurement and the decision; a dropped mail item's delay stated in phone-link "Mailbox" |
 
 **Step 2 for it**, done 2026-12-18:
 
@@ -563,11 +558,14 @@ means of the two worlds: district (4.4 + 6.3 + 3.5 s and 3.1 + 3.9 + 2.5 s of
   nodes" (a node gone dark); "Capacity and sizing"; "Updates over the mesh" (the time
   away past the TTL); "What the protocol omits"; "Packet formats" (kind 14); and every
   reference to the section.
-- `docs/phone-link.md`: Notices in place of Arrived; the app's two marks; Sent again
+- `docs/phone-link.md`: Notices, with a kind; the app's marks; Sent again
   after a not there.
 - `docs/core-interface.md`: `AppEvent::Notice`; the wakeup at the TTL; §5's row.
 - `docs/node.md`: the records' notices.
-- `docs/roadmap.md`: D316 extended; D66 superseded, D186 revised.
+- `docs/roadmap.md`: D316 extended; D66 superseded in part, D186 revised.
+- After the review (step 3 of it, above): "Receiving DATA" (case 1, done; an
+  application that takes no messages), "Return to parent", "Why the search finds a path";
+  phone-link "Mailbox"; `bark-fw/README.md`.
 
 ### Versions
 
@@ -598,6 +596,11 @@ change, and their new wording:
   reacts to it." becomes "Two checks come when their node, or their home, has taken it,
   often a few minutes later. One check most often means it arrived too: the news of
   arrival is sometimes lost."
+- After the "Found no way there" paragraph: "If their node does not take a message
+  within ten minutes, it is marked \"Not picked up\". Tap **Send again** to try once
+  more." The table of what a mark means gains a row: "\"Not picked up\" under a sent
+  message | Their node was off, full or elsewhere for ten minutes. Tap **Send again**
+  later."
 - "tap **Send again** to send it once more, as a new message, or **Cancel** to remove
   it." becomes "tap **Send again** to send it once more, or **Cancel** to remove it. If
   the first did arrive, they see it once."
@@ -608,8 +611,9 @@ change, and their new wording:
 - "a check, sent into the network, whose tooltip says the network does not say when it
   arrives, as it sends no such news; it only gives back what it cannot send (spec
   "Addresses")." becomes "a check, sent into the network; two checks, arrived at their
-  node or their home, once Arrived names it (spec "Phone link", Sending, Arrived). A
-  text without them has most often arrived too."
+  node or their home, once an arrived notice names it; "Not picked up", with Send again,
+  once a not-there notice names its newest attempt (spec "Phone link", Sending,
+  Notices). A text without a mark has most often arrived too."
 - "Send again sends the whole text as a new one, with new `sent` and so new IDs, as the
   relays that searched keep their record of the first; a receiver that did get the first
   shows both." becomes "Send again sends the parts not known to have arrived, with the
@@ -619,9 +623,11 @@ change, and their new wording:
 - The strings: `sentTakenHelp` as in step 1; `sentNoWayHelp`'s "Send again tries once
   more, as a new message" becomes "Send again tries once more; if the first arrived,
   they see it once"; new `sentArrived`, `sentArrivedHome`, `sentArrivedHelp`,
-  `sentArrivedHomeHelp`, `sentPartsArrived` as in step 1, with the Swedish and
+  `sentArrivedHomeHelp`, `sentPartsArrived`, `sentNotPickedUp`, `sentNotPickedUpHelp`
+  as in step 1, with the Swedish and
   Ukrainian.
 
 `docs/status.md`: the row "A protocol question; the hops are acknowledged and nothing
 end to end." becomes "A protocol question; the sender's node hears of arrival only
-where an arrival notice gets back (D316)."
+where an arrived notice gets back, and of a text not picked up where a not-there notice
+does (D316)."

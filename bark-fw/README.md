@@ -451,7 +451,7 @@ needs the chip.
 |---|---|
 | an image over the mesh | none taken, `no store this boot` (Updates, below) |
 | an image from a phone | a begin refused, 7, flash (spec "Updates from the phone") |
-| the mailbox | none: no phone makes the node its home, a write of one answered 0x80, not ready. The core is told that the application takes no messages (`docs/core-interface.md`, the inbox), so it refuses every DATA whose `dst_id` is the node's, and a phone's message to the node itself comes back no way (spec "Receiving DATA", An application that takes no messages). A message for the node is offered to it again about once a ban by its holder, or by a relay that has no other candidate, until it is dropped there as any message may be, stale at a holder when its place is needed or at the wrong-hop cap |
+| the mailbox | none: no phone makes the node its home, a write of one answered 0x80, not ready. The core is told that the application takes no messages (`docs/core-interface.md`, the inbox), so it refuses every DATA whose `dst_id` is the node's, and a phone's message to the node itself comes back no way (spec "Receiving DATA", An application that takes no messages). A message for the node is offered to it again about once a ban by its holder, or by a relay that has no other candidate, until it is dropped there as any message may be, at its owner after the delivery TTL or at the wrong-hop cap |
 | carried and tables | at a reboot what the core holds and its tables are lost, each message logged by its ID |
 | the discharge log | no samples kept |
 | the phone | told by Node's `faults`, bit 0 (spec "Phone link", The service), which a mailbox that stopped at an item not written sets too |
