@@ -16,6 +16,7 @@ import 'package:sodium/sodium.dart';
 
 import 'alerts.dart';
 import 'app_update.dart';
+import 'boot_clock.dart';
 import 'contacts.dart';
 import 'identity_file.dart';
 import 'installs.dart';
@@ -42,8 +43,9 @@ class AppModel {
   late final Messenger messenger;
   final DateTime Function() now;
 
-  /// A monotonic clock: time since the app started, which a wall clock
-  /// set back or on does not move.
+  /// A monotonic clock, which a wall clock set back or on does not move:
+  /// on the phone time since boot, sleep included ([bootClock]); by
+  /// default a stopwatch, which the tests' fake time moves.
   final Duration Function() mono;
   static Duration Function() _since(Stopwatch w) =>
       () => w.elapsed;
@@ -153,6 +155,7 @@ class AppModel {
         ..noted = (l) => debugPrint('bark ${logTime(l.at)} ${l.text}'),
       contacts: Contacts(FileStore('contacts.json')),
       now: DateTime.now,
+      mono: bootClock(),
       notifier: await PhoneNotifier.start(),
       releases: Releases(
         FileStore('release.json'),

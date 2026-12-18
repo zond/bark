@@ -44,6 +44,8 @@ dependencies:
   latlong2: 0.10.1
   # A clock the tests can move: the fetch rules' monotonic one.
   clock: 1.1.3
+  # CLOCK_BOOTTIME through libc (`lib/boot_clock.dart`).
+  ffi: 2.2.0
   universal_ble: 3.2.0
   emojis: 3.2.0
   flutter_localizations:

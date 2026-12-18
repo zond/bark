@@ -1081,11 +1081,17 @@ may let the phone sleep through a round's pause, so a round can start
 later than 15 s.
 
 The fetches the app makes by itself (The payload, Fetching by itself,
-below) run on the same Dart engine, with an ordinary timer: while the
-service runs, so do they, though Android may let a sleeping phone run a
-timer late, as with a round's pause. When the process is not running
-nothing is fetched, and the mail waits at the home until the next start,
-which fetches when the latest fetch is ten minutes old or more.
+below) run on the same Dart engine. Their waits count time since the
+phone booted, sleep included (CLOCK_BOOTTIME, `lib/boot_clock.dart`), so
+a wall clock set back or on moves none. With the screen off the phone
+runs no timer of the app's: a fetch that falls due waits for the next
+thing that wakes the app, a word from its node (a Status, a
+notification, a reply, the link coming or going) or the person opening
+it, each of which asks the rules and sets their timer again from that
+clock. The app holds no wake lock and sets no alarm for it. When the
+process is not running nothing is fetched, and the mail waits at the
+home until the next start, which fetches when the latest fetch is ten
+minutes old or more.
 
 Each new text notifies, with the system's sound and vibration, under the
 contact's name; a text in parts notifies once, at its first part, and

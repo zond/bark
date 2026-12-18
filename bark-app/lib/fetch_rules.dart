@@ -343,8 +343,6 @@ class FetchRules {
     return n;
   }
 
-  /// When the place missing longest, and not yet answered for, calls for
-  /// a fetch.
   /// When where the mail should go will have rested 10 minutes, if it
   /// differs from where the latest fetch named.
   Duration? get _movedAt {
@@ -353,6 +351,8 @@ class FetchRules {
     return _differs(_to, rest, n) ? at + settle : null;
   }
 
+  /// When the place missing longest, and not yet answered for, calls for
+  /// a fetch.
   Duration? get _missingAt {
     Duration? first;
     for (final MapEntry(key: p, value: at) in _known.entries) {

@@ -579,6 +579,10 @@ starts the rules afresh. Built so; the rules also take `ignore(why)` per reason,
   the node has not taken is dropped on the home's link (`Sending.fetchNeedless`).
   Everything a person sends, texts, reactions, cards and a home given, goes by
   `Contact.toward(now)`; a card's link time counts no later than its arrival.
+- On the phone the monotonic clock is CLOCK_BOOTTIME (`lib/boot_clock.dart`), as a
+  Stopwatch stops while the phone sleeps; no timer runs then either, so every event
+  from the link, and the app coming to the front, asks the rules and re-arms their
+  timer. No alarm and no wake lock.
 - Help and lines that said the person fetches (`homeHelp`, `connectionPairedHome`,
   `receivedMailboxHelp`) say the mail comes by itself, about ten minutes after a stop.
 
