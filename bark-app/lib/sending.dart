@@ -292,25 +292,20 @@ class Sending {
   /// The newest fetch the node has not taken: queued, being written, or
   /// given back to go again by itself. The app holds at most one (spec
   /// "Mailbox", When the app fetches).
-  OutFetch? get fetchUntaken => file.outbox
-      .whereType<OutFetch>()
-      .where(
-        (o) =>
-            o.state == OutState.queued ||
-            o.state == OutState.writing ||
-            o.state == OutState.givenBack && !o.noWay,
-      )
-      .lastOrNull;
+  OutFetch? get fetchUntaken =>
+      file.outbox.whereType<OutFetch>().where(_untaken).lastOrNull;
+
+  static bool _untaken(OutFetch o) =>
+      o.state == OutState.queued ||
+      o.state == OutState.writing ||
+      o.state == OutState.givenBack && !o.noWay;
 
   /// Drops the fetches that `keep` does not keep, as none of their
   /// replies opens any more; one the node has not taken stays.
   Future<void> dropFetches(bool Function(OutFetch) keep) async {
     final old = [
       for (final o in file.outbox.whereType<OutFetch>())
-        if (!keep(o) &&
-            o.state != OutState.queued &&
-            o.state != OutState.writing)
-          o,
+        if (!keep(o) && !_untaken(o)) o,
     ];
     if (old.isEmpty) return;
     file.outbox.removeWhere(old.contains);
