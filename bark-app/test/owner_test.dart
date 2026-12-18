@@ -65,8 +65,8 @@ void main() {
 
   /// The news the home's answer brought, taken.
   String? news(AppModel app) {
-    final n = app.session.sending.fetchNews;
-    app.session.sending.fetchNews = null;
+    final n = app.mailbox.news;
+    app.mailbox.news = null;
     return n;
   }
 
@@ -149,7 +149,7 @@ void main() {
       async.flushMicrotasks();
       expect(app.mailbox.isOwner, isFalse);
       // The summary says so.
-      said(async, app.mailbox.fetchNow());
+      said(async, app.mailbox.checkNow());
       async.elapse(answered);
       expect(app.mailbox.isOwner, isTrue);
       f.homeRecords.addAll([
@@ -314,7 +314,7 @@ void main() {
       final f = app.fakeNode!;
       app.me.setHome(away);
       async.flushMicrotasks();
-      said(async, app.mailbox.fetchNow());
+      said(async, app.mailbox.checkNow());
       async.elapse(answered);
       expect(app.mailbox.isOwner, isTrue);
       f.homeRecords.add(
@@ -328,8 +328,8 @@ void main() {
         said(async, app.mailbox.askList()),
         'Your request waits for a node, then goes to your home',
       );
-      // Fetch my mail too waits, in the same fetch.
-      said(async, app.mailbox.fetchNow());
+      // Check now too waits, in the same fetch.
+      said(async, app.mailbox.checkNow());
       expect((app.mailbox.commandWaits, app.mailbox.fetchQueued), (true, true));
       expect(fetches.length, before);
       app.connectFake();
@@ -417,7 +417,7 @@ void main() {
       f.removedRecords.add(f.homeRecords.removeAt(0));
       final cards = app.session.file.outbox.whereType<OutCard>();
       final sent = cards.length;
-      said(async, app.mailbox.fetchNow());
+      said(async, app.mailbox.checkNow());
       async.elapse(answered);
       expect(f.commands.single, (null, Outcome.removed));
       expect(app.me.home, isNull);
@@ -449,21 +449,37 @@ void main() {
       app.me.setHome(away);
       async.flushMicrotasks();
       f.homeAnswers = false;
-      said(async, app.mailbox.fetchNow());
+      said(async, app.mailbox.checkNow());
       async.elapse(Sending.fetchAnswerWait - const Duration(seconds: 1));
       expect(app.mailbox.homeSilent, isFalse);
       expect(news(app), isNull);
       async.elapse(const Duration(seconds: 2));
       expect(app.mailbox.homeSilent, isTrue);
-      // Told where the person fetched, once.
-      expect(news(app), 'Your home did not answer');
-      async.elapse(const Duration(minutes: 1));
+      // Said in Settings alone: the app fetched by itself meanwhile.
       expect(news(app), isNull);
       expect(app.me.home.toString(), away.toString(), reason: 'no change');
       f.homeAnswers = true;
-      said(async, app.mailbox.fetchNow());
+      said(async, app.mailbox.checkNow());
       async.elapse(answered);
       expect(app.mailbox.homeSilent, isFalse);
+    });
+  });
+
+  test('away, the app fetches by itself ten minutes after the person '
+      'stops, and not again while nothing changes', () {
+    run((async, app) {
+      app.me.setHome(away);
+      async.flushMicrotasks();
+      final fetches = app.session.file.outbox.whereType<OutFetch>();
+      async.elapse(const Duration(minutes: 9, seconds: 50));
+      expect(fetches, isEmpty);
+      async.elapse(const Duration(seconds: 70));
+      expect(fetches.single.dst.toString(), away.toString());
+      async.elapse(answered);
+      expect(fetches.single.answered, isTrue);
+      expect(news(app), isNull, reason: 'told only after Check now');
+      async.elapse(const Duration(hours: 1));
+      expect(fetches.length, 1);
     });
   });
 

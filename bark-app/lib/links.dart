@@ -46,9 +46,10 @@ class Links extends ChangeNotifier {
   /// closing it would cut it.
   final bool Function() updating;
 
-  /// Sends the fetch the person asked for while no node was linked
-  /// ([Mailbox.sendQueuedFetch]), which a guest's errand waits for.
-  final Future<void> Function() sendQueuedFetch;
+  /// Sends a fetch that waits for a node: one the person asked for while
+  /// none was linked, or one the app makes by itself ([Mailbox.sendFetch]),
+  /// which a guest's errand waits for.
+  final Future<void> Function() sendFetch;
 
   Links({
     required this.session,
@@ -56,7 +57,7 @@ class Links extends ChangeNotifier {
     required this.installs,
     required this.now,
     required this.updating,
-    required this.sendQueuedFetch,
+    required this.sendFetch,
     Future<bool> Function()? bluetoothAllowed,
     Future<void> Function()? requestBluetooth,
   }) : _bluetoothAllowed = bluetoothAllowed ?? UniversalBle.hasPermissions,
@@ -320,7 +321,7 @@ class Links extends ChangeNotifier {
     if (session.receiving.guestRead) r.ringReadAt = now();
     if (!errand) return;
     final link = session.link;
-    await sendQueuedFetch();
+    await sendFetch();
     await _sent();
     // Only the errand's own link: a tap may have replaced it meanwhile.
     if (session.connected && session.link == link) await session.disconnect();

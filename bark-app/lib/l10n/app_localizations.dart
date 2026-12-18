@@ -577,7 +577,7 @@ abstract class AppLocalizations {
   /// No description provided for @receivedMailboxHelp.
   ///
   /// In en, this message translates to:
-  /// **'It waited at your home node and came when you fetched your mail.'**
+  /// **'It waited at your home node, which sent it on to you.'**
   String get receivedMailboxHelp;
 
   /// No description provided for @receivedParts.
@@ -682,35 +682,29 @@ abstract class AppLocalizations {
   /// **'Opening Bluetooth settings failed: {error}'**
   String commonBluetoothSettingsFailed(String error);
 
-  /// No description provided for @commonFetchQueued.
-  ///
-  /// In en, this message translates to:
-  /// **'Fetch waits for a node'**
-  String get commonFetchQueued;
-
-  /// No description provided for @commonFetchWaiting.
+  /// A line under Home node, by homeCheck, while the home's answer to the latest fetch, the app's own or the person's, is awaited: at most this long.
   ///
   /// In en, this message translates to:
   /// **'Waiting for your home node to answer, {wait} at most'**
-  String commonFetchWaiting(String wait);
+  String homeCheckWaiting(String wait);
 
-  /// The fetch button's tooltip while a fetch is queued and the node has not taken it yet: no node is connected, or the network gave it back to go again.
+  /// A line under Home node, by homeCheck, while a fetch waits for the node to take it: the node is busy, or the network gave it back to go again.
   ///
   /// In en, this message translates to:
-  /// **'Your fetch waits to be sent'**
-  String get commonFetchToGo;
+  /// **'Waiting to ask your home'**
+  String get homeCheckToGo;
 
-  /// No description provided for @commonFetch.
+  /// A line under Home node, by homeCheck, while a fetch to another node, a home being tried or one being left, waits for the node to take it.
   ///
   /// In en, this message translates to:
-  /// **'Fetch my mail'**
-  String get commonFetch;
+  /// **'Waiting to ask {node}'**
+  String homeCheckOtherToGo(String node);
 
-  /// No description provided for @commonFetchFailed.
+  /// A button under Home node, away from the home: fetch the mail at once, beside the fetches the app makes by itself.
   ///
   /// In en, this message translates to:
-  /// **'Fetching failed: {error}'**
-  String commonFetchFailed(String error);
+  /// **'Check now'**
+  String get homeCheck;
 
   /// No description provided for @commonCardNoHome.
   ///
@@ -994,10 +988,10 @@ abstract class AppLocalizations {
   /// **'With no home, your card names this node while you use it.'**
   String get connectionPairedNoHome;
 
-  /// Fetch my mail is the button commonFetch.
+  /// Help on the line that says the phone is on a paired node that is not the home.
   ///
   /// In en, this message translates to:
-  /// **'Texts to you wait at your home; Fetch my mail brings them here.'**
+  /// **'Texts to you come here from your home by themselves, about ten minutes after you arrive.'**
   String get connectionPairedHome;
 
   /// No description provided for @connectionMovesHome.
@@ -1197,42 +1191,6 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'{here} of {total}'**
   String threadPartsOf(int here, int total);
-
-  /// The title of the choice where a text goes.
-  ///
-  /// In en, this message translates to:
-  /// **'Send to'**
-  String get threadSendTo;
-
-  /// {ago} is how long ago, such as timeMinutesAgo.
-  ///
-  /// In en, this message translates to:
-  /// **'Last seen there {ago}'**
-  String threadLastSeenThere(String ago);
-
-  /// Send the text to where the contact last was. {ago} is how long ago, such as timeMinutesAgo.
-  ///
-  /// In en, this message translates to:
-  /// **'Where {name} was {ago}'**
-  String threadWhereWas(String name, String ago);
-
-  /// Under the choice threadWhereWas: the text goes to the node where the contact last was.
-  ///
-  /// In en, this message translates to:
-  /// **'Fast if they are still near there'**
-  String get threadThereHow;
-
-  /// One of the two places a text can be sent to; the other is threadWhereWas.
-  ///
-  /// In en, this message translates to:
-  /// **'Their home node'**
-  String get threadTheirHome;
-
-  /// Under the choice threadTheirHome: the text goes to the contact's home node.
-  ///
-  /// In en, this message translates to:
-  /// **'Waits at their home until they fetch it'**
-  String get threadHomeHow;
 
   /// No description provided for @threadNotSent.
   ///
@@ -1605,12 +1563,6 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'No new mail'**
   String get sessionNoNewMail;
-
-  /// After a fetch of the mail: how many texts the home node still keeps beyond those it sent.
-  ///
-  /// In en, this message translates to:
-  /// **'{count, plural, one{{count} more at home: fetch again for them} other{{count} more at home: fetch again for them}}'**
-  String sessionMoreAtHome(int count);
 
   /// The node's clock, on the debug screen: it has no time. {offset} is its offset from UTC, such as UTC+01:00.
   ///
@@ -4068,7 +4020,7 @@ abstract class AppLocalizations {
   /// No description provided for @homeSilent.
   ///
   /// In en, this message translates to:
-  /// **'Your home did not answer your last fetch.'**
+  /// **'Your home has not answered for half an hour.'**
   String get homeSilent;
 
   /// No description provided for @homeHoldsOtherKey.
@@ -4118,12 +4070,6 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'No way found to your home'**
   String get mailboxFetchNoWay;
-
-  /// Told by the Fetch my mail button once the wait for the home's answer to a fetch is over with none.
-  ///
-  /// In en, this message translates to:
-  /// **'Your home did not answer'**
-  String get mailboxHomeNoAnswer;
 
   /// While the home named with homeUseExisting has not answered.
   ///
@@ -4233,10 +4179,10 @@ abstract class AppLocalizations {
   /// **'Set'**
   String get homeSet;
 
-  /// The help on the home node. Fetch my mail, Remove home and Use my existing home are the buttons commonFetch, homeRemove and homeUseExisting.
+  /// The help on the home node. Use my existing home is the button homeUseExisting.
   ///
   /// In en, this message translates to:
-  /// **'Your home is a node on power in one place: it keeps texts to you while you are away, your card carries its address, and Fetch my mail brings the texts to the node you are on. Without a home your card is temporary: it names the node you use now, or used last, which keeps your mail only while you come back to it. After a restore from your 12 words, Use my existing home finds your home again by its address.'**
+  /// **'Your home is a node on power in one place: it keeps texts to you while you are away, your card carries its address, and your mail comes from it by itself to the node you use, about ten minutes after you stop somewhere. Without a home your card is temporary: it names the node you use now, or used last, which keeps your mail only while you come back to it. After a restore from your 12 words, Use my existing home finds your home again by its address.'**
   String get homeHelp;
 
   /// The help of homePeople. 'Each' is each of those changes.
@@ -4287,19 +4233,13 @@ abstract class AppLocalizations {
   /// **'Ask it'**
   String get homeAskIt;
 
-  /// No description provided for @mailboxNoHomeToFetch.
-  ///
-  /// In en, this message translates to:
-  /// **'No home node to fetch from'**
-  String get mailboxNoHomeToFetch;
-
-  /// After Fetch my mail, with no node connected: it goes once there is one.
+  /// After Check now, with no node connected, and under it while so: it goes once there is one.
   ///
   /// In en, this message translates to:
   /// **'The fetch waits for a node'**
   String get mailboxFetchQueued;
 
-  /// After Fetch my mail, on the home node itself.
+  /// After Check now, on the home node itself.
   ///
   /// In en, this message translates to:
   /// **'At your home, your mail comes by itself'**

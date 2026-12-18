@@ -153,7 +153,7 @@ void main() {
       image: imageFile(2, 5000),
       before: (app, home) async {
         final friend = await BenchFriend.at(app, home);
-        final c = await app.contacts.add(friend.me.card);
+        final c = await app.contacts.add(friend.me.card, arrived: app.now());
         final p = home.pos;
         await app.contacts.put(
           c.copyWith(

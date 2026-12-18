@@ -15,6 +15,8 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:sodium/sodium.dart';
 
 void main() {
+  // When the cards in these tests came.
+  final arrived = DateTime.utc(2026, 12, 18);
   test('the card is shown only with a name', () async {
     final sodium = await SodiumInit.init();
     final me = Me(MemoryStore(), sodium, DateTime.now);
@@ -45,19 +47,19 @@ void main() {
   test('a nameless card: listed as Unnamed until a name comes', () async {
     final cs = Contacts(MemoryStore());
     final id = List.filled(32, 0xab);
-    await cs.add(PersonCard(id, null, 1, ''));
+    await cs.add(PersonCard(id, null, 1, ''), arrived: arrived);
     expect(cs.list.single.name, 'Unnamed (abababab…)');
     expect(cs.list.single.given, '');
 
     // An older card changes nothing; a newer one's name shows.
-    await cs.add(PersonCard(id, null, 0, 'Old'));
+    await cs.add(PersonCard(id, null, 0, 'Old'), arrived: arrived);
     expect(cs.list.single.name, 'Unnamed (abababab…)');
-    await cs.add(PersonCard(id, null, 2, 'Olena'));
+    await cs.add(PersonCard(id, null, 2, 'Olena'), arrived: arrived);
     expect(cs.list.single.name, 'Olena');
 
     // A name the person gives stays over the card's.
     await cs.put(cs.list.single.copyWith(name: 'Aunt'));
-    await cs.add(PersonCard(id, null, 3, 'Olena K'));
+    await cs.add(PersonCard(id, null, 3, 'Olena K'), arrived: arrived);
     expect(cs.list.single.name, 'Aunt');
     expect(cs.list.single.card.name, 'Olena K');
   });
@@ -65,10 +67,10 @@ void main() {
   test('scanning an archived contact\'s card brings it back', () async {
     final cs = Contacts(MemoryStore());
     final card = PersonCard(List.filled(32, 0xab), null, 1, 'Olena');
-    await cs.archiveContact(await cs.add(card));
+    await cs.archiveContact(await cs.add(card, arrived: arrived));
     expect(cs.active, isEmpty);
     expect(cs.isArchived(card.key), isTrue);
-    final back = await cs.add(card);
+    final back = await cs.add(card, arrived: arrived);
     expect(back.archived, isFalse);
     expect(cs.active.single.key, card.key);
     expect(cs.isArchived(card.key), isFalse);
@@ -149,10 +151,10 @@ void main() {
       expect(me.card.temporary, isTrue);
       expect(me.card.now.toString(), node.toString());
       final cs = Contacts(MemoryStore());
-      await cs.add(me.card);
+      await cs.add(me.card, arrived: arrived);
       expect(cs.list.single.card.temporary, isTrue);
       await me.setHome(home);
-      await cs.add(me.card);
+      await cs.add(me.card, arrived: arrived);
       expect(cs.list.single.card.temporary, isFalse);
     },
   );

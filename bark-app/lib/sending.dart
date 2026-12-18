@@ -27,6 +27,13 @@ class Sending {
   /// comes back so is said where the person looks for it.
   void Function(Outgoing)? foundNoWay;
 
+  /// Told of each fetch as the node takes it.
+  void Function(OutFetch)? fetchTaken;
+
+  /// Whether a fetch about to be written is needless on this link, and
+  /// is dropped instead.
+  bool Function(OutFetch)? fetchNeedless;
+
   /// The last value of Given back read or notified.
   GivenBack? givenBack;
 
@@ -282,6 +289,30 @@ class Sending {
     });
   }
 
+  /// The newest fetch the node has not taken: queued, being written, or
+  /// given back to go again by itself. The app holds at most one (spec
+  /// "Mailbox", When the app fetches).
+  OutFetch? get fetchUntaken =>
+      file.outbox.whereType<OutFetch>().where(_untaken).lastOrNull;
+
+  static bool _untaken(OutFetch o) =>
+      o.state == OutState.queued ||
+      o.state == OutState.writing ||
+      o.state == OutState.givenBack && !o.noWay;
+
+  /// Drops the fetches that `keep` does not keep, as none of their
+  /// replies opens any more; one the node has not taken stays.
+  Future<void> dropFetches(bool Function(OutFetch) keep) async {
+    final old = [
+      for (final o in file.outbox.whereType<OutFetch>())
+        if (!keep(o) && !_untaken(o)) o,
+    ];
+    if (old.isEmpty) return;
+    file.outbox.removeWhere(old.contains);
+    session.changed();
+    await file.save(dropped: old);
+  }
+
   /// Seconds left of the wait for [fetchWaiting]'s answer; null while
   /// the node has not taken it.
   int? fetchWaitLeftS(OutFetch o) {
@@ -291,18 +322,8 @@ class Sending {
     return left.isNegative ? 0 : (left.inMilliseconds + 999) ~/ 1000;
   }
 
-  /// What the home node's answer said, to tell the person once.
-  String? fetchNews;
-
-  /// A reply of the fetch of `round` came: the fetch is answered. Its
-  /// summary, which may come after an item, tells the person what
-  /// `remaining` the home holds beyond its batch, so that they can fetch
-  /// again. Of a round no fetch in the queue has, nothing is said.
-  Future<void> fetchAnswered(
-    int round, {
-    required bool nothingNew,
-    int remaining = 0,
-  }) async {
+  /// A reply of the fetch of `round` came: the fetch is answered.
+  Future<void> fetchAnswered(int round) async {
     final o = file.outbox
         .whereType<OutFetch>()
         .where((o) => o.sent == round)
@@ -310,13 +331,6 @@ class Sending {
     if (o == null) {
       session.note('Fetch $round: answered, a round not in the queue');
       return;
-    }
-    if (nothingNew) {
-      session.note('Fetch $round: no new mail');
-      fetchNews = tr.sessionNoNewMail;
-    } else if (remaining > 0) {
-      session.note('Fetch $round: $remaining more at home');
-      fetchNews = tr.sessionMoreAtHome(remaining);
     }
     if (o.answered) {
       session.changed();
@@ -388,6 +402,13 @@ class Sending {
     if (_writing || link == null || n == null || !_givenBackRead) return;
     final o = file.outbox.where((o) => o.state == OutState.queued).firstOrNull;
     if (o == null) return;
+    if (o is OutFetch && (fetchNeedless?.call(o) ?? false)) {
+      file.outbox.remove(o);
+      session.note('Send ${msgIdHex(o.id)}: dropped, a needless fetch');
+      session.changed();
+      await file.save(dropped: [o]);
+      return _pump();
+    }
     // Out of turn, the write asks for it, unless it asked lately.
     final ready = session.status?.ready ?? false;
     if (!ready) {
@@ -406,6 +427,7 @@ class Sending {
       if (o is OutFetch) {
         _takenAt[o] = session.now();
         _fetchOverWhenDue();
+        fetchTaken?.call(o);
       }
       session.note('Send ${msgIdHex(o.id)}: taken');
       // The node's Given back for this phone is empty from this take on.

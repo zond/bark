@@ -116,7 +116,7 @@ Future<void> openScanned(
   AppModel app,
   PersonCard card,
 ) async {
-  await app.contacts.add(card);
+  await app.contacts.add(card, arrived: app.now());
   if (!context.mounted) return;
   Navigator.of(context)
     ..popUntil((r) => r.isFirst)
@@ -171,7 +171,11 @@ class _AddContactScreenState extends State<AddContactScreen> {
     if (c == null) return;
     // The card's own name is not chosen here, so a later card's shows.
     final n = name.text.trim();
-    await widget.app.contacts.add(c, name: n == c.name ? '' : n);
+    await widget.app.contacts.add(
+      c,
+      arrived: widget.app.now(),
+      name: n == c.name ? '' : n,
+    );
     if (!mounted) return;
     // Back from the new thread leads to the conversations.
     Navigator.of(context)

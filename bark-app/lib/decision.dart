@@ -146,8 +146,8 @@ class Situation {
   final int missed;
 
   /// Something on the link would be cut were it closed now: a message
-  /// written and not yet answered, one read and not yet confirmed, a
-  /// fetch awaiting its answer, or a firmware update under way.
+  /// written and not yet answered, one read and not yet confirmed, or a
+  /// firmware update under way.
   final bool busy;
 
   /// Messages wait on the phone to be sent.
