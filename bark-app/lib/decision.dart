@@ -68,18 +68,22 @@ FoundNode? _strongest(Iterable<FoundNode> nodes) {
 /// the node heard strongest, of whatever kind, as signal alone then says
 /// which link is likeliest to hold (roadmap D171).
 ///
-/// While the phone has a link to the node `on`, the choice is only a node
-/// higher in the order than it, heard usable: the home over another paired
-/// node, a paired node over a public one. Never one beside it, as two of
-/// one place in the order heard by turns at like signals would move the
-/// phone back and forth; and never a weak one over the link it has
-/// (roadmap D172).
+/// The phone keeps to the node it is `on`: the choice is a node higher in
+/// the order than it, heard usable, the home over another paired node, a
+/// paired node over a public one; else `on` itself as heard, or null on a
+/// link to it not heard. Never one beside it, as two of one place in the order heard by
+/// turns at like signals would move the phone back and forth; and never a
+/// weak one over it (roadmap D172). The phone is on a node while it has a
+/// link to it, `linked`, and between a guest's errands on the public node
+/// of the last while a round hears it usable; once one does not, the
+/// choice is as with none.
 FoundNode? chooseNode(
   Iterable<FoundNode> heard, {
   String? home,
   Set<String> paired = const {},
   Set<String> passed = const {},
   String? on,
+  bool linked = false,
 }) {
   int place(String name) => name == home && paired.contains(name)
       ? 0
@@ -93,14 +97,16 @@ FoundNode? chooseNode(
   final own = good.where((n) => paired.contains(n.name));
   final FoundNode? n;
   if (good.isEmpty) {
-    n = on == null ? _strongest(heard.where(may)) : null;
+    n = _strongest(heard.where(may));
   } else if (own.isEmpty) {
     n = _strongest(good);
   } else {
     n = own.where((n) => place(n.name) == 0).firstOrNull ?? _strongest(own);
   }
-  if (n == null || on == null) return n;
-  return place(n.name) < place(on) ? n : null;
+  if (on == null) return n;
+  if (n != null && n.usable && place(n.name) < place(on)) return n;
+  final here = good.where((n) => n.name == on).firstOrNull;
+  return here != null || linked ? here : n;
 }
 
 /// The link the phone has: to the node `node`, a guest's or a paired phone's,
@@ -126,6 +132,10 @@ class Situation {
   /// The link the phone has, if any.
   final LinkNow? link;
 
+  /// The public node of the guest's last errand, which the phone keeps to
+  /// between errands ([chooseNode]).
+  final String? guest;
+
   /// A connection is being made or undone: the person's connect, a
   /// pairing or an unpairing. The search keeps out of its way.
   final bool linking;
@@ -150,7 +160,7 @@ class Situation {
   /// firmware update under way.
   final bool busy;
 
-  /// Messages wait on the phone to be sent.
+  /// Messages wait on the phone to be sent, a fetch due among them.
   final bool toSend;
 
   /// When the search last started a scan.
@@ -169,6 +179,7 @@ class Situation {
     this.home,
     Iterable<NodeRecord> nodes = const [],
     this.link,
+    this.guest,
     this.linking = false,
     this.radio = true,
     this.stopped = false,
@@ -355,14 +366,16 @@ Decision _lookAround(Situation s) {
   final home = homeAbove(s)!;
   final heard = s.heard;
   if (heard == null) return _next(s, lookAround, home);
+  final on = s.link!.node;
   final n = chooseNode(
     heard,
     home: s.home,
     paired: s.own,
     passed: s.passed,
-    on: s.link!.node,
+    on: on,
+    linked: true,
   );
-  if (n == null || s.busy) return _next(s, lookAround, home);
+  if (n == null || n.name == on || s.busy) return _next(s, lookAround, home);
   return MoveHome(n);
 }
 
@@ -380,7 +393,13 @@ Decision _round(Situation s) {
     final n = heard.where((h) => h.name == awaited.node).firstOrNull;
     return n != null ? Connect(n) : _next(s, lookRound, null);
   }
-  final n = chooseNode(heard, home: s.home, paired: s.own, passed: s.passed);
+  final n = chooseNode(
+    heard,
+    home: s.home,
+    paired: s.own,
+    passed: s.passed,
+    on: s.guest,
+  );
   if (n == null) return _next(s, lookRound, null);
   if (s.own.contains(n.name)) return Connect(n);
   // This round counts as a miss of the paired nodes, as it takes none.

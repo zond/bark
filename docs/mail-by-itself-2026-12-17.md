@@ -692,7 +692,15 @@ starts the rules afresh. Built so; the rules also take `ignore(why)` per reason,
   timer. On the owner's word an inexact alarm (`setAndAllowWhileIdle`,
   `ELAPSED_REALTIME_WAKEUP`) at the rules' next time wakes the phone too, while the
   service runs and a home away from it is set; `WakeReceiver.kt` calls the session,
-  which fetches if due, under a wake lock of at most 30 s.
+  which fetches if due, under a wake lock of at most 30 s. Corrected after a phone
+  away from its home, a guest of public nodes, fetched nothing by itself in 18 minutes
+  with the screen off (2026-12-18): each errand took the strongest public node, two in
+  reach took turns, and every change of node began the 10 minutes' rest anew; and a
+  wake with no link up fetched nothing, the search's timers not running while the
+  phone slept. Now an errand keeps to the public node of the last while its round
+  hears it usable (`chooseNode`), a fetch due counts as something to send, and a wake
+  with one due and no link runs a round and waits for its errand
+  (`Links.roundNow`), under a wake lock of at most a minute (`WakeReceiver.kt`).
 - Help and lines that said the person fetches (`homeHelp`, `connectionPairedHome`,
   `receivedMailboxHelp`) say the mail comes by itself, about ten minutes after a stop.
 

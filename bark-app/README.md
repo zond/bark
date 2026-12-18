@@ -921,9 +921,11 @@ to the paired node closes, and the line changes to the home's. It never
 moves between two paired nodes, and on the home, or on a node the
 person tapped, it does not scan. A fetch sent from a public node brings
 the mail back there, read
-as a guest's. Each errand takes the
-strongest public node of its round, so the phone moves to a nearer one
-as it walks. A node no longer the phone's is, once its bond is gone, a
+as a guest's. Each errand keeps to the
+public node of the last while its round hears it at −85 dBm or above,
+and takes the strongest only once it does not, so that two in reach,
+each heard by turns as the stronger, do not move the phone back and
+forth. A node no longer the phone's is, once its bond is gone, a
 public node like any other (Old bonds, above).
 
 A paired node is connected by the same path as a tap and without
@@ -1100,14 +1102,16 @@ which Android 12 and later would not let an inexact alarm start from
 the background; the receiver calls the running Dart session, which asks
 the rules, fetches if a reason is due and arms the next alarm, holding
 the phone awake meanwhile with a wake lock (`WAKE_LOCK`) until the fetch
-is written to the node, 30 s at most, the Bluetooth ATT transaction
-timeout. Any word from the node before (a Status, a notification, a
-reply, the link coming or going), or the person opening the app, asks
-the rules sooner and sets their timer again from that clock. When the
-process is not running nothing is fetched: an alarm that starts it
-finds no session and does nothing, and the mail waits at the home until
-the app next starts, which fetches when the latest fetch is ten minutes
-old or more.
+is written to the node. With no link up, the fetch goes on an errand of
+a round the wake starts, as the search's timers do not run while the
+phone sleeps; the lock's minute at most covers the round, the errand's
+link, which the node ends after 30 s, and its set-up. Any word from
+the node before (a Status, a notification, a reply, the link coming or
+going), or the person opening the app, asks the rules sooner and sets
+their timer again from that clock. When the process is not running
+nothing is fetched: an alarm that starts it finds no session and does
+nothing, and the mail waits at the home until the app next starts,
+which fetches when the latest fetch is ten minutes old or more.
 
 Each new text notifies, with the system's sound and vibration, under the
 contact's name; a text in parts notifies once, at its first part, and

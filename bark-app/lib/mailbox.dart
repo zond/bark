@@ -55,6 +55,10 @@ class Mailbox extends ChangeNotifier {
   /// (`Links.connect`).
   final Future<void> Function(FoundNode) connect;
 
+  /// Runs a round of the search now and waits for its errand
+  /// (`Links.roundNow`).
+  final Future<void> Function() roundNow;
+
   Mailbox({
     required this.sodium,
     required this.session,
@@ -66,6 +70,7 @@ class Mailbox extends ChangeNotifier {
     this.wakeIn = _noWake,
     required this.guestHere,
     required this.connect,
+    required this.roundNow,
   }) {
     messenger
       ..summarised = _answered
@@ -220,6 +225,9 @@ class Mailbox extends ChangeNotifier {
     // This wake is spent.
     _wakeAt = null;
     fetchWhenDue();
+    // With no link, the fetch goes on the search's errand, whose timers
+    // did not run while the phone slept.
+    if (!session.connected && fetchDue) await roundNow();
     await (_fetchSend ?? Future<void>.value());
     bool writing() {
       final s = session.sending.fetchUntaken?.state;
@@ -392,6 +400,10 @@ class Mailbox extends ChangeNotifier {
   /// or a command to the home ([commandWaits]), which fetches the mail
   /// too.
   bool get fetchQueued => me.fetchQueued || commandWaits;
+
+  /// The rules call for a fetch, which with no link up waits for the
+  /// search's next errand.
+  bool get fetchDue => _loaded && _rulesNow()?.due() != null;
 
   /// What the person asked of a home while no node was linked ([tryHome],
   /// [_command]), sent from the next ([sendFetch]). Kept only in

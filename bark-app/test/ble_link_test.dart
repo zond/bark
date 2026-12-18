@@ -1231,9 +1231,14 @@ void main() {
         expect(ble.connects, isNot(contains(strong)));
         final log = [for (final l in app.session.log) l.text];
         expect(log.where((l) => l.contains('kept its bond')), hasLength(1));
-        // The person forgets it in the phone's settings.
+        // The person forgets it in the phone's settings; the phone keeps to
+        // the weaker node until it leaves its reach.
         ble.bonds.remove(strong);
         async.elapse(lookRound * 4);
+        expect(app.links.bondKept, isNull);
+        expect(ble.connects.last, weak);
+        ble.inReach.remove(weak);
+        async.elapse(lookRound * 2);
         expect(app.links.bondKept, isNull);
         expect(ble.connects.last, strong);
         expect(ble.bonds, isEmpty);

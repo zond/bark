@@ -51,6 +51,10 @@ class Links extends ChangeNotifier {
   /// which a guest's errand waits for.
   final Future<void> Function() sendFetch;
 
+  /// The rules call for a fetch ([Mailbox.fetchDue]), which the next
+  /// errand carries.
+  final bool Function() fetchDue;
+
   Links({
     required this.session,
     required this.me,
@@ -58,6 +62,7 @@ class Links extends ChangeNotifier {
     required this.now,
     required this.updating,
     required this.sendFetch,
+    required this.fetchDue,
     Future<bool> Function()? bluetoothAllowed,
     Future<void> Function()? requestBluetooth,
   }) : _bluetoothAllowed = bluetoothAllowed ?? UniversalBle.hasPermissions,
@@ -685,13 +690,14 @@ class Links extends ChangeNotifier {
     home: homeName,
     nodes: nodes.records,
     link: _linkNow,
+    guest: nodes.guest,
     linking: connecting || _unpairing,
     radio: bluetoothAllowed && bluetoothOn && !scanning,
     stopped: session.file.stopped,
     awaited: installs.awaited,
     missed: _missed,
     busy: !settled,
-    toSend: session.sending.toSend,
+    toSend: session.sending.toSend || fetchDue(),
     scannedAt: _scanned,
     droppedAt: _dropped,
     heard: heard,
@@ -755,8 +761,12 @@ class Links extends ChangeNotifier {
             if (s.heard != null) _scanned = null;
             return;
           case Wait(:final wait):
+            _roundOver();
             await _sleep(wait);
           case Listen(:final until):
+            _roundOver();
+            _roundAnswers = _roundAsked;
+            _roundAsked = null;
             heard = await _listenRound(until);
           case Connect(:final node):
             await _connectFound(node);
@@ -775,7 +785,36 @@ class Links extends ChangeNotifier {
       }
     } finally {
       _searching = false;
+      _roundOver();
+      _roundAsked?.complete();
+      _roundAsked = null;
     }
+  }
+
+  /// The rounds asked for ([roundNow]): those the next round to start
+  /// answers, and those the round under way answers once it, and the
+  /// errand or connection it went on, is done.
+  Completer<void>? _roundAsked;
+  Completer<void>? _roundAnswers;
+
+  void _roundOver() {
+    _roundAnswers?.complete();
+    _roundAnswers = null;
+  }
+
+  /// A round as soon as the search may scan, for a wake of the phone, in
+  /// which the search's timers did not run (`Mailbox.woken`); completes
+  /// once it, and the errand it went on, is done, and at once when the
+  /// search runs no rounds.
+  Future<void> roundNow() {
+    if (!_searchStarted || modeOf(situation()) != Mode.rounds) {
+      return Future.value();
+    }
+    final c = _roundAsked ??= Completer<void>();
+    // A scan under way is cut short by nothing; a wait is.
+    if (_round == null && !_wake.isCompleted) _wake.complete();
+    _search();
+    return c.future;
   }
 
   /// Waits `d`, or until [_wake] completes.

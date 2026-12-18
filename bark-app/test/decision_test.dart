@@ -37,6 +37,7 @@ Situation at({
   String? home,
   List<NodeRecord> nodes = const [],
   LinkNow? link,
+  String? guest,
   bool linking = false,
   bool radio = true,
   bool stopped = false,
@@ -53,6 +54,7 @@ Situation at({
   home: home,
   nodes: nodes,
   link: link,
+  guest: guest,
   linking: linking,
   radio: radio,
   stopped: stopped,
@@ -94,10 +96,16 @@ void main() {
       final heard = [n('a', -40), n('mine', -80, public: false)];
       expect(chooseNode(heard, paired: {'mine'})?.name, 'mine');
       // From a guest's link at a public node, the paired node is higher.
-      expect(chooseNode(heard, paired: {'mine'}, on: 'b')?.name, 'mine');
+      expect(
+        chooseNode(heard, paired: {'mine'}, on: 'b', linked: true)?.name,
+        'mine',
+      );
       // Not heard: the strongest public node, unless a link is up.
       expect(chooseNode([n('a', -40)], paired: {'mine'})?.name, 'a');
-      expect(chooseNode([n('a', -40)], paired: {'mine'}, on: 'b'), isNull);
+      expect(
+        chooseNode([n('a', -40)], paired: {'mine'}, on: 'b', linked: true),
+        isNull,
+      );
     });
 
     test('the home before every other paired node; else the strongest '
@@ -193,33 +201,44 @@ void main() {
         n('a', -30),
       ];
       const paired = {'home', 'mine', 'other'};
+      FoundNode? on(Iterable<FoundNode> heard, String node) => chooseNode(
+        heard,
+        home: 'home',
+        paired: paired,
+        on: node,
+        linked: true,
+      );
       // From a paired node, up to the home.
-      expect(
-        chooseNode(heard, home: 'home', paired: paired, on: 'mine')?.name,
-        'home',
-      );
+      expect(on(heard, 'mine')?.name, 'home');
       // Never sideways to another paired node, however strong.
-      expect(
-        chooseNode(heard.skip(1), home: 'home', paired: paired, on: 'mine'),
-        isNull,
-      );
-      // On the home, nothing is higher.
-      expect(
-        chooseNode(heard, home: 'home', paired: paired, on: 'home'),
-        isNull,
-      );
+      expect(on(heard.skip(1), 'mine'), isNull);
+      // On the home, nothing is higher: the home, as heard.
+      expect(on(heard, 'home')?.name, 'home');
       // A weak home is not worth the link in use.
+      expect(on([n('home', -95, public: false)], 'mine'), isNull);
+      // From a guest's link, never sideways to another public node.
+      expect(chooseNode([n('b', -30)], on: 'a', linked: true), isNull);
+    });
+
+    test('between a guest\'s errands, the public node of the last while it '
+        'is heard usable', () {
+      final heard = [n('a', -50), n('b', -47)];
+      expect(chooseNode(heard, on: 'a')?.name, 'a');
+      // Heard weak or not at all: as with none.
+      expect(
+        chooseNode([n('a', weakDbm - 1), n('b', -47)], on: 'a')?.name,
+        'b',
+      );
+      expect(chooseNode(heard.skip(1), on: 'a')?.name, 'b');
+      // A paired node is higher.
       expect(
         chooseNode(
-          [n('home', -95, public: false)],
-          home: 'home',
-          paired: paired,
-          on: 'mine',
-        ),
-        isNull,
+          [...heard, n('mine', -80, public: false)],
+          paired: {'mine'},
+          on: 'a',
+        )?.name,
+        'mine',
       );
-      // From a guest's link, never sideways to another public node.
-      expect(chooseNode([n('b', -30)], on: 'a'), isNull);
     });
 
     test('no public node heard: none', () {
@@ -485,6 +504,28 @@ void main() {
         heard: [h('cafe', -50)],
       ),
       'Errand(cafe)',
+    ),
+    (
+      'between errands, the node of the last heard usable, another 3 dB '
+          'stronger: the node of the last',
+      at(guest: 'a', heard: [h('a', -50), h('b', -47)]),
+      'Errand(a)',
+    ),
+    (
+      'between errands, the node of the last not heard: another',
+      at(guest: 'a', heard: [h('b', -47)]),
+      'Errand(b)',
+    ),
+    (
+      'between errands, the home heard: the home',
+      at(
+        home: 'home',
+        nodes: [paired('home')],
+        missed: 1,
+        guest: 'a',
+        heard: [h('a', -50), h('home', -80, public: false)],
+      ),
+      'Connect(home)',
     ),
     (
       'a public node read a minute ago: due',

@@ -1,7 +1,8 @@
 // The app's fetches by itself through its mailbox, against the fake node:
 // Check now beside a fetch of the app's own, a reason that comes while a
 // fetch waits for its node, a restart with an unanswered fetch, a home
-// changed during a run, and the fetches kept in the queue.
+// changed during a run, the fetches kept in the queue, Android's wakes,
+// and a guest of public nodes away from its home.
 
 import 'dart:typed_data';
 
@@ -16,6 +17,7 @@ import 'package:bark_app/store.dart';
 import 'package:fake_async/fake_async.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:sodium/sodium.dart';
+import 'package:universal_ble/universal_ble.dart';
 
 import 'fake_ble.dart';
 import 'fake_node.dart';
@@ -290,6 +292,103 @@ void main() {
       expect(app.mailbox.atHome, isTrue);
       expect(n.wakes.whereType<Duration>(), isEmpty);
       app.disposeWithNode();
+    });
+  });
+
+  group('a guest of public nodes, away from its home', () {
+    const a = 'aa:bb:cc:dd:ee:0a', b = 'aa:bb:cc:dd:ee:0b';
+    final aId = [0x0c, 0xe4, 0, 0, 0, 0x0a];
+
+    /// An app with its home away, paired with no node, and two public
+    /// nodes in reach, its search started. `sleep` moves its clocks on as
+    /// a phone asleep does, with no timer run.
+    void run(
+      void Function(
+        FakeAsync async,
+        AppModel app,
+        FakeNodes ble,
+        WakeNotifier n,
+        void Function(Duration) sleep,
+      )
+      body,
+    ) {
+      fakeAsync((async) {
+        var slept = Duration.zero;
+        DateTime now() => start.add(async.elapsed + slept);
+        final n = WakeNotifier();
+        final app = AppModel(
+          sodium: sodium,
+          me: Me(meStore, sodium, now),
+          session: Session(store: queueStore, now: now),
+          contacts: Contacts(contactStore),
+          now: now,
+          mono: () => async.elapsed + slept,
+          notifier: n,
+        );
+        app.load();
+        async.flushMicrotasks();
+        OtherNode other(int last) => OtherNode(
+          now: now,
+          sodium: sodium,
+          app: app.me.identity,
+          id: [0x0c, 0xe4, 0, 0, 0, last],
+        )..ring.clear();
+        final ble = FakeNodes({a: other(0x0a), b: other(0x0b)}, bonds: {});
+        ble.rssi.addAll({a: -47, b: -50});
+        UniversalBle.setInstance(ble);
+        app.me.setHome(away);
+        async.flushMicrotasks();
+        app.links.startSearch();
+        body(async, app, ble, n, (d) => slept += d);
+        app.dispose();
+        ble.dispose();
+        async.flushMicrotasks();
+      });
+    }
+
+    test('two public nodes heard by turns as the stronger, an errand a '
+        'minute: the phone keeps to the first, and fetches once, there', () {
+      run((async, app, ble, n, sleep) {
+        var errands = 0;
+        for (var s = 0; s < 12 * 60; s++) {
+          async.elapse(const Duration(seconds: 1));
+          if (ble.connects.length == errands) continue;
+          errands = ble.connects.length;
+          // After each errand the other is the stronger.
+          final was = ble.rssi[a]!;
+          ble.rssi[a] = ble.rssi[b]!;
+          ble.rssi[b] = was;
+        }
+        expect(errands, greaterThanOrEqualTo(9));
+        expect(ble.connects.toSet(), {a});
+        expect(log(app).where((l) => l.startsWith('Fetch: by itself')), [
+          'Fetch: by itself, moved',
+        ]);
+        expect(app.messenger.fetchedTo(fetches(app).single)?.id, aId);
+      });
+    });
+
+    test('a wake with a fetch due and no link: a round at once, and the '
+        'wake lasts until the errand has the fetch taken', () {
+      run((async, app, ble, n, sleep) {
+        // In reach once the node hears its neighbours, after a minute;
+        // asleep between two rounds.
+        async.elapse(const Duration(minutes: 2, seconds: 5));
+        expect(app.session.connected, isFalse);
+        expect(app.links.guestNode, nodeName(aId));
+        expect(fetches(app), isEmpty);
+        sleep(const Duration(minutes: 30));
+        final scans = ble.scans;
+        var done = false;
+        n.woken!().then((_) => done = true);
+        async.flushMicrotasks();
+        expect(ble.scans, scans + 1);
+        while (!done) {
+          async.elapse(const Duration(milliseconds: 10));
+        }
+        expect(fetches(app).single.state, OutState.taken);
+        expect(log(app), contains('Fetch: by itself, moved'));
+      });
     });
   });
 }
