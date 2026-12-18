@@ -247,7 +247,16 @@ missing second check is no news either way, and the app says no more than that.
 | 14 bytes, the receiver and the long ID, texts only | 0.857 / 0.770 | 1.48 / 1.34 % | needs a byte more in each record, the child that took the message on last, to know whom to ACK |
 | the proposal, texts only | as the proposal | about 1.65 % *(estimated)* | |
 
-The last row is estimated two ways: the 8-byte frame's airtime fell from 2.84 to 2.16 %
+Measured for the not-there notice and not taken (`target/claude/e2e-ack/absent2/`, trial
+commits b5ee576a, f6d58da1 and d8239d09 on `e2e-ack`; `absent/` for `ttl`):
+
+| | texts not delivered | senders told | why not |
+|---|---|---|---|
+| an age of 1 800 s, district, 1 seed, ×1 | 62 → 70, against 88 at 600 s | 12, a median 2 041 s after sending, against 20 | tells fewer and later, for 8 texts more delivered a run |
+| the same at ×3 | 207 → 232, against 268 | 33, against 69 | as above |
+| `ttl`: the notice at 600 s, the message kept | no more than without | 12 to 18 % of the undelivered | loses nothing, but tells of texts that may still arrive; the owner chose the drop |
+
+The last row of the first table is estimated two ways: the 8-byte frame's airtime fell from 2.84 to 2.16 %
 when only texts were confirmed, which applied to 2.20 % gives 1.67 %; and the 14-byte
 frame's 1.48 %, its frames made 21 bytes, gives 1.64 %. So the frame's size hardly
 matters, a fifth of a percent of all airtime, and the 21-byte frame, the DATA header's
@@ -522,12 +531,50 @@ held text only when its queue needs the place; outputs in
 The airtime the specification states, 0.011 % and 0.013 %, is each world's pooled mean:
 the district's 4.4 + 6.3 + 3.5 s of notices and 3.1 + 3.9 + 2.5 s of their ACKs in
 60 251 + 69 483 + 90 227 s; single runs give 0.007 to 0.015 %. These figures, and those of
-cost in the specification, are as measured on 2026-12-18; more runs (load ×2 and ×3,
-more seeds, nodes away for hours, a longer age) are under way and will replace them.
+cost in the specification, are those of the first runs; the final ones, below ("The owner
+on the cost"), replaced them in the specification.
 
 **The decision.** The rows of step 1 above are amended in place with the second kind and
 the drop at the age, so that a builder has one list. The words people read are in step
 1's app table and in "The pages people read" below.
+
+### The owner on the cost, 2026-12-18
+
+More runs, in `target/claude/e2e-ack/absent2/` (trial commits b5ee576a, f6d58da1,
+d8239d09 on `e2e-ack`): `base` keeps a held text until its place is needed, `d600` drops it
+at 600 s with a not-there notice, `quiet` drops it with no notice.
+
+| | texts not delivered, `base` → `d600` | delivered after more than 600 s queued, `base` | senders told, `d600` |
+|---|---|---|---|
+| district, ×1, 8 seeds | 510 → 636; the delivered share −0.35 points a seed, spread 0.24 | 114 of 35 629, 0.32 %; a median 1 100 s, 9 in 10 within 2 600 s | 184, a median 760 s after sending, 9 in 10 within 990 s |
+| district, ×2, 2 seeds | 273 → 307 | 63 of 17 768, 0.35 % | 74 |
+| district, ×3, 2 seeds | 432 → 458 | 80 of 26 501, 0.30 % | 139 |
+| the 28 km² city D66 measured in, now with homes, ×1 | 429 → 495 | 70 of 11 538, 0.61 % | 158 |
+| the same, ×3 | 1 345 → 1 592 | 189 of 34 416, 0.55 % | 299 |
+| district, ×1, `quiet`, seeds 1 to 3 | 185 → 255, as `d600`'s 252 | | none: the loss is the drop's, not the notices' |
+| district, ×1, a fifth of the sleepy nodes without a home away 1 to 3 h, back at the same place, 2 seeds | texts sent to them meanwhile delivered on return: 69 and 82 % → 4 % | | 74 and 84 % of the senders of those lost |
+
+No run dropped or refused a message for a full delivery queue; the mean entries held fell
+from 0.52 to 0.28 at ×1. Not-there notices took 0.007 to 0.046 % of all airtime, and
+0.19 % with nodes away. Over every `d600` run, 131 not-there notices named texts that were
+delivered, against 1 178 for texts that were not: 107 where the node took the text and no
+ACK was heard, 24 where another copy arrived and its arrived notice was lost; none for a
+full inbox.
+
+Why keeping gains so little now, where D66 found 2.7 points: 70 % of people have a home,
+which keeps a text on arrival, so only about 7 % of texts wait in a delivery queue at all,
+and of those delivered to sleepy nodes about 7.5 % are late, as D66 found per text.
+
+The owner, having seen these figures, kept the drop at 600 s with a not-there notice: a
+message that waits for hours is a long shot of limited value, and nearly all are delivered
+within minutes. What it gives up, stated in the specification ("Delivery queue", The cost
+of the age; "Notices"): a person without a home whose node is out of reach for more than
+ten minutes gets none of the texts sent meanwhile. A home is what keeps messages for a
+person who is away.
+
+For the manual's page about homes, once built: "Without a home, a message sent while your
+node is out of reach for more than ten minutes is not kept: the sender is told and can
+send again."
 
 ### Step 3: the review of the not-there notice, 2026-12-18
 

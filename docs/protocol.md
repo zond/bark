@@ -1868,18 +1868,30 @@ sized at, above the 12 to 15 the city carries with homes, so it holds
 | **inbox** | every node, sleepy or not, keeps the messages for its own application, 23 of them, each until the application confirms it ([receiving](phone-link.md#receiving)). None makes way, whatever its age: a message for a full inbox is refused ([receiving DATA](#receiving-data)); how soon a board's mailbox frees a place: `bark-fw/README.md`, Mailbox |
 | a message set aside ([receiving DATA](#receiving-data)) | takes the first place that comes: in the delivery queue one freed; in the inbox one a confirmation frees. A DATA from the air is taken only for a place beyond it, so none is ACKed for a place the set-aside message then fills |
 
-**The cost of the age.** The drop loses a message its node would have
-taken later. In the simulator, as measured on 2026-12-18
-(`docs/arrival-confirmation-2026-12-18.md`), texts not delivered rose
-from 185 to 252 in a district of 4 km² (3 runs) and from 500 to 523 in
-16 km² with people walking between stops (1 run), and the share of all
-messages delivered fell from 97.8 to 97.4 % and from 96.2 to 96.1 %. As
-an estimate of the same, without the drop 36 of 13 302 and 62 of 17 503
-delivered texts had waited longer than the delivery TTL at their owner.
-The simulator switches no node off for hours: a text to a contact
-without a home is then lost unless sent again, where one to a contact
-with a home goes to the home after a minute
-([mailbox](phone-link.md#mailbox), Where a text goes).
+**The cost of the age.** The drop gives up a message its node would
+have taken later, and that alone: a drop that sends no notice loses as
+many. In the simulator (`docs/arrival-confirmation-2026-12-18.md`), in
+the district of 4 km² at 23 texts a user a day, 8 seeds,
+texts not delivered rose from 510 to 636, the delivered share by 0.35
+points a seed (spread 0.24); without the drop, 114 delivered texts, 0.32
+%, had waited longer than the delivery TTL, a median 1 100 s, 9 in 10
+within 2 600 s. At twice and three times that (2 seeds each) the
+share was 0.35 and 0.30 %; in the city of 28 km² with 20 000 people, 0.61
+% at its own rate and 0.55 % at three times. No run dropped or refused a
+message for a full delivery queue; the mean held fell from 0.52 to 0.28
+in the district.
+
+The case the age gives up: a person without a home whose node is out of
+reach for more than ten minutes gets none of the texts sent meanwhile;
+each sender that asked is told ([notices](#notices)) and may send again.
+A home keeps messages for a person who is away
+([mailbox](phone-link.md#mailbox)); a text to a contact with a home goes
+there once their address is a minute old
+([mailbox](phone-link.md#mailbox), Where a text goes). In the simulator,
+with a fifth of the sleepy nodes without a home away 1 to 3 hours and
+back at the same place, 69 and 82 % of the texts sent to them meanwhile
+were delivered on their return without the drop, 4 % with it, and the
+senders of 74 and 84 % of those lost were told (2 seeds).
 
 A queued message goes to the send queue one per node at a time, oldest
 first: when it arrives, when the node beats, when the node takes the one
@@ -2048,7 +2060,9 @@ itself. The origin is told by a **notice**, a frame
   ([receiving DATA](#receiving-data)), nor that the message did not
   arrive, as another copy may have, nor that the person cannot be
   reached: their node may be at another relay, and another copy may yet
-  arrive.
+  arrive. To a person without a home whose node is out of reach for more
+  than ten minutes, nothing sent meanwhile is kept
+  ([delivery queue](#delivery-queue), The cost of the age).
 
 A missing notice says nothing.
 
@@ -2137,14 +2151,18 @@ at 23 texts a user a day with every message asking, as measured on
 |---|---|---|
 | delivered texts whose arrived notice reached the sender's node | 0.86 | 0.77 |
 | arrived notices for texts that had not arrived | 0 | 0 |
-| delivered texts told not there whose arrived notice never came | 14 of 13 186 | 12 of 17 437 |
 | from the text's arrival to its arrived notice at the sender's node: median, 9 in 10, 99 in 100 | 122 s, 295 s, 1 142 s | 129 s, 393 s, 1 217 s |
-| texts not delivered whose sender's node got a not-there notice | 62 of 252 | 104 of 523 |
-| from sending to that notice: median, 9 in 10 | | 772 s, 1 120 s |
 | texts not delivered, not told, that no delivery queue held | | 362 of 416, most dropped at the wrong-hop cap |
 
 Most senders are sleepy nodes, so a notice waits at the anchor for the
-sender's next beat, up to a beat period, 300 s ([beats](#beats)). Of the
+sender's next beat, up to a beat period, 300 s ([beats](#beats)). In the
+district at 23 texts a user a day, 8 seeds, the senders of 184 of the 636 texts not
+delivered got a not-there notice, a median 760 s after sending, 9 in 10
+within 990 s ([delivery queue](#delivery-queue), The cost of the age).
+Over every run, 131 not-there notices named texts that were delivered,
+against 1 178 for texts that were not, about 1 in 10: 107 where the node
+took the text and no ACK of it was heard, 24 where another copy arrived
+and its arrived notice was lost; none for a full inbox. Of the
 delivered texts whose arrived notice never came, about half were lost to
 a parent that did not answer, and half at a sender's first relay that
 heard its burst but not its beats
@@ -2283,7 +2301,9 @@ and 5.1 % of what the texts' own frames took
 (`docs/arrival-confirmation-2026-12-18.md`). For texts alone they take
 about 1.65 % of all airtime, 4 to 5 % of what the texts take: estimated,
 as a smaller frame tried there fell from 2.84 to 2.16 % of all airtime
-when only texts asked. Not-there notices took 0.011 % and 0.013 %.
+when only texts asked. Not-there notices took 0.01 to 0.05 % in the runs
+of "Delivery queue", The cost of the age, and 0.19 % with a fifth of the
+sleepy nodes without a home away for hours.
 
 **Loads that come with events**, counted in no figure above, each with
 its cost:
