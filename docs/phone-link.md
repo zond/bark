@@ -131,8 +131,8 @@ The node also takes long writes and serves long reads (Vol 3 Part F
 carries at the default MTU of 23 (Vol 3 Part F §3.4.7.1; roadmap D119),
 except Ask's, 31: at that MTU its notification lacks what the neighbour
 gathers and its address, which the app shows as nothing gathered and no
-address (roadmap D158, D276); and Arrived's, whose notification then
-carries its newest 5 IDs.
+address (roadmap D158, D276); and Notices', whose notification then
+carries its newest 4 entries.
 
 The service has one random UUID, its second 16 bits counting the service
 and its characteristics in the order of this table, `000f` unused:
@@ -163,7 +163,7 @@ and its characteristics in the order of this table, `000f` unused:
 | | | read, notify | id(6) status(25), empty when none | 0, 31 |
 | Phones | `28bc0011-…` | write | 0 then slot(1) to read from; 1 for a code; 2 then number(2) what(1) code(3) to remove | 2, 1, 7 |
 | | | read | next(1), then per record number(2) flags(1) day(2) tag(1) name_len(1) name(0–32) | 1–244 |
-| Arrived | `28bc0012-…` | read, notify | msg_id(4) for each of up to 61, newest first; empty when none | 0, 4–244 |
+| Notices | `28bc0012-…` | read, notify | msg_id(4) kind(1) for each of up to 49, newest first, kind 0 arrived, 1 not there; empty when none | 0, 5–245 |
 
 Positions and IDs are in the radio's encodings
 ([positions on the wire](protocol.md#positions-on-the-wire),
@@ -316,35 +316,43 @@ one's as the node does, and tells the person why:
 
 The person may give up a message given back for any reason.
 
-**Arrived.** When the node is told that a message of its application's
-has reached the node it is addressed to
-([arrival notice](protocol.md#arrival-notice)), it puts the message's ID
-first in Arrived for the phone the record's tag names, and notifies it.
-Arrived keeps as many IDs as one read returns: a read carries the MTU's
-247 bytes less 1 (Vol 3 Part F §3.4.4.4), so 61 IDs of 4 bytes; a
-notification at the default MTU carries the newest 5. The value is that
-phone's own, by the same tag as Given back's, and an arrival for a message
-whose pairing or guest's link has ended since it was taken is told to no
-one. A paired phone's value stays in RAM across its links, 244 bytes for
-each pairing and the guest's link, 2 196 bytes in all, of the 20 856 bytes
-the node's call stack has above its floor (`core-interface.md`, Memory).
-Any reboot empties it, and a phone away while more than 61 of its messages
-arrive misses the older ones.
+**Notices.** When the node is told by a notice what became of a message
+of its application's ([notices](protocol.md#notices)), it puts the
+message's ID and the notice's kind first in Notices for the phone the
+record's tag names, and notifies it. Notices keeps as many entries as one
+read returns: a read carries the MTU's 247 bytes less 1 (Vol 3 Part F
+§3.4.4.4), so 49 of 5 bytes; a notification at the default MTU carries
+the newest 4. The value is that phone's own, by the same tag as Given
+back's, and a notice of a message whose pairing or guest's link has ended
+since it was taken is told to no one. A paired phone's value stays in RAM
+across its links, 245 bytes for each pairing and the guest's link, 2 205
+bytes in all, of the 20 856 bytes the node's call stack has above its
+floor (`core-interface.md`, Memory). Any reboot empties it, and a phone
+away while more than 49 notices come misses the older ones.
 
-The app reads Arrived at every link, as it reads Given back, and marks as
-arrived each message whose ID is there, earlier attempts of a text sent
-again included, even one given back for no way. Reading a value twice
-changes nothing. It sets the ask in Send's `dst_pos` for every text and
-text part a person writes to a contact, and for no other message: not a
-fetch, a reaction, a card or a home
-([positions on the wire](protocol.md#positions-on-the-wire)). It shows a
-sent text arrived, at their node, or at their home for a text that went
-to a home, once every part has, and how many parts have while only some
-have. Otherwise it shows the text as sent, never as lost: notices are
-sometimes lost. In the simulator about one delivered text in seven, and
-one in four or five where people walk between stops, got none
-([arrival notice](protocol.md#arrival-notice), What it says), so a text
-without the mark has most often arrived.
+The app reads Notices at every link, as it reads Given back. Reading a
+value twice changes nothing. It sets the ask in Send's `dst_pos` for every
+text and text part a person writes to a contact, and for no other
+message: not a fetch, a reaction, a card or a home
+([positions on the wire](protocol.md#positions-on-the-wire)).
+
+- **Arrived.** It marks as arrived each message whose ID comes with
+  arrived, earlier attempts of a text sent again included, even one given
+  back for no way or told not there; that mark stays, whatever comes
+  after. It shows a sent text arrived, at their node, or at their home for
+  a text that went to a home, once every part has, and how many parts have
+  while only some have.
+- **Not there.** A part told not there and not arrived it shows as it
+  shows one given back for no way, and offers it again on the person's
+  word in the same way (Given back, above; [the payload](#the-payload),
+  Sent again).
+
+Otherwise it shows the text as sent, never as lost: notices are sometimes
+lost. In the simulator about one delivered text in seven, and one in four
+or five where people walk between stops, got no arrived notice, and of the
+texts not delivered three in four to four in five got no notice at all
+([notices](protocol.md#notices), What they say), so a text without a mark
+has most often arrived.
 
 ### Receiving
 
@@ -615,9 +623,9 @@ On a public node:
 - *The advertisement* holds, in place of the service's UUID, the public
   node's, `28bc1001-a1b8-4893-9537-2ee3559d7644`, which no attribute has.
   The scan response is the same.
-- *Node, Status, Send, Inbox, Given back, Arrived and Recipient* take
+- *Node, Status, Send, Inbox, Given back, Notices and Recipient* take
   any link, encrypted or not, and so do the subscriptions to Status, Given
-  back and Arrived. Map point, Clock, Home, Neighbours, Update, Image, Public, Ask and
+  back and Notices. Map point, Clock, Home, Neighbours, Update, Image, Public, Ask and
   Phones stay the paired phones'.
 - *Its one link more is a guest's* ([pairing](#pairing)); the node keeps
   no state for a guest beyond its link. A guest connects, writes its
@@ -819,10 +827,10 @@ its card and its address change nothing. Payloads are not padded.
   choice, and a text the node's first hop took is sent again only when the
   person says so (roadmap D126). One given back busy or for no neighbour
   never left the node, and the app offers it again ([sending](#sending)).
-- **Sent again.** A text given back for no way is sent again on the
-  person's word ([sending](#sending), Given back): those of its parts not
-  known to have reached the node they are addressed to ([sending](#sending),
-  Arrived), each with the same records and `sent`, its attempt one higher,
+- **Sent again.** A text given back for no way, or told not there, is sent
+  again on the person's word ([sending](#sending), Given back, Notices):
+  those of its parts not known to have reached the node they are addressed
+  to, each with the same records and `sent`, its attempt one higher,
   sealed in the form the contact takes now, to where a new text would go.
   A part sent again carries the address by the rule above where its words
   leave the 13 bytes free, as all but a full part of a long text do. It
