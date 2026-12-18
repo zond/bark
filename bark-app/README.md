@@ -375,9 +375,10 @@ ended, says "Still busy with the last tap. Wait a moment."
     "Leaving ID …: it sends you its mail, then forgets you." Away from
     the home, **Check now** fetches the mail at once, beside the fetches
     the app makes by itself, and says "Fetching your mail". It is off
-    while a fetch waits for its node, saying "Your fetch waits to be
-    sent", as when the fetch is given back busy or with no neighbour,
-    which goes again by itself; under it, while a fetch to the home is
+    while a fetch waits for its node, saying under it "Waiting to ask
+    your home", or "Waiting to ask ID …" for a fetch to a home being
+    tried or left, as when the fetch is given back busy or with no
+    neighbour, which goes again by itself; under it, while a fetch to the home is
     taken and unanswered, "Waiting for your home node to answer" and how
     long at most (32 minutes from the take, the spec's bounds on the way
     there and back; after a restart of the app, from the restart, as the
@@ -388,8 +389,9 @@ ended, says "Still busy with the last tap. Wait a moment."
     is not made yet, the button saying "The fetch waits for a node", as
     the line under it does, and it goes from the next node the phone
     links to, addressed to it. When the home has answered none of the
-    fetches of a run for 32 minutes since the first, a line says "Your
-    home did not answer your last fetch." (A home removed, below). With no
+    fetches of a run for 32 minutes since the first was taken, a line
+    says "Your home has not answered for half an hour." (A home removed,
+    below). With no
     home, **Use my existing home** (Using an existing home, below). For
     the home's owner away from it, "People with a home here", with an
     info button, "You are its owner.", the people as the home last
@@ -1396,21 +1398,28 @@ There is one version, so no choice is made by them yet.
 
 **Fetching by itself.** Away from the home the app fetches its mail to
 the node the phone uses at the moments spec "Mailbox", When the app
-fetches, lists: ten minutes after the person stops at a new place, back
-in reach after ten minutes or more out of it, at a start whose latest
-fetch is ten minutes old, for a place of the live round still missing
-ten minutes after a later one or the summary's count, every 24 places
-once an item new to the app came, and after six hours with nothing from
-the home. One class holds these rules, `FetchRules` in
-`lib/fetch_rules.dart`, on a clock passed in, with no timer of its own;
+fetches, lists: once where its mail should go has not changed for ten
+minutes and differs from where its latest fetch named, so that nothing
+is fetched while the person moves from relay to relay; back in reach
+after ten minutes or more out of it, counted from the start when the
+phone is out of reach at it; at a start whose latest fetch is ten
+minutes old; for a place of the live round still missing ten minutes
+after a later one or the summary's count; every 24 places once an item
+new to the app came; and after six hours with nothing from the home,
+which a fetch does not restart. One class holds these rules,
+`FetchRules` in `lib/fetch_rules.dart`, with no timer of its own, on two
+clocks passed in: a monotonic one for every wait, so that a wall clock
+set back or on moves none, and the wall clock only to date the latest
+fetch's `sent` at a start, one ahead of it counting as now;
 the mailbox (`lib/mailbox.dart`) tells it the node in use at each Status,
 each fetch, take and reply, fetches when it says one is due, and keeps
 one timer at the next moment it may change its mind. A fetch with no
 reply goes again after 10, 20 and 40 minutes, then each hour, until a
 reply to the latest comes; while one waits for its node to take it, a
-reason that comes is dropped, so there is at most one. Linked to the
-home, or a guest at it, nothing is fetched: the mail comes through
-Inbox. Check now (Screens, Settings, above) and an owner's command are
+reason that comes is dropped, so there is at most one, and Check now
+goes through the same path. Linked to the home, or a guest at it,
+nothing is fetched: the mail comes through Inbox, and a fetch the node
+has not taken yet is dropped there, not sent. Check now (Screens, Settings, above) and an owner's command are
 fetches the rules learn of as of their own. A fetch the app makes by
 itself says nothing; the mail it brings notifies as any text.
 
@@ -1534,8 +1543,10 @@ forgotten the person already, and no leave goes; to a home named under
 Nothing changed." A home that does not answer at all, as one that lost
 its memory or gave the person's place to another, is not told from one
 that is off or out of reach: once the home has answered none of a
-run's fetches for 32 minutes since the first, Home node says "Your home
-did not answer your last fetch."; the app keeps asking (The payload,
+run's fetches for 32 minutes since the first was taken, Home node says
+"Your home has not answered for half an hour."; an app start, which
+knows nothing of the time before, begins that count and the waits
+before a retry anew. The app keeps asking (The payload,
 Fetching by itself), and if the home never answers the person may make
 another node the home or choose **Remove home**. Nothing changes by itself.
 
@@ -1559,8 +1570,9 @@ makes the guess better. Older, it goes to their home, whose mail comes
 to them by itself (spec "Mailbox", Where a text goes); without a home,
 it goes where they were, however long ago, as nothing else is. With a
 home and no place known yet, it goes to the home (roadmap D132, D162).
-Nothing asks. Reactions, cards and a home given go to the home when the
-card names one, else where they were.
+Nothing asks. Reactions, cards and a home given go by the same rule. A
+card's link time counts no later than when it arrived, as a message's
+does, both on this phone's clock.
 
 ## The identity file
 

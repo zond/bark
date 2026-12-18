@@ -501,11 +501,13 @@ Planned 2026-12-18 from a reading of `bark-app/lib` and its tests; corrected bel
 where building taught otherwise.
 
 **One class decides when to fetch**, `FetchRules` in `lib/fetch_rules.dart`: no
-timers, no widgets, no radio; a clock passed in. It is told:
+timers, no widgets, no radio; two clocks passed in, a monotonic one for every wait
+and the wall clock only to date the latest fetch's `sent` at a start (one ahead of it
+counts as now). It is told:
 
 | event | from |
 |---|---|
-| `start(latest, to, answered)`: the latest fetch's `sent`, the address it named, whether a reply came | the app's load: `me.json`'s rounds, the fetch kept in `bark.json`, opened with the mailbox key to read its address, so nothing new is stored |
+| `start(latest, to, answered, taken, live)`: the latest fetch's `sent`, the address it named, whether a reply came and its node took it, the live round kept | the app's load: `me.json`'s rounds, the fetch kept in `bark.json`, opened with the mailbox key to read its address, so nothing new is stored |
 | `uses(node)`: the node the phone uses, its ID, position or none, sleepy, `heard` above 0, whether it is the home and the link a paired one; or none | each Status while linked; between a guest's errands the errand node's last Status, while the search still counts it in use (`Links.guestHere`); none otherwise |
 | `fetched(round, to)` | every fetch to the home: by itself, Check now, an owner's command |
 | `taken(round)` | the node took it (`Sending`) |
@@ -515,11 +517,15 @@ and answers `due()`, the reason to fetch now or none; `ignore()`, after a reason
 came while a fetch waits untaken; `nextAt`, when an answer may next change;
 `silent`, 32 minutes since the first fetch of an unanswered run; `live`, the live
 round. It holds in RAM: the address the latest fetch named (none after a paired link
-to the home, so every address differs), since when the address in use has differed
-from it, the time out of reach since the phone was last in reach and the node it was
+to the home, so every address differs), where the mail should go at the start of the
+current rest and since when it has not changed (each change, by the rule's own
+"differs", starts the rest anew; a relay's drift is measured from the rest's start),
+the time out of reach (counted from the start when the first word after it is out of
+reach) since the phone was last in reach and the node it was
 on, the start's flag, the live round's places with when each became known to be used,
-whether an item of it was new, when anything last came from the home, the take of the
-latest fetch and the count of the unanswered run. Each row of "When the app fetches"
+whether an item of it was new, when anything last came from the home (the six hours
+count from it alone; a fetch, or an ignore of their call, at or after their end answers
+it), the take of the latest fetch and the count of the unanswered run. Each row of "When the app fetches"
 is one rule of `due()`, in the table's order, after "linked to the home: nothing" and
 "not in reach: nothing".
 
@@ -543,7 +549,8 @@ starts the rules afresh. Built so; the rules also take `ignore(why)` per reason,
   day and `bark.json` would keep each.
 - `Contact.toward(now)` replaces `towards` and `unasked`: there while under a minute
   old, else the home, else there however old, else none. Reactions, cards and a home
-  given go to the home when the card names one, else there.
+  given go by the same rule (corrected after review; first built to the home whenever
+  the card names one).
 - **Screens.** The fetch button leaves the first screen and the thread's bar. Its
   telling of news stays, as `MailNews`, on those screens and on Settings. Settings'
   Home node, away from the home: **Check now**, off with a line while a fetch waits
@@ -558,8 +565,20 @@ starts the rules afresh. Built so; the rules also take `ignore(why)` per reason,
   stay, as Check now may still meet the home or an untaken fetch between a screen's
   build and the press; `commonFetchToGo` and `commonFetchWaiting` are Settings' lines
   under Check now, renamed `homeCheckToGo` and `homeCheckWaiting`; with no node, the
-  line is `mailboxFetchQueued`. `me.json`'s `fetchQueued` and `remaining` stay: Check
+  line is `mailboxFetchQueued`. After review, the lines that named "your fetch", which
+  the person never made, say "Waiting to ask your home" (`homeCheckToGo`, with
+  `homeCheckOtherToGo` for a fetch to a home tried or left) and "Your home has not
+  answered for half an hour." (`homeSilent`). `me.json`'s `fetchQueued` and `remaining` stay: Check
   now with no node queues as the button did, and Debug shows the count.
+- As corrected after review (2026-12-18): the rules own the live round, which a
+  link to the home ends, and `Messenger.fetch` is given it; `Me.rounds.first` stays the
+  truth of the latest round across starts, and `Sending` keeps a take's wall-clock
+  time for the wait it shows, beside the rules' monotonic one. Check now goes through
+  `sendFetch`, the one path that fetches. A fetch awaiting its answer is no longer
+  in flight (`Session.inFlight`): it does not keep the phone off its home, and one
+  the node has not taken is dropped on the home's link (`Sending.fetchNeedless`).
+  Everything a person sends, texts, reactions, cards and a home given, goes by
+  `Contact.toward(now)`; a card's link time counts no later than its arrival.
 - Help and lines that said the person fetches (`homeHelp`, `connectionPairedHome`,
   `receivedMailboxHelp`) say the mail comes by itself, about ten minutes after a stop.
 
@@ -572,7 +591,8 @@ fetch button on either bar, Check now away and not at home, its answers.
 **The home in Bluetooth reach.** Not linked, the search takes the home first among
 nodes heard at −85 dBm or above; linked to another paired node, it scans for the home
 once a minute and moves when it hears it so, unless something is in flight
-(`Session.inFlight`, a fetch awaiting its answer among them). So a person with a
-pocket node at home is on the home, fetches nothing and reads through Inbox, unless
-the home is heard weakly; then the app is away, fetches, and the home sends each item
-over the air to the pocket node. No rule is added for it.
+(`Session.inFlight`; as built after review, a fetch awaiting its answer is not among
+them). So a person with a pocket node at home is on the home, fetches nothing and
+reads through Inbox, unless the home is heard weakly; then the app is away, fetches,
+and the home sends each item over the air to the pocket node. No rule is added for
+it.
