@@ -1781,8 +1781,11 @@ fetch that opens under one record's mailbox key is answered with a
 summary and a batch of that record's items whose bit is set, encrypted
 again, through the core's one application send
 slot, the phone's own message first (`src/node.rs`, `LinkApp::take`),
-the rounds of several records in turn. An item sent to a record, or
-confirmed by its phone, has that record's bit cleared, a program of
+the rounds of several records in turn; then each item written for the
+record goes on at once, until the round's 32 places are used. A record's
+phone that links to the node ends the rounds under its key
+(`src/ble/node_side.rs`, `phones_moved`). An item whose reply the next
+fetch says came, or confirmed by its phone, has that record's bit cleared, a program of
 one byte without an erase; it stays in the ring. A phone that confirms
 an item past others of its own has their bits cleared too, a mark at a
 time. Every mark, a fetch's confirmation's as well, is queued only while more than an
@@ -1913,10 +1916,13 @@ largest frames it can reach, an upper bound), 2026-11-11:
 | phone link, start-up | the host's key pair | 7 472 |
 | main | spawning the screen's task | 5 604 |
 
-Every other task's is under 1.2 KB. The largest frames:
-`mailbox::open` 5 024 B, the main task's 4 480, `handle` 4 248,
-`sign::verify` 4 168, `ble::gatt::server` 2 504, `ble::host` 1 888, the phone
-link's task 1 656.
+Every other task's is under 1.2 KB. The largest frames, measured again
+2026-12-18 from the prologues' pushes and stack adjustments:
+`mailbox::open` 12 544 B, which builds the mailbox on the
+stack before it moves it to its static, the main task's 5 656,
+`node::run` 4 592, `handle` 4 192, `sign::verify` 4 192,
+`ble::gatt::server` 2 840, `ble::host` 1 864. The main task opens the
+mailbox at boot, 18.2 KB together, under the floor below.
 
 **The floor.** The stack is the RAM static memory leaves, and nothing
 else bounds it: an image whose statics grow past it faults at boot. The

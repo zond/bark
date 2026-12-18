@@ -594,7 +594,9 @@ pub struct Places {
 
 /// People's homes (spec "Mailbox"; `homes.rs`), with contacts traffic: a
 /// share of the people, drawn from the run's seed, each take as their home
-/// the nearest fixed relay within `within_m` that has a record free, and fetch from it at the times of a Poisson process. Not the
+/// the nearest fixed relay within `within_m` that has a record free, and
+/// fetch from it: by the app's own rules, and when the person asks, at
+/// the times of a Poisson process. Not the
 /// fixed channels of [`HomeSpec`], nor the owners' homes of
 /// [`Scenario::mailboxes`].
 #[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
@@ -604,11 +606,22 @@ pub struct HomesOfPeople {
     pub share: f64,
     /// How far from a person their home may be, metres.
     pub within_m: f64,
-    /// Mean time between a homed person's fetches, seconds.
+    /// Mean time between a homed person's own fetches, seconds; 0 for
+    /// none.
     pub fetch_every_s: f64,
+    /// The app fetches by itself (spec "Mailbox", When the app fetches).
+    /// Off, the person's fetches alone, as the runs before the app did.
+    pub app: bool,
     /// Home nodes placed for them: one for this many homed people, less
     /// the people's nodes that are fixed relays already; 0 for none.
     pub people_per_node: f64,
+    /// How far a placed home node stands from the person it is placed
+    /// by, at most, in each direction, metres: drawn uniformly. A
+    /// household's node stands near another, never on its very spot, as
+    /// no two real nodes share coordinates to a position's resolution;
+    /// two relays at one position are a bench's making
+    /// (`docs/mail-by-itself-2026-12-17.md`, Found on the way).
+    pub home_node_off_m: f64,
 }
 
 impl Default for HomesOfPeople {
@@ -618,7 +631,10 @@ impl Default for HomesOfPeople {
             within_m: 300.0,
             // Ten a day.
             fetch_every_s: 8640.0,
+            app: false,
             people_per_node: 0.0,
+            // A house's rooms.
+            home_node_off_m: 10.0,
         }
     }
 }
@@ -667,6 +683,12 @@ pub struct Movement {
     pub trip_m: f64,
     /// Mean time at a stop, seconds; exponential.
     pub stop_s: f64,
+    /// Walks in a trip: between them a pause of `pause_s`, between trips
+    /// a stop of `stop_s`.
+    pub walks_per_trip: u32,
+    /// Mean time of a pause between the walks of a trip, seconds;
+    /// exponential.
+    pub pause_s: f64,
     /// The distance over which the shadowing of a walker's links changes,
     /// metres.
     pub shadow_decorrelation_m: f64,
@@ -681,6 +703,9 @@ impl Default for Movement {
             speed_m_s: 1.4,
             trip_m: 1000.0,
             stop_s: 3600.0,
+            walks_per_trip: 1,
+            // A moment at a crossing or a door.
+            pause_s: 20.0,
             // 3GPP TR 38.901, urban macro, not in line of sight.
             shadow_decorrelation_m: 50.0,
         }
@@ -1445,7 +1470,17 @@ impl Scenario {
             .map(|_| PlacedNode {
                 name: None,
                 role: RoleSpec::Relay,
-                xy: people[r.range(0, people.len() as u64 - 1) as usize],
+                xy: {
+                    let at = people[r.range(0, people.len() as u64 - 1) as usize];
+                    let mut off = || match h.home_node_off_m > 0.0 {
+                        true => (r.uniform() * 2.0 - 1.0) * h.home_node_off_m,
+                        false => 0.0,
+                    };
+                    Xy {
+                        x: at.x + off(),
+                        y: at.y + off(),
+                    }
+                },
                 indoor: true,
                 rooftop: false,
                 person: false,

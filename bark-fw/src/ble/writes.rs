@@ -10,7 +10,7 @@ use trouble_host::prelude::*;
 
 use super::bonds::hold_records;
 use super::controller::trouble_host_random;
-use super::node_side::{ask, turn_moved};
+use super::node_side::{ask, phones_moved, turn_moved};
 use super::state::{notify_one, From, Notify, Request, LINK};
 use super::values::{status_now, Reader};
 use super::{Stack, Staging, LINKS};
@@ -295,6 +295,8 @@ pub(super) fn write_home(
     if now != i {
         log::info!("ble: record {} joins home record {}", i, now);
         LINK.lock(|l| l.borrow_mut().phones[from.slot].record = Some(now));
+        // Its phone is now record `now`'s, linked.
+        phones_moved();
     }
     crate::node::WAKE.mailbox_changed();
     log::info!(

@@ -509,3 +509,95 @@ change, and their new wording:
   fetch. ... take more of the channel than is usable." goes; in the list of what is
   built: "D315: mail comes by itself; with people moving it takes the dense city over
   its usable share (spec "Open items", O29)."
+
+### Step 4: the home's code
+
+Planned 2026-12-18 from a reading of `bark-app-layer/src/mailbox.rs`, `command.rs`,
+`seal.rs`, the firmware's `mailbox.rs`, `phones.rs`, `ble/node_side.rs`, `ble/state.rs`,
+`ble/serving.rs`, `ble/values.rs`, `ble/writes.rs`, and the simulator's `homes.rs` and
+`app.rs`.
+
+**Where the code differs from the specification** ("Mailbox"), and what is done:
+
+| the specification | the code today | done |
+|---|---|---|
+| items written during a round take the next places and go at once | wait for the next fetch | built |
+| the number of the item at each place kept in RAM | the round's newest and oldest numbers; places counted down through the marked items | built: a round keeps its places' numbers |
+| a fetch confirms the items kept at the places it names | counts places down from the round's newest item | built |
+| a link by a phone whose record holds the record's key forgets the rounds of every record with that key | nothing | built: `Mailbox::linked`, called by the firmware when a record's phone links |
+| a confirmation through Inbox forgets nothing | forgets the round | removed |
+| a fetch under a removed key sends nothing on | (nothing was sent on) | its round takes no places |
+| the ring's erasure: a place whose item was erased confirms nothing, and an item erased before its reply leaves its place empty | places did not move, as they counted from the newest | kept, now by number |
+| forgetting is listed: a reboot, a link, a change to the record | also every round at any flash op that failed, as a mark read again moved places | replaced: places no longer move with marks; an item whose write failed, and so is no item, leaves the places it held empty, as its number may be given again |
+| a summary given back goes again | sealed again from the round, whose counts a forgetting changes, and whose owner's bit follows the record | a summary once sealed goes again as it was, as its nonce is the round's and place 0: a second plaintext under one nonce would give away both. Its counts and owner's bit are kept from the first sealing, and a round forgotten after it says the items it no longer sends; the app's rule on a missing place then fetches. "A round forgotten before its summary went" is read as before it was first sealed |
+
+**The shape.** `Reply` and `rounds` become one `Round` for each record, kept until its
+record's next fetch or a forgetting:
+
+- the fetch's key, `sent`, address and recipient tag, the summary's counts and command as
+  today;
+- `places: [[u8; NUMBER_LEN]; MAX_REPLIES]`, the number at each place, 0 for an empty
+  place; `used`, the places given; `handed`, the places whose replies have been handed to
+  the core, in order; `open`, whether items written take places (not under a removed key,
+  not once forgotten);
+- `owner`, the summary's owner's bit once first sealed.
+
+`take` confirms the round named, then gives the batch places 1 to its count, newest
+first (`marked` returns their numbers); `arrive` gives an item written with a record's bit
+the next place of that record's open round while one is free; `next_of` sends the summary,
+then each place from `handed` + 1 to `used` whose item the ring still holds marked; a reply
+given back makes its place the next again (`handed` steps back; it is always the last
+handed, as the mailbox follows one reply at a time), so `again` goes. `confirm` clears the
+bits of the numbers at the named places, if the round named is the record's round and it
+is not forgotten. `forget` empties the places and closes the round; a summary not yet
+handed over goes alone, as today. `linked(i)` forgets the rounds of every record whose key,
+a home's or removed, is record `i`'s. `clear` (Inbox) no longer forgets. `op_done` with a
+failure no longer forgets every round: `failed` empties the places of an item that is no
+item.
+
+RAM: 32 × 3 bytes of places for each of the 8 records, 768 bytes, asserted in the crate;
+the round's newest and oldest numbers (64 bytes) and the place counter go. Built: the
+node image's static RAM grew by 544 bytes, 214 200 to 214 744, and its flash by 256 bytes,
+497 248 to 497 504, 33 blocks of the 40 budgeted.
+
+**The firmware.** `ble::phones_moved` already sees each change of the records whose phones
+are linked; it hands the mailbox each record whose phone has just linked
+(`Mailbox::linked`), outside the link's lock. A Home write that moves a link to the record
+that holds its key (`ble/writes.rs`) calls it too.
+
+**Tests** (`bark-app-layer/src/tests.rs`, `mod mailbox`): an item written in a round goes at
+the next place; one sent on and lost comes in the next round; one sent on is confirmed by
+the next fetch's places; a fetch that crosses items in flight; a stale or repeated fetch
+ends no round; 32 places used and more items waiting for the next fetch; the ring erasing
+an item whose place is kept; a reboot mid-round; a link by the record's phone, and by a
+second record with the same key, ending the round; a removed key sending nothing on; the
+owner's commands running with items sent on; a place sealed once a round, whatever is given
+back or forgotten. Tests that encoded the old rules (an item after a fetch waits; an Inbox
+confirmation forgets) are rewritten to the new ones.
+
+**The simulator.** `bark-sim/src/homes.rs` keeps running the real mailbox, which now sends
+on. Ported from the trial on `mail-sim`, as code to stay: the app's fetches by "When the app
+fetches" (the address rule with the 200 m relay tolerance, back in reach, a missing place, 24
+places, 6 hours, the retries, one fetch at a time), the live round and the latest fetch's
+round as the rounds the app keeps; a trip of several walks (`[movement] walks_per_trip`,
+with a short pause between); and summary lines for the mail read, its waits and the load at a roof.
+`[homes_of_people]` keeps `fetch_every_s` for a person's own fetches, 0 for none, and gains
+`app`, the app's own fetches, so that a run of the button alone, or with no mail, can still
+be made. `app` is off unless a file sets it, so that the scenarios in `scenarios/`, which
+say their people fetch ten times a day, run as they say; turning it on there is a choice
+for the owner. The simulated app looks at its node's status once a minute, a bound on the
+rules' delay beside their minutes; a reason met while a fetch waits is dropped, as the
+specification says, and each reason acts once for the event that makes it: places missing
+together call for one fetch.
+Not ported: the trial's switches and logs, the twin relay, hand-on, farewell, no summary,
+the 1-minute and on-the-move fetches, and the app that knows.
+
+A home node placed for people (`[homes_of_people] people_per_node`) stands up to 10 m from
+the person it is placed by in each direction (`home_node_off_m`), as the trial placed it:
+no two real nodes share coordinates to a position's resolution, and two relays at one
+position are a bench's making (Found on the way). Placed on the person's very spot, as the
+simulator did before, about 50 more people in the district's runs never had a reply: the
+relay at their node's position, not their anchor, owned the replies. The scenarios in
+`scenarios/` with home nodes, 14 of them, change by it; and every scenario with homes
+changes by the sending on, the app off: in `review-s4-small` the mail read through a fetch
+went from 16.2 % to 39.6 %.

@@ -297,7 +297,7 @@ impl bark_node::app::Parts for Parts<'_> {
     fn reply(&mut self, payload: &mut [u8; MAX_PAYLOAD]) -> Option<Outgoing> {
         let h = self.sim.app.mailboxes[self.node as usize].as_mut()?;
         let o = h.mailbox.next(payload)?;
-        self.sim.reply_sent(o.msg_id);
+        self.sim.reply_sent(o.msg_id, o.number == 0);
         Some(Outgoing {
             dst_pos: o.address.position,
             dst_id: o.address.node,

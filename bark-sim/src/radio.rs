@@ -222,8 +222,10 @@ impl Sim {
             _ => None,
         };
         match decoded {
-            Some(WirePacket::Data(d)) => self.mail_frame(Some(d.msg_id()), d.msg_id().wire(), air),
-            Some(WirePacket::Ack(a)) => self.mail_frame(None, a.msg_id, air),
+            Some(WirePacket::Data(d)) => {
+                self.mail_frame(src, Some(d.msg_id()), d.msg_id().wire(), air)
+            }
+            Some(WirePacket::Ack(a)) => self.mail_frame(src, None, a.msg_id, air),
             _ => {}
         }
         let beat = match decoded {
