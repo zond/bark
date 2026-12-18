@@ -991,7 +991,7 @@ abstract class AppLocalizations {
   /// Help on the line that says the phone is on a paired node that is not the home.
   ///
   /// In en, this message translates to:
-  /// **'Texts to you come here from your home by themselves, about ten minutes after you arrive.'**
+  /// **'Texts to you come here from your home by themselves, about ten minutes after you stop somewhere.'**
   String get connectionPairedHome;
 
   /// No description provided for @connectionMovesHome.
@@ -1060,11 +1060,11 @@ abstract class AppLocalizations {
   /// **'Texts arrive while the screen is off'**
   String get notifyTextsArrive;
 
-  /// No description provided for @notifyChecksMinute.
+  /// Under the title that says the phone uses a public node as a guest, with no link up: an errand about once a minute with the screen on, about every ten minutes with it off.
   ///
   /// In en, this message translates to:
-  /// **'Checks for texts about once a minute'**
-  String get notifyChecksMinute;
+  /// **'Checks for texts every 1 to 10 minutes'**
+  String get notifyChecks;
 
   /// Under the title that says which node the phone looks for: it is that node.
   ///
@@ -4236,7 +4236,7 @@ abstract class AppLocalizations {
   /// After Check now, with no node connected, and under it while so: it goes once there is one.
   ///
   /// In en, this message translates to:
-  /// **'The fetch waits for a node'**
+  /// **'Waiting for a node to ask your home'**
   String get mailboxFetchQueued;
 
   /// After Check now, on the home node itself.
@@ -4248,7 +4248,7 @@ abstract class AppLocalizations {
   /// No description provided for @mailboxStillWaiting.
   ///
   /// In en, this message translates to:
-  /// **'Still waiting for the last fetch'**
+  /// **'Still waiting to send the last check'**
   String get mailboxStillWaiting;
 
   /// No description provided for @mailboxNoPlace.

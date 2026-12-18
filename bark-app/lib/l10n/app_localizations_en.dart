@@ -590,7 +590,7 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get connectionPairedHome =>
-      'Texts to you come here from your home by themselves, about ten minutes after you arrive.';
+      'Texts to you come here from your home by themselves, about ten minutes after you stop somewhere.';
 
   @override
   String get connectionMovesHome =>
@@ -636,7 +636,7 @@ class AppLocalizationsEn extends AppLocalizations {
   String get notifyTextsArrive => 'Texts arrive while the screen is off';
 
   @override
-  String get notifyChecksMinute => 'Checks for texts about once a minute';
+  String get notifyChecks => 'Checks for texts every 1 to 10 minutes';
 
   @override
   String get notifyOutInReach => 'Texts waiting go out once it is in reach';
@@ -2561,13 +2561,13 @@ class AppLocalizationsEn extends AppLocalizations {
   String get homeAskIt => 'Ask it';
 
   @override
-  String get mailboxFetchQueued => 'The fetch waits for a node';
+  String get mailboxFetchQueued => 'Waiting for a node to ask your home';
 
   @override
   String get mailboxAtHome => 'At your home, your mail comes by itself';
 
   @override
-  String get mailboxStillWaiting => 'Still waiting for the last fetch';
+  String get mailboxStillWaiting => 'Still waiting to send the last check';
 
   @override
   String get mailboxNoPlace =>

@@ -602,7 +602,7 @@ class AppLocalizationsSv extends AppLocalizations {
 
   @override
   String get connectionPairedHome =>
-      'Meddelanden till dig kommer hit från ditt hem av sig själva, ungefär tio minuter efter att du kommit.';
+      'Meddelanden till dig kommer hit från ditt hem av sig själva, ungefär tio minuter efter att du stannat någonstans.';
 
   @override
   String get connectionMovesHome =>
@@ -648,8 +648,7 @@ class AppLocalizationsSv extends AppLocalizations {
   String get notifyTextsArrive => 'Meddelanden kommer även med skärmen av';
 
   @override
-  String get notifyChecksMinute =>
-      'Söker efter meddelanden ungefär en gång i minuten';
+  String get notifyChecks => 'Söker meddelanden med 1–10 minuters mellanrum';
 
   @override
   String get notifyOutInReach =>
@@ -2592,14 +2591,14 @@ class AppLocalizationsSv extends AppLocalizations {
   String get homeAskIt => 'Fråga noden';
 
   @override
-  String get mailboxFetchQueued => 'Hämtningen väntar på en nod';
+  String get mailboxFetchQueued => 'Väntar på en nod för att fråga ditt hem';
 
   @override
   String get mailboxAtHome => 'Hemma kommer posten av sig själv';
 
   @override
   String get mailboxStillWaiting =>
-      'Väntar fortfarande på svar på förra hämtningen';
+      'Väntar fortfarande på att skicka förra hämtningen';
 
   @override
   String get mailboxNoPlace =>

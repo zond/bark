@@ -1674,10 +1674,10 @@ void main() {
     await t.tap(check);
     await t.pump();
     await t.pump();
-    await told('The fetch waits for a node');
+    await told('Waiting for a node to ask your home');
     expect(app.session.file.outbox, isEmpty);
     // Said under it while so, and not offered twice.
-    expect(find.text('The fetch waits for a node'), findsOneWidget);
+    expect(find.text('Waiting for a node to ask your home'), findsOneWidget);
     expect(
       t
           .widget<OutlinedButton>(

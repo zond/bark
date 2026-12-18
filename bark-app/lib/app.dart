@@ -251,7 +251,7 @@ class AppModel {
     if (on != null) {
       return (
         title: on,
-        body: session.connected ? tr.notifyTextsArrive : tr.notifyChecksMinute,
+        body: session.connected ? tr.notifyTextsArrive : tr.notifyChecks,
       );
     }
     if (!links.searchOn || !links.bluetoothAllowed) return null;

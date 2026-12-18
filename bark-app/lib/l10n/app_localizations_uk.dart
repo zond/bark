@@ -602,7 +602,7 @@ class AppLocalizationsUk extends AppLocalizations {
 
   @override
   String get connectionPairedHome =>
-      'Повідомлення для вас самі приходять сюди з вашого дому, приблизно за десять хвилин після вашого прибуття.';
+      'Повідомлення для вас самі приходять сюди з вашого дому, приблизно за десять хвилин після того, як ви десь зупинилися.';
 
   @override
   String get connectionMovesHome =>
@@ -649,8 +649,7 @@ class AppLocalizationsUk extends AppLocalizations {
       'Повідомлення приходять і з вимкненим екраном';
 
   @override
-  String get notifyChecksMinute =>
-      'Шукає нові повідомлення приблизно раз на хвилину';
+  String get notifyChecks => 'Шукає нові повідомлення кожні 1–10 хвилин';
 
   @override
   String get notifyOutInReach =>
@@ -2607,15 +2606,14 @@ class AppLocalizationsUk extends AppLocalizations {
   String get homeAskIt => 'Запитати вузол';
 
   @override
-  String get mailboxFetchQueued =>
-      'Пошту заберемо, щойно телефон підключиться до вузла';
+  String get mailboxFetchQueued => 'Чекаємо на вузол, щоб запитати ваш дім';
 
   @override
   String get mailboxAtHome => 'Удома пошта приходить сама';
 
   @override
   String get mailboxStillWaiting =>
-      'Ще чекаємо відповіді на попередній запит пошти';
+      'Ще чекаємо, щоб надіслати попередню перевірку';
 
   @override
   String get mailboxNoPlace =>

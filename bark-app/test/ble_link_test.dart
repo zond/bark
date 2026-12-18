@@ -1820,7 +1820,7 @@ void main() {
         String? told;
         app.mailbox.checkNow().then((t) => told = t);
         async.flushMicrotasks();
-        expect(told, startsWith('The fetch waits for a node'));
+        expect(told, startsWith('Waiting for a node to ask your home'));
         expect(app.me.fetchQueued, isTrue);
         expect(app.session.file.outbox, isEmpty);
         app.session.file.setStopped(false);

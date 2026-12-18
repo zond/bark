@@ -384,7 +384,7 @@
   "connectionAtHome": "Your home. The phone stays linked while it is in reach, so texts come at once, also with the screen off. It always goes to your home first.",
   "connectionPaired": "A node you are paired with. The phone stays linked while it is in reach.",
   "connectionPairedNoHome": "With no home, your card names this node while you use it.",
-  "connectionPairedHome": "Texts to you come here from your home by themselves, about ten minutes after you arrive.",
+  "connectionPairedHome": "Texts to you come here from your home by themselves, about ten minutes after you stop somewhere.",
   "@connectionPairedHome": {
     "description": "Help on the line that says the phone is on a paired node that is not the home."
   },
@@ -403,7 +403,10 @@
   "@notifyTextsArrive": {
     "description": "The body of the notification that keeps the app running while it is on a node."
   },
-  "notifyChecksMinute": "Checks for texts about once a minute",
+  "notifyChecks": "Checks for texts every 1 to 10 minutes",
+  "@notifyChecks": {
+    "description": "Under the title that says the phone uses a public node as a guest, with no link up: an errand about once a minute with the screen on, about every ten minutes with it off."
+  },
   "notifyOutInReach": "Texts waiting go out once it is in reach",
   "@notifyOutInReach": {
     "description": "Under the title that says which node the phone looks for: it is that node."
@@ -2164,7 +2167,7 @@
     "description": "The button that ends the dialog homeAddressTitle: ask the home node for the person's mail."
   },
 
-  "mailboxFetchQueued": "The fetch waits for a node",
+  "mailboxFetchQueued": "Waiting for a node to ask your home",
   "@mailboxFetchQueued": {
     "description": "After Check now, with no node connected, and under it while so: it goes once there is one."
   },
@@ -2172,7 +2175,7 @@
   "@mailboxAtHome": {
     "description": "After Check now, on the home node itself."
   },
-  "mailboxStillWaiting": "Still waiting for the last fetch",
+  "mailboxStillWaiting": "Still waiting to send the last check",
   "mailboxNoPlace": "This node has no place yet, so mail cannot come back to it",
   "mailboxFetching": "Fetching your mail",
   "mailboxNotConnected": "Not connected to a node",
