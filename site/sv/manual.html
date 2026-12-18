@@ -44,22 +44,33 @@
 <li><strong>Nod:</strong> den lilla radioapparaten. Varje nod har ett ID på tolv
 bokstäver och siffror, som visas på skärmen, till exempel
 <code>BAE6E6CBF4F5</code>.</li>
-<li><strong>Relä:</strong> en nod som skickar vidare andras meddelanden. En nod som sitter i en laddare är ett relä.</li>
-<li><strong>Sömnig nod:</strong> en nod som sparar på batteriet. Den sover för det mesta och kommunicerar via ett relä i närheten, sitt <strong>ankare</strong>.</li>
+<li><strong>Inkopplad:</strong> nodens USB-kabel har ström, oavsett varifrån den kommer.</li>
+<li><strong>Relä:</strong> en nod som du placerar någonstans och låter stå inkopplad: på en
+fönsterbräda, ett tak, en hylla. Det skickar vidare allas meddelanden, och det kan
+vara någons hem.</li>
+<li><strong>Ficknod:</strong> en nod som du bär med dig, på batteri. Den sparar ström genom
+att sova för det mesta, och skickar och tar emot via ett relä i närheten.</li>
+<li><strong>Plats:</strong> en nods position på kartan, från dess GPS eller inställd för hand
+i appen.</li>
 <li><strong>Adress:</strong> en nods plats och dess ID. Meddelanden skickas till en
 adress.</li>
 <li><strong>Kort:</strong> det du ger någon för att de ska kunna skriva till dig. Det
-innehåller ditt namn, din nyckel och adressen du nås på. Det visas som
-en QR-kod.</li>
-<li><strong>Hemnod:</strong> en nod som står på samma ställe, har ström och sparar dina meddelanden tills du hämtar dem.</li>
+innehåller ditt namn, koden som låter dem kryptera meddelanden som bara du kan läsa,
+och adressen du nås på. Det visas som en QR-kod.</li>
+<li><strong>Hemnod:</strong> ett relä som sparar dina meddelanden tills du hämtar dem.
+Meddelandena som väntar där är din <strong>post</strong>.</li>
 <li><strong>Ägare:</strong> den person som bestämmer vilka andra som får ha noden som hem.</li>
-<li><strong>Publik nod:</strong> en nod som vem som helst i närheten får använda via appen. Varje nod är publik tills någon med en parkopplad telefon gör den privat.</li>
+<li><strong>Publik nod:</strong> en nod som vem som helst i närheten får använda via appen. Varje nod är publik tills en telefon som är parkopplad med den stänger av det.</li>
 <li><strong>Parkopplad:</strong> din telefon och en nod känner igen varandra, efter att du en gång har skrivit in koden från nodens skärm.</li>
+<li><strong>Gäst:</strong> en telefon som använder en publik nod som den inte är parkopplad med.</li>
 </ul>
+<p>Allt annat avgör noden själv, utifrån om den är inkopplad och utifrån sin GPS.
+Dess skärm och appen visar en del av det den avgör med egna ord;
+<a href="#the-nodes-screen-and-buttons">Nodens skärm och knappar</a> förklarar dem.</p>
 <h2 id="what-you-need">Vad du behöver</h2>
 <ul>
 <li>En <strong>LILYGO T-Echo för 433 MHz</strong> med antenn. Eller ingen nod alls, om det finns en publik nod i närheten.</li>
-<li>En USB-kabel och, för ett relä, en laddare.</li>
+<li>En USB-kabel och, för ett relä, något att koppla in den i.</li>
 <li>En <strong>Android-telefon</strong>.</li>
 </ul>
 <h2 id="setting-up-a-node">Kom igång med en nod</h2>
@@ -76,49 +87,65 @@ sida. En enhet som heter <code>TECHOBOOT</code> dyker upp på datorn.</li>
 startar om. En del datorer visar ett felmeddelande när den försvinner; det kan du strunta i.</li>
 </ol>
 <p>Skärmen visar nu en QR-kod med nodens ID under. Det här behöver du bara göra en gång: senare versioner kommer av sig själva (<a href="#updates">Uppdateringar</a>).</p>
-<p><strong>Ge den en plats.</strong> Ett relä måste veta var det står, eftersom adresser
-är platser. Det tar den reda på med sin GPS, som behöver fri sikt mot himlen och kan ta några minuter på sig första gången. Inomhus, eller om du vill ha en exakt plats, anger du den i stället i appen: <strong>Inställningar</strong>, <strong>Den här noden</strong>,
-<strong>Plats</strong>. En sömnig nod nås på platsen för reläet den kommunicerar
-via, så en nod som bärs i fickan behöver ingen GPS-position.</p>
-<p><strong>Ge den ström.</strong> Noden avgör själv sin roll utifrån hur den får ström och om den rör sig:</p>
+<p><strong>Ge den en roll.</strong></p>
 <ul>
-<li><strong>Med laddare</strong> är den ett relä och hjälper alla omkring sig.</li>
-<li><strong>På batteri, när den står still,</strong> fortsätter den som relä tills batteriet är lågt, och blir sedan sömnig. Det är avsiktligt: vid ett
+<li><strong>Ett relä:</strong> koppla in det där det kan stå kvar, högt upp och fritt om
+du kan (<a href="#where-to-put-nodes">Var du placerar noder</a>). Ett relä måste veta
+sin plats, eftersom meddelanden skickas mot platser. Det tar reda på den med sin GPS,
+som behöver fri sikt mot himlen och kan ta några minuter på sig första gången.
+Inomhus, eller om du vill ha en exakt plats, anger du den i stället i appen:
+<strong>Inställningar</strong>, <strong>Den här noden</strong>, <strong>Plats</strong>.
+Tills det har en plats kan det inte fungera som relä.</li>
+<li><strong>En ficknod:</strong> bär den med dig, på batteri. Den behöver ingen egen plats:
+meddelanden till den går till platsen för reläet den kommunicerar via.</li>
+</ul>
+<p>En ficknod skickar oftast inte vidare andras meddelanden. Men när den inte hör
+något relä alls skickar ficknoder meddelanden mellan sig, långsamt, tills ett relä
+dyker upp.</p>
+<p><strong>När den kopplas in eller ur.</strong> Noden följer sin kabel och sin GPS, så det
+den gör kan en tid skilja sig från dess roll:</p>
+<ul>
+<li><strong>Ett relä som kopplas ur</strong> och står kvar där det är fortsätter som relä på
+batteriet tills batteriet är lågt, och sover sedan som en ficknod. Det är avsiktligt: vid ett
 strömavbrott förlorar en hel stadsdels reläer strömmen samtidigt, och
 nätet får inte försvinna med den. Ett fullt batteri räcker till ungefär
 fyra dygn som relä.</li>
-<li><strong>På batteri, när den bärs omkring,</strong> är den sömnig.</li>
+<li><strong>En ficknod som är inkopplad</strong> skickar genast vidare allas meddelanden, som ett
+relä. Efter ungefär fyra timmar på samma ställe, inkopplad, räknas den som stillastående:
+kopplas den ur då fortsätter den som relä på batteriet tills GPS:en visar att den bärs
+i väg, eller batteriet är lågt.</li>
 </ul>
-<p>En sömnig nod skickar inte vidare någon annans meddelanden. Det enda
-undantaget är när den inte hör något relä alls: då skickar sömniga
-noder meddelanden mellan sig, långsamt, tills ett relä dyker upp.</p>
-<p>Vill du välja själv håller du den nedre knappen intryckt i 3 sekunder: då växlar noden mellan relä och sömnig
+<p>Vill du välja själv håller du den nedre knappen intryckt i 3 sekunder: då växlar noden
+mellan relä och ficknod tills kabeln nästa gång kopplas in eller dras ur
 (<a href="#the-nodes-screen-and-buttons">skärmen och knapparna</a>).
-En ficknod som ligger stilla länge, på ett skrivbord eller i en låda,
-räknas som stillastående och fungerar som relä; gör den sömnig på det här sättet om du hellre sparar batteriet åt dig själv.</p>
+Koppla först ur en ficknod och håll sedan in knappen, om du hellre sparar batteriet åt
+dig själv.</p>
 <figure class="anim">
-<canvas id="a-sleepy" role="img" aria-label="Två reläer och en sömnig nod. Ett meddelande väntar hos den sömniga nodens relä tills den sömniga noden vaknar."></canvas>
-<figcaption>Reläer sänder ofta ut att de finns och skickar meddelanden vidare direkt. En sömnig nod vaknar då och då; reläet den kommunicerar via sparar dess meddelanden så länge.</figcaption>
+<canvas id="a-sleepy" role="img" aria-label="Två reläer och en ficknod. Ett meddelande väntar hos reläet som ficknoden kommunicerar via, tills ficknoden vaknar."></canvas>
+<figcaption>Reläer sänder ofta en kort signal som talar om vilka de är och var de står, och skickar meddelanden vidare direkt. En ficknod vaknar då och då; reläet den kommunicerar via sparar dess meddelanden så länge.</figcaption>
 </figure>
-<p><strong>Slå på den.</strong> En nod som står still, eller vars plats du har
-angett i appen, frågar vilka som finns inom räckhåll när den slås på.
-Inom några sekunder svarar reläerna i närheten, och kartan i appen visar
-dem. En nod som bärs omkring kan nås så snart den har hittat ett relä att
+<p><strong>Slå på den.</strong> Ett relä som vet sin plats frågar vilka som finns inom
+räckhåll när det slås på. Inom några sekunder svarar reläerna i närheten, och kartan
+i appen visar dem. En ficknod kan nås så snart den har hittat ett relä att
 kommunicera via, med eller utan GPS-position.</p>
 <h2 id="the-nodes-screen-and-buttons">Nodens skärm och knappar</h2>
-<p>Noden har två knappar på sidan. En liten text på skärmen visar vad var och en gör.</p>
+<p>Noden har två knappar på sidan. En liten text på skärmen visar vad var och en gör.
+Bredvid den nedre knappen säger <code>SLEEP (3s)</code> eller <code>WAKE (3s)</code> vad
+den gör om du håller in den: gör noden till ficknod, eller till relä.</p>
 <ul>
 <li><strong>Den övre knappen startar om noden.</strong> Två snabba tryck öppnar i
 stället enheten för ny programvara.</li>
 <li><strong>Den nedre knappen, kort tryck,</strong> växlar skärmen mellan QR-koden och
-nodens tillstånd, som visas i 30 sekunder.</li>
+nodens status, som visas i 30 sekunder.</li>
 <li><strong>Den nedre knappen, intryckt i 3 sekunder,</strong> växlar noden mellan
-relä och sömnig, oavsett ström. Den stannar i det läget tills du sätter i eller drar ur kabeln. En nod som görs till relä på det sättet hör sig genast för, och inom några sekunder räknar raden <code>KNOWN</code> in de reläer som svarade; sömniga noder syns senare.</li>
+relä och ficknod, inkopplad eller inte. Den stannar i det läget tills du sätter i eller drar ur kabeln. En nod som görs till relä på det sättet hör sig genast för, och inom några sekunder räknar raden <code>KNOWN</code> (nedan) in de reläer som svarade; ficknoder syns senare.</li>
 </ul>
 <p><strong>QR-koden</strong> leder till projektets sida, där vem som helst kan hämta
 appen. Under den står nodens ID. Medan en telefon parkopplas visas
 parkopplingskoden där i stället.</p>
-<p><strong>Tillståndet</strong> visas med en rad för vart och ett av följande:</p>
+<p><strong>Statusen</strong> har en rad för vart och ett av följande. Den första raden säger
+vad noden gör just nu, med egna ord; kartan i appen visar samma sak, med de ord
+som står här inom parentes.</p>
 <div class="table"><table>
 <thead>
 <tr>
@@ -128,16 +155,28 @@ parkopplingskoden där i stället.</p>
 </thead>
 <tbody>
 <tr>
-<td><code>FIXED RELAY</code>, <code>CARRIED RELAY</code>, <code>RELAY NO PLACE</code></td>
-<td>ett relä: som står still, som bärs omkring, eller som ännu inte vet var det står</td>
+<td><code>FIXED RELAY</code></td>
+<td>ett relä som står kvar på samma ställe (appen: <q>relä</q>, <q>står still</q>)</td>
 </tr>
 <tr>
-<td><code>SLEEPY ANCHORED</code>, <code>SLEEPY NO ANCHOR</code></td>
-<td>en sömnig nod: med ett relä att kommunicera via, eller som letar efter ett</td>
+<td><code>CARRIED RELAY</code></td>
+<td>ett relä som rör sig, enligt sin GPS, eller som har stått still i mindre än ungefär fyra timmar, till exempel en ficknod som nyss har kopplats in: det skickar vidare meddelanden, men sparar ingen ny post åt andra (appen: <q>relä</q>, <q>bärs omkring</q>)</td>
+</tr>
+<tr>
+<td><code>RELAY NO PLACE</code></td>
+<td>ett relä som ännu inte vet sin plats, och som inte kan fungera förrän det vet den (<a href="#when-something-does-not-work">När något inte fungerar</a>)</td>
+</tr>
+<tr>
+<td><code>SLEEPY ANCHORED</code></td>
+<td>en ficknod, som sover för det mesta, med ett relä att kommunicera via (appen: <q>sömnig</q>, och det reläet är dess <q>ankare</q>)</td>
+</tr>
+<tr>
+<td><code>SLEEPY NO ANCHOR</code></td>
+<td>en ficknod som fortfarande letar efter ett relä att kommunicera via (appen: <q>sömnig</q>, <q>inget ankare än</q>)</td>
 </tr>
 <tr>
 <td><code>STARTING</code></td>
-<td>nyss påslagen, lär sig fortfarande sina grannar</td>
+<td>nyss påslagen, lär sig fortfarande vilka noder som finns omkring den</td>
 </tr>
 <tr>
 <td><code>ID</code></td>
@@ -173,7 +212,7 @@ parkopplingskoden där i stället.</p>
 </tr>
 <tr>
 <td><code>POWER USB</code> eller <code>BATTERY 73%/9D</code></td>
-<td>strömkällan, och på batteri ungefär hur länge det räcker i nuvarande takt</td>
+<td>inkopplad, eller på batteri hur fullt det är och ungefär hur länge det räcker i nuvarande takt, i minuter, timmar eller dygn (<code>9D</code>: nio dygn)</td>
 </tr>
 <tr>
 <td><code>UP</code></td>
@@ -196,7 +235,7 @@ Ett kort, <strong>Kom igång</strong>, visar sedan tre steg:</p>
 <li><strong>En nod.</strong> Se nästa avsnitt.</li>
 <li><strong>Din första kontakt.</strong></li>
 </ol>
-<p>Appen skapar också dina <strong>12 ord</strong>. De är din identitet. Skriv ner dem och förvara dem säkert: om du tappar bort telefonen ger de dig tillbaka din identitet (<a href="#backup-and-moving-to-a-new-phone">Säkerhetskopia</a>).</p>
+<p>Appen skapar också dina <strong>12 ord</strong>. De är din identitet: den som har dem kan ta den. Skriv ner dem och förvara dem säkert och hemligt: om du tappar bort telefonen ger de dig tillbaka din identitet (<a href="#backup-and-moving-to-a-new-phone">Säkerhetskopia</a>).</p>
 <h2 id="connecting-to-a-node">Ansluta till en nod</h2>
 <p>Appen letar själv efter en nod via Bluetooth, som når ett rum eller två.</p>
 <ul>
@@ -222,19 +261,19 @@ infoknappen bredvid för att få veta varför.</p>
 <li><strong>Ta emot någon annans:</strong> <strong>Skanna personens kort</strong> med kameran, eller klistra in
 ett kort du har fått, under <strong>Kontakter</strong>.</li>
 </ul>
-<p>Ett kort talar om var personen kan nås. Har du en hemnod gäller kortet så länge hemmet finns kvar. Utan hemnod är kortet märkt <strong>TILLFÄLLIGT</strong>: det pekar på noden du använder nu, eller använde senast, vilket bara fungerar så länge du kommer tillbaka till den.</p>
+<p>Ett kort talar om var personen kan nås. Har du en hemnod gäller kortet så länge du behåller hemmet. Utan hemnod är kortet märkt <strong>TILLFÄLLIGT</strong>: det pekar på noden du använder nu, eller använde senast, vilket bara fungerar så länge du kommer tillbaka till den.</p>
 <p>När ditt kort ändras, till exempel när du väljer ett nytt hem, säger appen till och föreslår <strong>Skicka mitt kort</strong>. Den skickar aldrig ditt kort på eget bevåg.</p>
 <p>En person som skriver till dig innan du har deras kort visas som <strong>Inte
 verifierad än</strong>: appen kan ännu inte veta att personen är den den utger sig för att vara.</p>
 <p>Svep en kontakt eller ett samtal åt sidan för att arkivera. Det som arkiverats finns under <strong>Arkiverat</strong> och kommer tillbaka när personen
 skriver.</p>
 <h2 id="writing-and-reading-messages">Skriva och läsa meddelanden</h2>
-<p>Öppna ett samtal, skriv, skicka. Små symboler under varje meddelande visar hur det har gått; tryck på meddelandet för att se vad dess läge betyder och vad du kan göra med det. Vad de andra symbolerna betyder finns ett tryck längre in, under <strong>Vad symbolerna betyder</strong>.</p>
+<p>Öppna ett samtal, skriv, skicka. Små symboler under varje meddelande visar hur det har gått; tryck på meddelandet för att se vad dess status betyder och vad du kan göra med det. Vad de andra symbolerna betyder finns ett tryck längre in, under <strong>Vad symbolerna betyder</strong>.</p>
 <p><strong>Ett meddelande du har skickat</strong> visar, i tur och ordning:</p>
 <ul>
 <li>en klocka: det väntar i telefonen på en nod;</li>
 <li>två pilar: det lämnas över till noden;</li>
-<li>en bock: nätet har tagit emot det.</li>
+<li>en bock: skickat ut i nätet.</li>
 </ul>
 <p>Bocken betyder inte att meddelandet har kommit fram: det kan fortfarande försvinna på vägen. Nätet ger inget besked om det; du vet att det har kommit fram först när personen svarar eller reagerar på det.</p>
 <p>Medan ett meddelande väntar, på klockan eller tillbakalämnat som nedan, tar du bort det genom att trycka på det och välja <strong>Avbryt sändningen</strong>.</p>
@@ -246,17 +285,18 @@ dit". Personens nod kan vara avstängd, adressen inaktuell, eller noderna nära 
 försöker inte igen av sig själv: tryck på <strong>Skicka igen</strong>
 för att skicka det en gång till, som ett nytt meddelande, eller
 <strong>Avbryt</strong> för att ta bort det.</p>
-<p><strong>Långa meddelanden.</strong> Ett meddelande rymmer ungefär 200 tecken, färre i skriftsystem där varje tecken tar mer plats. En längre text
+<p><strong>Långa meddelanden.</strong> Ett meddelande rymmer ungefär 200 tecken, färre i alfabet där varje tecken tar mer plats. Ett längre meddelande
 skickas i delar, upp till 16, och visas som ett meddelande. Appen visar hur många delar det blir innan du skickar.</p>
 <p><strong>Reaktioner.</strong> Tryck på ett meddelande du har fått och välj <strong>Reagera</strong>, eller håll fingret på det, för att reagera med en emoji. Avsändaren ser den på sitt meddelande när den har kommit fram.</p>
 <p><strong>Vart ett meddelande går.</strong> Till adressen på personens kort: hemmet, om personen har ett. Men varje meddelande innehåller också, krypterat, adressen till noden som avsändaren skrev från, så ett snabbt svar går raka vägen dit avsändaren är.</p>
 <figure class="anim">
-<canvas id="a-route" role="img" aria-label="Ett meddelande hoppar från nod till nod mot en plats, vänder i en återvändsgränd och går runt en annan väg."></canvas>
-<figcaption>Varje nod lämnar meddelandet vidare till den granne som ligger närmast platsen det ska till. I en återvändsgränd går det tillbaka och provar en annan väg. Varje hopp bekräftas.</figcaption>
+<canvas id="a-route" role="img" aria-label="Ett meddelande går från nod till nod mot en plats, vänder i en återvändsgränd och går runt en annan väg."></canvas>
+<figcaption>Varje nod lämnar meddelandet vidare till den nod i närheten som ligger närmast platsen det ska till. I en återvändsgränd går det tillbaka och provar en annan väg. Varje nod bekräftar att den har fått det.</figcaption>
 </figure>
 <h2 id="your-home-node">Din hemnod</h2>
 <p>Utan hem skickas meddelanden till dig till den nod du använde senast och väntar där. Det fungerar bra om du alltid använder samma nod. Om du rör på dig bör du välja ett hem.</p>
-<p><strong>Ett hem måste stå på samma ställe, ha ström och veta var det står.</strong> En nod i fönstret, inkopplad i en laddare, är det vanliga valet.</p>
+<p><strong>Ett hem måste vara ett relä: stå på samma ställe, vara inkopplat och veta sin plats.</strong>
+En nod som står inkopplad i ditt fönster är det vanliga valet.</p>
 <figure class="anim">
 <canvas id="a-home" role="img" aria-label="Ett meddelande från en vän väntar på en hemnod. En förfrågan från en telefon långt bort går till hemmet, och meddelandet går tillbaka till telefonen. Svaret går raka vägen till vännens nod, inte genom hemmet, och vännens svar kommer raka vägen tillbaka. Sedan går telefonen, en klocka går framåt, och nästa meddelande väntar på hemmet igen."></canvas>
 <figcaption>Meddelanden väntar i ditt hem. När du hämtar dem går en förfrågan till ditt hem, och meddelandena kommer tillbaka till noden du är vid. Ditt svar går raka vägen till noden din vän skrev från, och den närmaste minuten går också din väns meddelanden raka vägen till dig. Därefter väntar de i ditt hem igen.</figcaption>
@@ -271,11 +311,11 @@ post</strong>. Förfrågan går till ditt hem och meddelandena kommer tillbaka t
 <li><strong>Byt hem eller ta bort det:</strong> <strong>Gör till hem</strong> på en annan nod, eller
 <strong>Ta bort hemmet</strong>. Ditt gamla hem skickar det som finns kvar till dig och glömmer dig sedan. Om det var utom räckhåll just då slutför appen bytet nästa gång telefonen är ansluten till det.</li>
 <li><strong>När du har återställt din identitet på en ny telefon:</strong> <strong>Använd mitt
-befintliga hem</strong>, och ange hemmets adress.</li>
+befintliga hem</strong>, och ange hemmets adress eller ditt gamla kort.</li>
 </ul>
 <h2 id="sharing-a-node-with-others">Dela en nod med andra</h2>
 <p><strong>Publik eller privat.</strong> Under <strong>Inställningar</strong>, <strong>Den här noden</strong>, avgör reglaget <strong>Publik</strong> om telefoner som inte är parkopplade får använda noden som gäster. Det är påslaget från början.</p>
-<p><strong>Telefonerna på en nod.</strong> På samma ställe visas alla telefoner som är parkopplade med noden och alla personer som har sitt hem där. Här kan du koppla bort din egen telefon med <strong>Ta bort parkoppling</strong>, eller ta bort någon
+<p><strong>Telefonerna på en nod.</strong> På samma skärm visas alla telefoner som är parkopplade med noden och alla personer som har sitt hem där. Här kan du koppla bort din egen telefon med <strong>Ta bort parkoppling</strong>, eller ta bort någon
 annans; noden visar då en <strong>CONFIRM</strong>-kod att skriva in, så att bara den som står intill noden kan göra det.</p>
 <p><strong>Ägaren.</strong> Den första som gör en nod till sitt hem blir nodens ägare. Ägaren kan, varifrån som helst:</p>
 <ul>
@@ -288,23 +328,25 @@ samtalets meny;</li>
 <p>Om en nod saknar ägare kan någon som har den som hem trycka på <strong>Bli ägare</strong> när telefonen är ansluten till den. En nod kan vara hem åt upp till åtta personer.</p>
 <h2 id="the-map-of-nearby-nodes">Kartan över noder i närheten</h2>
 <p><strong>Noder i närheten</strong>, i menyn, visar noden du är ansluten till och noderna
-den hör, på en gatukarta. Själva kartan kräver internet; noderna visas även utan. En nod som sover på batteri visas där din
-telefon är, när du har tryckt på nålen och tillåtit plats.</p>
-<p>Linjen till varje nod är grön, gul eller röd för en bra, medelgod eller svag radiolänk. En streckad linje är en nod som hoppas över tills vidare: den har inte svarat på sistone, eller har bett om att vänta, och provas igen senare. <strong>Teckenförklaring</strong> överst säger vad färgerna och symbolerna betyder; tryck på den för att öppna den. Tryck på en nod för att se vad som är känt om den: om den är relä eller sömnig, om den står still eller bärs omkring, var den står, hur den får ström, hur bra den hörs, när den senast hördes, vilken version programvaran har och vilka av dina kontakter som senast sågs där.</p>
+den hör, på en gatukarta. Själva kartan kräver internet; noderna visas även utan. En ficknod har ingen egen plats:
+den visas där din telefon är, när du har tryckt på nålen och tillåtit plats.</p>
+<p>Linjen till varje nod är grön, gul eller röd för en bra, medelgod eller svag radiolänk. En streckad linje är en nod som hoppas över tills vidare: den har inte svarat på sistone, eller har bett om att vänta, och provas igen senare. <strong>Teckenförklaring</strong> överst säger vad färgerna och symbolerna betyder; tryck på den för att öppna den. Tryck på en nod för att se vad som är känt om den: dess roll och om den rör sig
+(orden förklaras under
+<a href="#the-nodes-screen-and-buttons">Nodens skärm och knappar</a>), var den står, hur den får ström, hur bra den hörs, när den senast hördes, vilken version programvaran har och vilka av dina kontakter som senast sågs där.</p>
 <p>Den runda pilen högst upp frågar igen vilka som finns inom räckhåll.
 Den blir en snurrande ring i några sekunder medan svaren kommer in. Om
 noden inte kan fråga just då säger en rad längst ner det; försök igen senare.</p>
-<p>En sömnig nod hör inte mycket mer än sitt ankare, så kartan från en ficknod är nästan tom.</p>
+<p>En ficknod hör inte mycket mer än reläet den kommunicerar via, så dess karta är nästan tom.</p>
 <p>En nod vars programvara är för gammal eller för ny för att din ska kunna tala med den visas med en uppdateringssymbol, och dess detaljer säger vilken av dem som behöver uppdateras: <q>Noden behöver uppdateras.</q> eller <q>Den här grannen behöver uppdateras.</q> Din nod räknar den inte, frågar den inget och skickar inget genom den till dess.</p>
 <h2 id="updates">Uppdateringar</h2>
 <p><strong>Appen.</strong> När det finns en nyare version och telefonen har internet visas det i en rad överst. Tryck på den för att installera.</p>
-<p><strong>En nod, av sig själv.</strong> En nod som hör en granne med en nyare
-version hämtar den via radio, bit för bit, kontrollerar att projektet har signerat den och startar sedan om med den. Medan den hämtar skickar den redan vidare de bitar den har till sina egna grannar. Du behöver inte göra något. Det tar några timmar för ett relä och större delen av ett
-dygn för en sömnig nod. Parkopplingar, hem och sparad post finns kvar.
-En nod med lågt batteri väntar tills den har ström.</p>
+<p><strong>En nod, av sig själv.</strong> En nod som hör en annan nod med en nyare
+version hämtar den via radio, bit för bit, kontrollerar att projektet har signerat den och startar sedan om med den. Medan den hämtar skickar den redan vidare de bitar den har till noderna omkring sig. Du behöver inte göra något. Det tar några timmar för ett relä och större delen av ett
+dygn för en ficknod. Parkopplingar, hem och sparad post finns kvar.
+En nod med lågt batteri väntar tills den är inkopplad.</p>
 <figure class="anim">
 <canvas id="a-update" role="img" aria-label="En telefon ger en nod en ny version, och den sprider sig från nod till nod tills alla har den."></canvas>
-<figcaption>En nod får en ny version från en telefon. Grannarna hämtar den bit för bit och skickar vidare de bitar de har medan de fortfarande hämtar resten. En nod som har fått allt kontrollerar versionen och startar om med den.</figcaption>
+<figcaption>En nod får en ny version från en telefon. Noderna omkring den hämtar den bit för bit och skickar vidare de bitar de har medan de fortfarande hämtar resten. En nod som har fått allt kontrollerar versionen och startar om med den.</figcaption>
 </figure>
 <p><strong>En nod, från telefonen.</strong> För att starta spridningen av en ny version, eller skynda på den: <strong>Inställningar</strong>, <strong>Uppdateringar</strong>, <strong>Skicka till noden</strong>, sedan
 <strong>Starta om med version …</strong>. Överföringen tar mindre än en minut och omstarten ungefär en minut till.</p>
@@ -323,8 +365,8 @@ från en fil</strong>.</li>
 bark köras</strong>.</p>
 <h2 id="where-to-put-nodes">Var du placerar noder</h2>
 <ul>
-<li><strong>Högt och fritt</strong> är det som räknas. En nod på ett tak eller i ett fönster på övervåningen når många fler grannar än en nod på ett skrivbord. Radiovågor på den här frekvensen går genom en vägg eller två, men inte genom en kulle.</li>
-<li><strong>Ett relä hemma, en nod i fickan</strong> är den vanliga kombinationen: reläet är ditt hem och hjälper grannskapet; ficknoden är din väg in i nätet var du än är.</li>
+<li><strong>Högt och fritt</strong> är det som räknas. En nod på ett tak eller i ett fönster på övervåningen når många fler noder än en nod på ett skrivbord. Radiovågor på den här frekvensen går genom en vägg eller två, men inte genom en kulle.</li>
+<li><strong>Ett relä hemma och en ficknod</strong> är det vanliga upplägget: reläet är ditt hem och hjälper alla i närheten; ficknoden är din väg in i nätet var du än är.</li>
 <li><strong>Håll noden torr utomhus.</strong> En låda där du kommer åt knapparna och ser skärmen sparar besvär längre fram.</li>
 <li><strong>En publik nod</strong> passar på en plats som folk besöker: placera den så att skärmen syns, eftersom det är via koden på skärmen som folk hittar appen.</li>
 </ul>
@@ -333,9 +375,9 @@ bark köras</strong>.</p>
 <ul>
 <li><strong>Bara mottagaren kan läsa ett meddelande.</strong> Appen krypterar det så att bara mottagaren kan läsa det, och ingen nod på vägen kan öppna det.</li>
 <li><strong>Platser är inte privata.</strong> Vem som helst med en radio inom räckhåll kan se varje nods ID och var den står. Den som lyssnar nära din hemnod kan räkna ut att din post går via den.</li>
-<li><strong>Nätet litar på varje nod.</strong> Det är byggt för lägen när infrastrukturen slås ut, inte för att stå emot en angripare. Den som vill störa noderna
+<li><strong>Nätet litar på varje nod.</strong> Det är byggt för lägen när mobilnätet och internet slås ut, inte för att stå emot en angripare. Den som vill störa noderna
 omkring sig kan göra det.</li>
-<li><strong>Det delar på radioutrymmet rättvist.</strong> Lagen begränsar hur mycket varje nod får sända. Därför skickar nätet korta texter, säger nej till fler när det är fullt och talar om för appen när den kan försöka igen.</li>
+<li><strong>Det delar på radion rättvist.</strong> Lagen begränsar hur stor del av tiden varje nod får sända. Därför skickar nätet korta texter, säger nej till fler när det är fullt och talar om för appen när den kan försöka igen.</li>
 <li><strong>Inget löfte om leverans.</strong> Ett meddelande kan försvinna på vägen, och bara ett svar visar att det har kommit fram (<a href="#writing-and-reading-messages">Skriva och läsa meddelanden</a>).</li>
 <li><strong>Bara Android</strong>, än så länge.</li>
 </ul>
@@ -354,11 +396,11 @@ omkring sig kan göra det.</li>
 </tr>
 <tr>
 <td><code>RELAY NO PLACE</code> på noden</td>
-<td>Den har ingen GPS-position. Ge den fri sikt mot himlen, eller ange platsen i appen. Utan laddare blir den sömnig och behöver ingen.</td>
+<td>Den har ingen GPS-position. Ge den fri sikt mot himlen, eller ange platsen i appen. Urkopplad blir den en ficknod och behöver ingen.</td>
 </tr>
 <tr>
 <td><code>SLEEPY NO ANCHOR</code>, eller "Inget relä inom räckhåll" i appen</td>
-<td>Den hör inget relä. Flytta den närmare ett relä, eller koppla in den i en laddare så blir den själv ett relä.</td>
+<td>Den hör inget relä. Flytta den närmare ett relä, eller koppla in den så blir den ett relä.</td>
 </tr>
 <tr>
 <td>"Känner inte igen den här telefonen"</td>
@@ -398,7 +440,7 @@ omkring sig kan göra det.</li>
 <h2 id="for-the-curious">För den nyfikna</h2>
 <p>Delar av projektet som de flesta aldrig behöver. Texterna som länkarna leder till är på engelska.</p>
 <ul>
-<li><strong><code>bark</code>, en telefon på kommandoraden.</strong> Allt appen gör över
+<li><strong><code>bark</code>, appen i kommandoradsform.</strong> Allt appen gör över
 Bluetooth, från en Linuxdator (<a href="https://github.com/zond/bark/blob/main/bark-cli/README.md"><code>bark-cli/README.md</code></a>).</li>
 <li><strong>Simulatorn.</strong> Kör samma programvara som noderna för en hel stad på
 en gång, tiotusentals noder, för att testa designen innan den provas på riktig hårdvara (<a href="https://github.com/zond/bark/blob/main/docs/simulator-design.md"><code>docs/simulator-design.md</code></a>).</li>
