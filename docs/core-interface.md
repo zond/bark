@@ -177,10 +177,9 @@ the store, `Action::Store` and
 
 `AppCommand::Send` originates a message to `(dst_pos, dst_id)` with an opaque payload of
 at most 224 bytes (§7) and a one-byte `tag`, which of the application's senders it is
-from: a phone, the mailbox, whatever the driver tells apart. `dst_pos`'s lowest bit is the
-ask for a confirmation of arrival, which the core keeps as given, sends and hashes into the
-message's ID, and never sets itself (spec "Positions on the wire", "Confirmation of
-arrival"). The core never reads the tag;
+from: a phone, the mailbox, whatever the driver tells apart. The lowest bit of `dst_pos`
+asks for an arrival notice; the core sends and hashes it as given and never sets it (spec
+"Positions on the wire", "Arrival notice"). The core never reads the tag;
 the message's record keeps it at the origin (spec "Message records") and hands it back
 with the message, so a give-back that comes minutes later reaches the sender that sent it.
 The driver offers one only while `accepts_send(now)` is true, and asks again after every
@@ -229,18 +228,16 @@ message offered again is given back at once, no way, with nothing sent. A messag
 for no way goes again only as a new message with another ID, as the relays that searched
 for it keep their records too (spec "Message records").
 
-The node tells its application that a message of its own that asked has arrived as
-`AppEvent::Arrived` with the message's long ID and its `tag`: when a confirmation ends at
-the origin, or when the node's own inbox takes its application's message (spec
-"Confirmation of arrival"). It comes at most once for a message, and never for one that
-did not ask; a message never confirmed has no event. The driver hands it to the sender the
-tag names: the firmware puts the ID in that phone's Arrived (spec "Phone link", Sending).
+The node tells its application that a message of its own that asked has reached the node it
+is addressed to as `AppEvent::Arrived` with the message's long ID and its `tag`, when an
+arrival notice ends at the origin (spec "Arrival notice"); at most once for a message, and
+for one whose notice never comes, never. The driver hands it to the sender the tag names:
+the firmware puts the ID in that phone's Arrived (spec "Phone link", Sending).
 
 Tags across a reboot. The records kept across a reboot into a new image (`remembered`)
 carry the tag, so a give-back after the reboot still names it; whether the tag names the
 same sender then is the driver's business: the firmware gives each pairing a tag of its own
-and keeps them, the give-backs its phones had not read, and what Arrived holds for each,
-with the tables. One whose hand-over goes unanswered waits in the node as
+and keeps them, and the give-backs its phones had not read, with the tables. One whose hand-over goes unanswered waits in the node as
 spec "A sleepy node's own message" says.
 
 A `Send` while `accepts_send` is false, or with a longer payload, breaks the contract like
@@ -611,7 +608,7 @@ simulator keeps the last one across a `restart` and drops it at a `wipe`.
 | GPS (§4) | `Action::Locate` starts a search, one at or before now ends it; a fix after a hot or a cold start under the sky, none indoors for the share `[gps] no_sky`; `gps_tracks` read after each call, its time counted at the receiver's current, a walking relay handed a fix at each heartbeat while it holds; with `[gps] checks`, `fix_in_reach` asked of each fix (`bark-sim/src/gps.rs`, `sim.rs`) | `bark-driver` keeps the search's end and tells the application to rest, search or track after each call (`bark_driver::Gps`), ends a search at the first fix in reach, and asks `fix_in_reach` of each fix; the L76K's NMEA over UARTE1, its WAKEUP line high to run and low for standby, the UART off at rest (`bark-fw/src/gps.rs`) |
 | Store (§4) | the last `Stored` per node, kept across `restart`, dropped at `wipe` | a log of records on one of two flash pages, `STORE`, that take turns, so a power cut leaves one whole, written after the step that asked, through the MPSL's flash timeslots (`bark-fw/src/store.rs`, `bark-fw/logic/src/store.rs`, `bark-image/src/layout.rs`) |
 | Update (§4) | the policy takes every image offered; a piece kept is counted, and a block decodes at its count of pieces, a release's table proving it and a forged one never, the store beginning when the core asks; a piece's bytes are not written; a scenario's forger holds an image whose table proves nothing and streams it (`bark-sim/src/update.rs`) | `Holds` for the running image if the record's header is its version's and the slot hashes to it; the policy of `bark_image::policy`; a table sought in RAM and proved, the store begun with it when the core asks and once it is opened, then the pieces in the external flash's store, a step at a time; a piece served coded from the slot or the decoded blocks, or not sent if not filled within 372.8 ms; the image checked and staged as from the phone, and a reboot at a quiet moment; at its first boot the image confirms itself at `AppEvent::Heard`, or, with none within `update::heard_within` of its start, resets for the swap back, and the image back gives it up (`bark-fw/src/update/mesh.rs`, `update.rs` `trial`, `bark-fw/README.md` "Updates") |
-| Arrival (§4) | counted against the traffic model's texts, each by its tag; the text's sender learns of it as a phone would (`bark-sim`) | a phone's Arrived, the newest 5 IDs for each paired record in RAM across its links, the guest's dropped with its link, kept across a reboot into a new image with the give-backs; the mailbox's and the bench's logged (`bark-fw/src/ble/`) |
+| Arrival (§4) | counted against the traffic model's texts, each by its tag (`bark-sim`) | a phone's Arrived, the newest 61 IDs for each paired record in RAM across its links, the guest's dropped with its link, emptied by any reboot; the mailbox's and the bench's logged (`bark-fw/src/ble/`) |
 | Inbox (§4) | the application reads and confirms each message at once | the node keeps the oldest in its mailbox's ring and confirms it once its slot is written; the phones read their own from the ring (`bark-fw/src/node.rs`, spec "Phone link", Receiving) |
 | Give-back (§4) | a tag for the traffic model's texts, the mailbox and what a node kept across a reboot; a text goes again for busy while young enough and for no neighbour, and ends for no way; a mailbox's reply and a kept message go again but for no way (`bark-sim/src/sim.rs`, `install.rs`) | a tag for each paired record, the guest's link, the mailbox, the message carried across a reboot and the bench; a phone's give-back is its Given back value, a record's kept in RAM across its links, a guest's dropped with its link; the mailbox's reply and the carried message go again but for no way; the bench's is logged (`bark-fw/logic/src/given_back.rs`, `bark-fw/src/node.rs`, `bark-fw/src/ble/`) |
 
