@@ -1228,7 +1228,7 @@ impl Summary {
             );
             let _ = writeln!(
                 s,
-                "fetches: {} sent, {} answered, {} given back for no way, {} not made for want of an address; items said {}, came {} ({} of them again), lost on the way back {} (sent again in a later round: only a fetch that says it came clears an item's mark); fetch to last item p50 {} s, p90 {} s; airtime of fetches {:.1} s, of replies {:.1} s",
+                "fetches: {} sent, {} answered, {} given back for no way, {} not made for want of an address; items said {}, came {} with those sent on ({} of them again: only a fetch that says an item came clears its mark); fetch to last item p50 {} s, p90 {} s; airtime of fetches {:.1} s, of replies {:.1} s",
                 h.fetches,
                 h.answered,
                 h.fetch_no_way,
@@ -1236,11 +1236,41 @@ impl Summary {
                 h.items_said,
                 h.items_came,
                 h.items_again,
-                h.items_lost,
                 f(h.last_item_s.0),
                 f(h.last_item_s.1),
                 h.airtime_s[0],
                 h.airtime_s[1]
+            );
+            let m = &h.mail;
+            let pc = |n: u64| 100.0 * n as f64 / m.texts.max(1) as f64;
+            let _ = writeln!(
+                s,
+                "mail read, of {} texts to a home begun after the settle time and 10 min before the end: kept {:.1}%, read {:.1}%, within 1 min {:.1}%, within 10 min {:.1}%; wait p50 {} s, p90 {} s",
+                m.texts,
+                pc(m.kept),
+                pc(m.read),
+                pc(m.within_1_min),
+                pc(m.within_10_min),
+                f(m.wait_s.0),
+                f(m.wait_s.1)
+            );
+            let [person, address, back, missing, places, quiet, no_reply] = h.settled_fetches;
+            let r = h.roof_load.map(|g| 100.0 * g);
+            let _ = writeln!(
+                s,
+                "fetches after the settle time: {:.1} a homed person a day; asked {}, a new address {}, back in reach {}, a missing place {}, the places' count {}, quiet {}, no reply {}; heard load at a roof {:.1}%: texts and the rest {:.1}%, fetches {:.1}%, replies {:.1}% (heartbeats and beats not counted)",
+                h.fetches_a_day,
+                person,
+                address,
+                back,
+                missing,
+                places,
+                quiet,
+                no_reply,
+                r.iter().sum::<f64>(),
+                r[0],
+                r[1],
+                r[2]
             );
         }
         if a.unreachable > 0 {

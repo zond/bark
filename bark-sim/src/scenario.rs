@@ -594,7 +594,9 @@ pub struct Places {
 
 /// People's homes (spec "Mailbox"; `homes.rs`), with contacts traffic: a
 /// share of the people, drawn from the run's seed, each take as their home
-/// the nearest fixed relay within `within_m` that has a record free, and fetch from it at the times of a Poisson process. Not the
+/// the nearest fixed relay within `within_m` that has a record free, and
+/// fetch from it: by the app's own rules, and when the person asks, at
+/// the times of a Poisson process. Not the
 /// fixed channels of [`HomeSpec`], nor the owners' homes of
 /// [`Scenario::mailboxes`].
 #[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
@@ -604,8 +606,12 @@ pub struct HomesOfPeople {
     pub share: f64,
     /// How far from a person their home may be, metres.
     pub within_m: f64,
-    /// Mean time between a homed person's fetches, seconds.
+    /// Mean time between a homed person's own fetches, seconds; 0 for
+    /// none.
     pub fetch_every_s: f64,
+    /// The app fetches by itself (spec "Mailbox", When the app fetches).
+    /// Off, the person's fetches alone, as the runs before the app did.
+    pub app: bool,
     /// Home nodes placed for them: one for this many homed people, less
     /// the people's nodes that are fixed relays already; 0 for none.
     pub people_per_node: f64,
@@ -618,6 +624,7 @@ impl Default for HomesOfPeople {
             within_m: 300.0,
             // Ten a day.
             fetch_every_s: 8640.0,
+            app: false,
             people_per_node: 0.0,
         }
     }
