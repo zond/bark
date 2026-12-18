@@ -773,9 +773,22 @@ void main() {
     await t.pump();
     expect(find.text('Get started'), findsOneWidget);
     expect(find.byIcon(Icons.check_circle), findsNothing);
+    // Help for the card and for each step still to do, on a tap.
+    await t.tap(find.byTooltip('About A node'));
+    await t.pumpAndSettle();
+    expect(find.textContaining('uses a public node nearby'), findsOneWidget);
+    await t.tapAt(const Offset(10, 10));
+    await t.pumpAndSettle();
+    await t.tap(find.byTooltip('About Get started'));
+    await t.pumpAndSettle();
+    expect(find.textContaining('The manual, in the menu'), findsOneWidget);
+    await t.tapAt(const Offset(10, 10));
+    await t.pumpAndSettle();
+    expect(find.byTooltip('About Your name'), findsOneWidget);
     await t.runAsync(() => app.me.setName('Ana'));
     await t.pump();
     expect(find.byIcon(Icons.check_circle), findsOneWidget);
+    expect(find.byTooltip('About Your name'), findsNothing);
     await t.runAsync(
       () => app.contacts.add(PersonCard(List.filled(32, 5), null, 1, 'Olena')),
     );

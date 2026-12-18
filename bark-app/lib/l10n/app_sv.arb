@@ -28,6 +28,10 @@
   "startNodeHow": "Appen hittar en själv när den är i närheten.",
   "startContact": "Din första kontakt",
   "startContactHow": "Skanna personens kort, eller visa ditt.",
+  "startHelp": "bark skickar meddelanden mellan telefoner via små radioenheter, som kallas noder, utan internet. För att börja behöver du ett namn, en nod inom Bluetooth-räckhåll och en kontakt att skriva till.\n\nHandboken, i menyn, förklarar resten.",
+  "startNameHelp": "Ditt namn står på ditt kort, som du ger till dem som ska skriva till dig. Du kan ändra det i Inställningar.",
+  "startNodeHelp": "En nod är en liten radio som bär dina meddelanden. Telefonen når den via Bluetooth, ett rum eller två bort.\n\nUtan egen nod använder appen själv en offentlig nod i närheten. För att använda din egen: Inställningar, Sök, sedan Parkoppla bredvid den, och skriv koden på dess skärm.",
+  "startContactHelp": "För att skriva till någon behöver du personens kort, en QR-kod i deras app, och de behöver ditt för att svara.\n\nUnder Kontakter skannar du deras kort eller klistrar in ett de har skickat. Mitt kort visar ditt, att skanna eller dela.",
 
   "barHearsNoOne": "{node} hör ingen sedan uppdateringen",
   "barHearsNoOneWhy": "Den nya programvaran kan ha slagit ut radion. Tryck för att gå tillbaka.",
