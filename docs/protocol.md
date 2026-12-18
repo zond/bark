@@ -97,7 +97,7 @@ Terms. Each names a state, not a kind of node.
 | **holder** | a relay that holds a message for a sleepy node and hears its beat; most often its anchor |
 | **long preamble** | a preamble that reaches a node receiving duty-cycled at any time ([duty-cycled receive and the long preamble](#duty-cycled-receive-and-the-long-preamble)) |
 | **dark** | a sleepy node out of reach for minutes |
-| **delivery TTL** | 600 s: the longest the network keeps a message it holds for a node ([delivery queue](#delivery-queue)), and how long a relay keeps a sleepy node it has stopped hearing ([heard table](#heard-table)) |
+| **delivery TTL** | 600 s: the longest an owner keeps a message it queued for a node ([delivery queue](#delivery-queue)), and how long a relay keeps a sleepy node it has stopped hearing ([heard table](#heard-table)) |
 
 ## Regulatory limits
 
@@ -1362,7 +1362,8 @@ to a message for a node that arrives when the queue is full
 ([delivery queue](#delivery-queue)); it keeps no newer message of its
 node waiting outside the window ([delivery](#delivery)). With no place it
 is dropped, as is one whose node the relay does not hear or holds no mail
-for, being carried or sleepy; nobody is told (roadmap D244). One the
+for, being carried or sleepy, and one held whose node leaves the heard
+table ([delivery queue](#delivery-queue)); nobody is told (roadmap D244). One the
 relay holds when it reboots into a new image is kept, with the rest of
 what it holds ([updates over the mesh](#updates-over-the-mesh), the
 install).
@@ -1863,23 +1864,24 @@ sized at, above the 12 to 15 the city carries with homes, so it holds
 |---|---|
 | age | counted from arrival in the queue |
 | counts | its record's highest counts as it enters the queue ([message records](#message-records)), raised by every later copy ([receiving DATA](#receiving-data)); they outlive the record ([hop count](#hop-count)) |
-| dropped | a message for a node: undelivered once it has waited the delivery TTL, or when its hand-over under way then ends. Of one that asks, the owner that queued it sends a not-there notice ([notices](#notices)); of any other, nobody is told. A return or a notice held for a sleepy parent is dropped by no age |
+| dropped | a message for a node: undelivered once it has waited the delivery TTL, or when its hand-over under way then ends. Of one that asks, the owner that queued it sends a not-there notice ([notices](#notices)); of any other, nobody is told. A return or a notice held for a sleepy parent is dropped by no age, but, nobody told, when its node leaves the heard table ([heard table](#heard-table)) |
 | a message arriving at a full queue | takes the place of the oldest return or notice held for a sleepy parent; with neither, a message for another node is refused ([receiving DATA](#receiving-data)) |
 | **inbox** | every node, sleepy or not, keeps the messages for its own application, 23 of them, each until the application confirms it ([receiving](phone-link.md#receiving)). None makes way, whatever its age: a message for a full inbox is refused ([receiving DATA](#receiving-data)); how soon a board's mailbox frees a place: `bark-fw/README.md`, Mailbox |
 | a message set aside ([receiving DATA](#receiving-data)) | takes the first place that comes: in the delivery queue one freed; in the inbox one a confirmation frees. A DATA from the air is taken only for a place beyond it, so none is ACKed for a place the set-aside message then fills |
 
-**The cost of the age.** The drop gives up a message its node would
-have taken later, and that alone: a drop that sends no notice loses as
-many. In the simulator (`docs/arrival-confirmation-2026-12-18.md`), in
-the district of 4 km² at 23 texts a user a day, 8 seeds,
-texts not delivered rose from 510 to 636, the delivered share by 0.35
-points a seed (spread 0.24); without the drop, 114 delivered texts, 0.32
-%, had waited longer than the delivery TTL, a median 1 100 s, 9 in 10
-within 2 600 s. At twice and three times that (2 seeds each) the
-share was 0.35 and 0.30 %; in the city of 28 km² with 20 000 people, 0.61
-% at its own rate and 0.55 % at three times. No run dropped or refused a
-message for a full delivery queue; the mean held fell from 0.52 to 0.28
-in the district.
+**The cost of the age.** The drop loses only messages their node would
+have taken later; the notices add no loss, as a drop that sends none
+loses as many. In the simulator (`docs/arrival-confirmation-2026-12-18.md`),
+in the district of 4 km² at 23 texts a user a day, 8 seeds, texts not
+delivered rose from 510 to 636; the share of texts delivered fell by
+0.35 points a seed (standard deviation 0.24). Without the drop, 114
+delivered texts, 0.32 %, had waited longer than the delivery TTL, a
+median of 885 to 2 014 s by run. At twice and three times that load, 2
+seeds each, they were 0.35 and 0.30 %; in the city of 28 km² with 20 000
+people, at the rate "Capacity and sizing" gives and three times it, one
+run each, 0.61 and 0.55 %. No run dropped or refused a message for a
+full delivery queue; in the district the mean held fell from 0.52 to
+0.28.
 
 The case the age gives up: a person without a home whose node is out of
 reach for more than ten minutes gets none of the texts sent meanwhile;
@@ -1891,7 +1893,8 @@ there once their address is a minute old
 with a fifth of the sleepy nodes without a home away 1 to 3 hours and
 back at the same place, 69 and 82 % of the texts sent to them meanwhile
 were delivered on their return without the drop, 4 % with it, and the
-senders of 74 and 84 % of those lost were told (2 seeds).
+senders of 74 and 84 % of those lost were told (the district at 23 texts
+a user a day, 2 seeds of 16 500 s).
 
 A queued message goes to the send queue one per node at a time, oldest
 first: when it arrives, when the node beats, when the node takes the one
@@ -2056,13 +2059,9 @@ itself. The origin is told by a **notice**, a frame
 - a **not-there notice**: the owner that queued this copy for its node
   ([delivery queue](#delivery-queue)) dropped it, after a delivery TTL in
   which the node did not take it, or for want of a place. It does not say
-  that the node was not heard, as the node may have refused the copy
-  ([receiving DATA](#receiving-data)), nor that the message did not
-  arrive, as another copy may have, nor that the person cannot be
-  reached: their node may be at another relay, and another copy may yet
-  arrive. To a person without a home whose node is out of reach for more
-  than ten minutes, nothing sent meanwhile is kept
-  ([delivery queue](#delivery-queue), The cost of the age).
+  the message failed: the node may have taken it unheard or refused it
+  ([receiving DATA](#receiving-data)), and another copy may have arrived
+  or yet arrive.
 
 A missing notice says nothing.
 
@@ -2076,12 +2075,10 @@ its delivery queue ([delivery queue](#delivery-queue), [owner](#owner)),
 in a flush as at any other time ([sleepy nodes](#sleepy-nodes), Turning
 sleepy). A node whose record of the message has gone, or holds neither a
 parent nor a sender ([message records](#message-records)), begins none.
-A notice that begins at the origin ends there, its application told;
-anywhere else a node begins one only with a place for it to wait for its
-parent, the place it would take one to pass on for.
-
-A notice goes from the node that begins it to its record's parent, and
-on from parent to parent to the origin.
+A notice that begins at the origin ends there, its application told.
+Elsewhere a node begins one only where it has the place a notice it
+passes on would take (Taking one); a node about to turn sleepy, which
+takes no more mail, has none for a sleepy parent.
 
 **The record.** A record's **notice** ([message records](#message-records))
 is none, not there or arrived. It only moves forward, from none to either
@@ -2156,17 +2153,18 @@ at 23 texts a user a day with every message asking, as measured on
 
 Most senders are sleepy nodes, so a notice waits at the anchor for the
 sender's next beat, up to a beat period, 300 s ([beats](#beats)). In the
-district at 23 texts a user a day, 8 seeds, the senders of 184 of the 636 texts not
-delivered got a not-there notice, a median 760 s after sending, 9 in 10
-within 990 s ([delivery queue](#delivery-queue), The cost of the age).
-Over every run, 131 not-there notices named texts that were delivered,
-against 1 178 for texts that were not, about 1 in 10: 107 where the node
-took the text and no ACK of it was heard, 24 where another copy arrived
-and its arrived notice was lost; none for a full inbox. Of the
-delivered texts whose arrived notice never came, about half were lost to
-a parent that did not answer, and half at a sender's first relay that
-heard its burst but not its beats
-([a sleepy node's own message](#a-sleepy-nodes-own-message)).
+district at 23 texts a user a day, 8 seeds, the senders of 184 of the 636
+texts not delivered got a not-there notice, a median of 714 to 933 s
+after sending by run ([delivery queue](#delivery-queue), The cost of the
+age). In the runs of that paragraph without nodes away, 107 of 961
+not-there notices, 11 %, named texts that were delivered: the node took
+the text and no ACK of it was heard, or another copy arrived and its
+arrived notice was lost; none came of a full inbox. Of the delivered
+texts whose arrived notice never came, about 40 % were lost to a parent
+that did not answer, 40 % at a sender's first relay that heard its burst
+but not its beats
+([a sleepy node's own message](#a-sleepy-nodes-own-message)), and 15 %
+were still on their way at the end of the run.
 
 ## Capacity and sizing
 
@@ -2294,16 +2292,17 @@ figures in this specification were first sized at.
 
 **Notices.** A text asks for notices ([notices](#notices)); an arrived
 notice costs on each hop back a 21-byte frame, 19.52 ms, and its ACK,
-17.0 ms. The rates above count no notices. In the simulator's two worlds
-of that section, with every message asking, fetches and the mailbox's
-replies too, arrived notices took 2.20 % and 2.13 % of all airtime, 6.6 %
-and 5.1 % of what the texts' own frames took
-(`docs/arrival-confirmation-2026-12-18.md`). For texts alone they take
-about 1.65 % of all airtime, 4 to 5 % of what the texts take: estimated,
-as a smaller frame tried there fell from 2.84 to 2.16 % of all airtime
-when only texts asked. Not-there notices took 0.01 to 0.05 % in the runs
-of "Delivery queue", The cost of the age, and 0.19 % with a fifth of the
-sleepy nodes without a home away for hours.
+17.0 ms. The rates above count no notices. In the simulator at 23 texts
+a user a day, in the district of 4 km² (3 runs) and in 16 km² with people
+walking between stops (1 run), with every message asking, fetches and the
+mailbox's replies too, arrived notices took 2.20 % and 2.13 % of all
+airtime, 6.6 % and 5.1 % of what the texts' own frames took
+(`docs/arrival-confirmation-2026-12-18.md`). Asked for texts alone, as
+the app does, they would take about 1.65 % of all airtime, 4 to 5 % of
+the texts' own (estimated from a trial that limited a smaller frame to
+texts). Not-there notices took 0.007 to 0.046 % of all
+airtime in the runs of "Delivery queue", The cost of the age, one figure
+a run, and 0.19 % in its two runs with nodes away for hours.
 
 **Loads that come with events**, counted in no figure above, each with
 its cost:
@@ -2734,7 +2733,7 @@ The second byte is the **format version**. This specification is format 2.
 | packet | the second byte |
 |---|---|
 | heartbeat, piece | the formats its sender speaks, of formats 1 to 31: the low five bits its newest, 0 if it speaks none of them, which then speaks none whatever the count; the high three how many formats just below that one it speaks too, 0 to 7, a count that reaches below format 1 read as reaching down to 1 |
-| DATA, ACK, ask, status | the format of this frame |
+| DATA, ACK, ask, status, notice | the format of this frame |
 
 A node speaks its newest format and the older ones its byte counts. Two
 nodes **share** a format when each speaks it; the one they use is the
@@ -2868,7 +2867,8 @@ PIECE     first(1) format(1) version(4) block(1) index(1) piece(247)        = 25
 NOTICE    first(1) format(1) dst_hop(6) src_hop(6) home(1) id(6)            = 21
           aux = 13, an arrived notice, or 14, a not-there notice; dst_hop, src_hop = the IDs of the receiving and the
           sending node; home = the sender's home channel, where the ACK
-          goes; id = the long ID of the message it tells of
+          goes; id = the long ID of the message it tells of: its 32-bit
+          message ID, as the ACK's `id`, then its top 16 bits
 ASK       first(1) format(1) to(6) from(6)                                  = 14
           aux = 16; to, from = the IDs of the node asked and the node asking
 STATUS    first(1) format(1) to(6) from(6) flags(1) battery(1) heard(1)

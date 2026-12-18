@@ -430,9 +430,9 @@ queue", "Receiving DATA", "Bounds", "Overload waits"):
 
 | | today | will be |
 |---|---|---|
-| Notices | none | `28bc0012-…`, read, notify: msg_id(4) kind(1) for each of the phone's messages lately told of, newest first, the kind as on the air, 13 arrived, 14 not there; empty when none. As many as one read returns: 247 − 1 = 246 bytes, 49 entries; a notification at the default MTU carries the newest 4. One list with a kind, not a second list, which would double the RAM |
+| Notices | none | `28bc0012-…`, read, notify: msg_id(4) kind(1) for each of the phone's messages lately told of, newest first, the kind as on the air, 13 arrived, 14 not there; empty when none. As many as one notification carries at an MTU of 247: 247 − 3 = 244 bytes, 48 entries, 240 bytes; a notification carries the newest whole entries that fit, 4 at the default MTU. One list with a kind, not a second list, which would double the RAM |
 | whose | | the phone's own, by the record's tag as Given back's; a guest's while its link lasts |
-| kept | | in RAM only, across the pairing's links; any reboot empties it. 245 bytes for each of 8 pairings and the guest's link, 2 205 bytes, out of the 20 856 bytes the call stack has above its floor (`core-interface.md`, Memory) |
+| kept | | in RAM only, across the pairing's links; any reboot empties it. 240 bytes for each of 8 pairings and the guest's link, 2 160 bytes, out of the 20 856 bytes the call stack has above its floor (`core-interface.md`, Memory) |
 | on a public node | Given back takes any link | Notices too |
 | the app | | reads Notices at every link and marks each message an arrived notice names arrived, earlier attempts included, even one given back for no way or named by a not-there notice; that mark stays. A not-there notice for the newest attempt of a part not arrived marks it "Not picked up" with Send again; for an attempt already sent again it changes nothing shown |
 | the link version, `oldest` | 4, 4 | 5, 5 |
@@ -457,10 +457,10 @@ queue", "Receiving DATA", "Bounds", "Overload waits"):
 | a text's marks | a check: sent into the network | the check, then two checks, `Icons.done_all`, in the line's colour: tooltip and label "Arrived at their node", or "Arrived at their home" for an attempt to a home |
 | the check's help | "The node has it and passes it on. The network does not say whether it arrives: if their node is off or has moved, it may never. It comes back if no way there is found." | "The node has it and passes it on. Two checks show it reached their node. One check does not mean it is lost: that news does not always come back. It comes back if no way there is found." |
 | arrived: help | | "Their node took it; their phone gets it when it connects." For a home: "Their home took it; they get it when they next get their mail." |
-| a text in parts | "2 of 3 sent" | two checks once every part has arrived; "2 of 3 arrived" while only some have |
-| not picked up | | a part of the newest attempt named by a not-there notice and not arrived: the mark "Not picked up", with Send again. Help: "A relay kept it ten minutes and their node did not take it. It may be off, full or elsewhere, and now and then the message reached them another way. Send again tries once more." A text to a home is never told not there, as a home is a relay and holds its own mail |
+| a text in parts | "2 of 3 sent" | two checks once every part has an arrived notice; "2 of 3 arrived" while only some have; "Not picked up" when a not-there notice names the newest attempt of a part and not every part has arrived; else nothing more. Send again is offered while the highest attempt among the parts is below 7, and sends the parts not arrived, each one attempt above that highest, so the parts of one resend share an attempt |
+| not picked up | | a part of the newest attempt named by a not-there notice and not arrived: the mark "Not picked up", with Send again. Help: "A relay kept it ten minutes and their node did not take it. It may be off, full or elsewhere, and now and then the message reached them another way. Send again tries once more." The same mark for a text to a home |
 | no notice | | the text stays "sent", as today; the app never says "lost" |
-| `bark.json` | 6 | 7: a text's attempt and its notices |
+| `bark.json` | 6 | 7: for each part, its attempt, the message ID of each attempt sent, and whether an arrived or a not-there notice named each |
 
 ### Step 2: the specification
 
@@ -546,7 +546,7 @@ at 600 s with a not-there notice, `quiet` drops it with no notice.
 
 | | texts not delivered, `base` → `d600` | delivered after more than 600 s queued, `base` | senders told, `d600` |
 |---|---|---|---|
-| district, ×1, 8 seeds | 510 → 636; the delivered share −0.35 points a seed, spread 0.24 | 114 of 35 629, 0.32 %; a median 1 100 s, 9 in 10 within 2 600 s | 184, a median 760 s after sending, 9 in 10 within 990 s |
+| district, ×1, 8 seeds | 510 → 636; the delivered share −0.35 points a seed, spread 0.24 | 114 of 35 629, 0.32 %; a median of 885 to 2 014 s by run | 184, a median of 714 to 933 s after sending by run |
 | district, ×2, 2 seeds | 273 → 307 | 63 of 17 768, 0.35 % | 74 |
 | district, ×3, 2 seeds | 432 → 458 | 80 of 26 501, 0.30 % | 139 |
 | the 28 km² city D66 measured in, now with homes, ×1 | 429 → 495 | 70 of 11 538, 0.61 % | 158 |
@@ -556,14 +556,15 @@ at 600 s with a not-there notice, `quiet` drops it with no notice.
 
 No run dropped or refused a message for a full delivery queue; the mean entries held fell
 from 0.52 to 0.28 at ×1. Not-there notices took 0.007 to 0.046 % of all airtime, and
-0.19 % with nodes away. Over every `d600` run, 131 not-there notices named texts that were
-delivered, against 1 178 for texts that were not: 107 where the node took the text and no
-ACK was heard, 24 where another copy arrived and its arrived notice was lost; none for a
-full inbox.
+0.19 % with nodes away. In the `d600` runs without nodes away (district ×1, ×2, ×3 and the
+city ×1, ×3), 107 of 961 not-there notices, 11 %, named texts that were delivered: 89 where
+the node took the text and no ACK was heard, 18 where another copy arrived and its arrived
+notice was lost; none for a full inbox. In the two runs with nodes away, 24 of 1 713.
 
 Why keeping gains so little now, where D66 found 2.7 points: 70 % of people have a home,
-which keeps a text on arrival, so only about 7 % of texts wait in a delivery queue at all,
-and of those delivered to sleepy nodes about 7.5 % are late, as D66 found per text.
+which keeps a text on arrival. In the 28 km² city at ×1, 1 021 of 15 160 texts (7 %) went to
+a sleepy node, and 70 of the 905 delivered to one (7.7 %) came after more than 600 s, as
+D66 found per text; in the district 0.85 to 1.48 % of texts went to a sleepy node.
 
 The owner, having seen these figures, kept the drop at 600 s with a not-there notice: a
 message that waits for hours is a long shot of limited value, and nearly all are delivered
@@ -596,6 +597,26 @@ messages, D186's exception, the queue's sizing. Corrected, on 2026-12-18:
 | the app's words and a not-there notice for an attempt already sent again | "Not picked up", with Send again, for the newest attempt only; help and manual words in step 1 and below; the home line cut, as a home is a relay |
 | the note in two lists | step 1 amended in place; this section and "Step 1 again" keep the measurement and the decision; a dropped mail item's delay stated in phone-link "Mailbox" |
 
+### Step 3: the second review, 2026-12-18
+
+An adversarial read walked nine cases and found the design sound. Corrected, on
+2026-12-18:
+
+| finding | done |
+|---|---|
+| F1: a notification at MTU 247 holds 244 bytes, and 49 entries are 245 | 48 entries, 240 bytes; 2 160 bytes in all; a notification carries the newest whole entries that fit |
+| F2: a return or notice held for a sleepy parent, dropped by no age, had no end once its node was gone | dropped, nobody told, when its node leaves the heard table ("Delivery queue"; "Return to parent" agrees) |
+| a not-there notice whose way back needs a delivery-queue place at a node about to turn sleepy | never begun: such a node takes no more mail |
+| C1 to C6: the core's wake-up, the Terms row, the home line, a citation and "three in four", the second-byte table, "about half" | the oldest message for a node; the longest an owner keeps a message it queued for a node; the home line cut, the same mark for a home (a home on a low battery turns sleepy); "Losses and figures", seven in ten (452 of 636 in the district); notice added; 40 %, 40 % and 15 % from the note's table |
+| what a builder needs | `id(6)` the 32-bit ID as the ACK's, then the top 16 bits; the attempt `(flags >> 2) & 7`; `carry.rs` `LAYOUT` 1 to 2; the app's marks for a text in parts, Send again's attempts and `bark.json` in step 1 and phone-link "Sending"; "a home's setting" |
+| figures without a named base, pooled medians that the files cannot give, false marks mixed with the away runs | each figure named by world, load and runs; medians as ranges by run; 107 of 961 not-there notices for delivered texts without the away runs |
+| the editor's sentences | taken in substance: the cost's two sentences, what a not-there notice does not say, where one begins, the estimate for texts alone. "A notice goes from the node … to the origin" cut, as "The way back" says it |
+
+**For the firmware, the bench console** (`bark-fw/README.md`, "Bench build", the `text`
+row, to change when built): `text` sets the ask; a notice ending at the origin logs
+`bench: notice id=<message ID> kind=arrived` or `kind=not-there`, so the board tests of
+step 6 can read it.
+
 **Step 2 for it**, done 2026-12-18:
 
 - `docs/protocol.md`: "Notices" (renamed from "Arrival notice", the two kinds, where a
@@ -623,7 +644,8 @@ builders bump them; the specification states the new numbers.
 |---|---|---|---|---|
 | the air's format | 1 | 2 | a new frame kind, and a meaning for a bit of DATA's `dst_pos` | `bark-proto/src/wire.rs` `FORMAT`; the bench build's test byte |
 | the link version, and each side's `oldest` | 4, 4 | 5, 5 | a characteristic added to the table, Notices | `bark-link/src/lib.rs` `VERSION`, `OLDEST`; the app's |
-| the layout of what an install keeps | 4 | 5 | the record's flags byte gains two bits, its notice; notices held or queued are kept | `bark-node/src/tables.rs` `VERSION`; `carry.rs` `LAYOUT`, 1 to 2, if a notice takes a page of its own |
+| the layout of what an install keeps | 4 | 5 | the record's flags byte gains two bits, its notice; notices held or queued are kept | `bark-node/src/tables.rs` `VERSION` |
+| the layout of a kept page | 1 | 2 | a notice's page marks that it is a notice and its kind, and `AT`'s low four bits are all taken (`OWN`..`INBOX_AT`, `FLUSHED`, `RETURN`) | `bark-node/src/carry.rs` `LAYOUT` |
 | the payload's version | 2 | 3 | the attempt in the plaintext header's flags; a version 2 reader drops a payload with those bits set (`bark-app-layer/src/plain.rs`) | `bark-app-layer/src/lib.rs` `VERSION`, which cards and summaries tell |
 | the app's `bark.json` | 6 | 7 | a text's attempt and its notices | `bark-app/lib/message_file.dart` `version` |
 | the store's pages | 3 | 3 | nothing stored in them changes | |

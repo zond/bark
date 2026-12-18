@@ -131,8 +131,8 @@ The node also takes long writes and serves long reads (Vol 3 Part F
 carries at the default MTU of 23 (Vol 3 Part F §3.4.7.1; roadmap D119),
 except Ask's, 31: at that MTU its notification lacks what the neighbour
 gathers and its address, which the app shows as nothing gathered and no
-address (roadmap D158, D276); and Notices', whose notification then
-carries its newest 4 entries.
+address (roadmap D158, D276); and Notices', whose notification carries
+the newest whole entries that fit, 4 at that MTU.
 
 The service has one random UUID, its second 16 bits counting the service
 and its characteristics in the order of this table, `000f` unused:
@@ -163,7 +163,7 @@ and its characteristics in the order of this table, `000f` unused:
 | | | read, notify | id(6) status(25), empty when none | 0, 31 |
 | Phones | `28bc0011-…` | write | 0 then slot(1) to read from; 1 for a code; 2 then number(2) what(1) code(3) to remove | 2, 1, 7 |
 | | | read | next(1), then per record number(2) flags(1) day(2) tag(1) name_len(1) name(0–32) | 1–244 |
-| Notices | `28bc0012-…` | read, notify | msg_id(4) kind(1) for each of up to 49, newest first, kind 13 arrived, 14 not there; empty when none | 0, 5–245 |
+| Notices | `28bc0012-…` | read, notify | msg_id(4) kind(1) for each of up to 48, newest first, kind 13 arrived, 14 not there; empty when none | 0, 5–240 |
 
 Positions and IDs are in the radio's encodings
 ([positions on the wire](protocol.md#positions-on-the-wire),
@@ -321,39 +321,41 @@ what became of a message of its application's
 ([notices](protocol.md#notices)), it puts the message's ID and the
 notice's kind, as on the air, first in Notices for the phone the
 record's tag names, and notifies it. Notices keeps as many entries as one
-read returns: a read carries the MTU's 247 bytes less 1 (Vol 3 Part F
-§3.4.4.4), so 49 of 5 bytes; a notification at the default MTU carries
-the newest 4. The value is that phone's own, by the same tag as Given
+notification carries at an MTU of 247: the MTU less 3 (Vol 3 Part F
+§3.4.7.1), 244 bytes, so 48 of 5 bytes, 240 bytes; a notification carries
+the newest whole entries that fit, 4 at the default MTU. The value is that phone's own, by the same tag as Given
 back's, and a notice of a message whose pairing or guest's link has ended
 since it was taken is told to no one. A paired phone's value stays in RAM
-across its links, 245 bytes for each pairing and the guest's link, 2 205
+across its links, 240 bytes for each pairing and the guest's link, 2 160
 bytes in all, of the 20 856 bytes the node's call stack has above its
 floor (`core-interface.md`, Memory). Any reboot empties it, and a phone
-away while more than 49 notices come misses the older ones.
+away while more than 48 notices come misses the older ones.
 
 The app reads Notices at every link, as it reads Given back. Reading a
 value twice changes nothing. It sets the ask in Send's `dst_pos` for every
 text and text part a person writes to a contact, and for no other
-message: not a fetch, a reaction, a card or a home
+message: not a fetch, a reaction, a card or a home's setting
 ([positions on the wire](protocol.md#positions-on-the-wire)).
 
 - **Arrived.** It marks as arrived each message whose ID comes with an
   arrived notice, earlier attempts of a text sent again included, even one
-  given back for no way or told by a not-there notice; that mark stays, whatever
-  comes after. It shows a sent text arrived, at their node, or at their
-  home for a text that went to a home, once every part has, and how many
-  parts have while only some have.
-- **Not picked up.** A part of the newest attempt that a not-there notice
-  names, and not arrived, it marks "Not picked up" and offers Send again on the person's
-  word ([the payload](#the-payload), Sent again). A not-there notice for
-  an attempt already sent again changes nothing shown.
-
-Otherwise it shows the text as sent, never as lost: notices are sometimes
-lost. In the simulator about one delivered text in seven, and one in four
-or five where people walk between stops, got no arrived notice, and of the
-texts not delivered three in four to four in five got no notice at all
-([notices](protocol.md#notices), What they say), so a text without a mark
-has most often arrived.
+  given back for no way or named by a not-there notice; that mark stays,
+  whatever comes after.
+- **A text's mark.** It shows a sent text arrived, at their node, or at
+  their home for a text that went to a home, once every part has arrived,
+  and how many parts have while only some have. It shows "Not picked up",
+  and offers Send again on the person's word ([the payload](#the-payload),
+  Sent again), when a not-there notice names the newest attempt of a part
+  and not every part has arrived; a not-there notice for an attempt
+  already sent again changes nothing shown. Otherwise it shows the text as
+  sent, never as lost: notices are sometimes lost. In the simulator about
+  one delivered text in seven, and one in four or five where people walk
+  between stops, got no arrived notice, and of the texts not delivered
+  seven in ten got no notice at all ([notices](protocol.md#notices),
+  Losses and figures), so a text without a mark has most often arrived.
+- **What it keeps.** For each part of a text: its attempt, the message ID
+  of each attempt sent, and whether an arrived or a not-there notice named
+  each (`bark.json`, version 7).
 
 ### Receiving
 
@@ -795,7 +797,7 @@ its card and its address change nothing. Payloads are not padded.
 
 | field | bytes | |
 |---|---|---|
-| flags | 1 | bit 0: an address follows; bit 1: the sender's identity is the greater of the two, byte by byte; bits 2 to 4: the attempt, 0 to 7, 0 when first sent; the others zero |
+| flags | 1 | bit 0: an address follows; bit 1: the sender's identity is the greater of the two, byte by byte; bits 2 to 4: the attempt, `(flags >> 2) & 7`, 0 to 7, 0 when first sent; the others zero |
 | sent | 4 | the sender's clock, seconds since 2026-01-01 00:00 UTC, on each phone later than any it sent before, but for a text sent again (below) |
 | address | 0 or 13 | the address of the node the sender writes from |
 
@@ -831,13 +833,16 @@ its card and its address change nothing. Payloads are not padded.
 - **Sent again.** A text given back for no way, or marked not picked up, is sent
   again on the person's word ([sending](#sending), Given back, Notices):
   those of its parts not known to have reached the node they are addressed
-  to, each with the same records and `sent`, its attempt one higher,
+  to, each with the same records and `sent` and one attempt above the
+  highest among the text's parts, so that the parts of one resend share
+  it,
   sealed in the form the contact takes now, to where a new text would go.
   A part sent again carries the address by the rule above where its words
   leave the 13 bytes free, as all but a full part of a long text do. It
   never counts as having told the address, as its `sent` is old; the next
   message carries it. The app
-  offers it while the attempt is below 7. Send again sends texts alone.
+  offers it while the highest attempt among the parts is below 7. Send
+  again sends texts alone.
 - A reaction names the text by its first part's `sent`; the newest by its
   message's `sent` stands. A reader drops a message whose reaction is no
   character, more than one, or longer than the bound (roadmap D185, D187).
