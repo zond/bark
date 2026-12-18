@@ -202,7 +202,9 @@ class Mailbox extends ChangeNotifier {
     r?.uses(_inUse);
     _setSilent(r?.silent ?? false);
     unawaited(sendFetch());
-    final at = r?.nextAt;
+    var at = r?.nextAt;
+    final retry = _unsentRetry(r);
+    if (retry != null && (at == null || retry < at)) at = retry;
     if (at != null) _rulesTimer = Timer(at - mono(), fetchWhenDue);
     // Android wakes the phone at the same time, while there is anything
     // to wake for: a home, away from it.
@@ -214,6 +216,30 @@ class Mailbox extends ChangeNotifier {
   }
 
   static void _noWake(Duration? after) {}
+
+  /// A fetch due and not sent, with no node linked: since when, and the
+  /// steps of the retry's waits taken.
+  ({Duration from, int step})? _unsent;
+
+  /// When to try again a fetch due that no node took, as a wake whose
+  /// round reached none: a step of [FetchRules.retryWait] later, each
+  /// step longer, rather than at the rules' next time, which may be hours
+  /// off. Android in Doze delivers an app's inexact alarm at most once in
+  /// each of its maintenance windows, minutes apart (`bark-app/README.md`,
+  /// "Notifications and the background link"), so a shorter step would
+  /// gain little. An errand or a link meanwhile sends the fetch as ever.
+  Duration? _unsentRetry(FetchRules? r) {
+    if (session.connected || r?.due() == null) {
+      _unsent = null;
+      return null;
+    }
+    final t = mono();
+    var u = _unsent ??= (from: t, step: 1);
+    if (u.from + FetchRules.retryWait(u.step) <= t) {
+      u = _unsent = (from: t, step: u.step + 1);
+    }
+    return u.from + FetchRules.retryWait(u.step);
+  }
 
   /// When Android is asked to wake the phone, on [mono].
   Duration? _wakeAt;

@@ -10,6 +10,7 @@ import 'package:bark_app/alerts.dart';
 import 'package:bark_app/app.dart';
 import 'package:bark_app/ble_link.dart' show lookRound;
 import 'package:bark_app/contacts.dart';
+import 'package:bark_app/fetch_rules.dart';
 import 'package:bark_app/link.dart';
 import 'package:bark_app/me.dart';
 import 'package:bark_app/outgoing.dart';
@@ -400,6 +401,35 @@ void main() {
         }
         expect(fetches(app).single.state, OutState.taken);
         expect(log(app), contains('Fetch: by itself, moved'));
+      });
+    });
+
+    test('a wake whose round hears no node: the next wake a retry\'s step '
+        'later, not at the rules\' next time; a node heard then, the fetch '
+        'goes once', () {
+      run((async, app, ble, n, sleep) {
+        void wake() {
+          var done = false;
+          n.woken!().then((_) => done = true);
+          while (!done) {
+            async.elapse(const Duration(milliseconds: 10));
+          }
+        }
+
+        async.elapse(const Duration(minutes: 2, seconds: 5));
+        ble.inReach.clear();
+        sleep(const Duration(minutes: 30));
+        wake();
+        expect(fetches(app), isEmpty);
+        expect(n.wakes.last, FetchRules.retryWait(1));
+        ble.inReach.add(a);
+        sleep(FetchRules.retryWait(1));
+        wake();
+        expect(fetches(app).single.state, OutState.taken);
+        expect(
+          log(app).where((l) => l.startsWith('Fetch: by itself')),
+          hasLength(1),
+        );
       });
     });
   });
