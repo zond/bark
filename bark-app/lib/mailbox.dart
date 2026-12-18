@@ -43,6 +43,10 @@ class Mailbox extends ChangeNotifier {
   /// A monotonic clock, on which the fetch rules count their waits.
   final Duration Function() mono;
 
+  /// Asks Android to wake the phone this long from now, or not at all for
+  /// null: with the screen off no timer of the app's runs ([woken]).
+  final void Function(Duration? after) wakeIn;
+
   /// The public node the phone uses as a guest, once an errand has read
   /// it (`Links.guestHere`).
   final NodeRecord? Function() guestHere;
@@ -59,6 +63,7 @@ class Mailbox extends ChangeNotifier {
     required this.messenger,
     required this.now,
     required this.mono,
+    this.wakeIn = _noWake,
     required this.guestHere,
     required this.connect,
   }) {
@@ -194,6 +199,44 @@ class Mailbox extends ChangeNotifier {
     unawaited(sendFetch());
     final at = r?.nextAt;
     if (at != null) _rulesTimer = Timer(at - mono(), fetchWhenDue);
+    // Android wakes the phone at the same time, while there is anything
+    // to wake for: a home, away from it.
+    final wake = at != null && !atHome && !guestAtHome ? at : null;
+    if (wake != _wakeAt) {
+      _wakeAt = wake;
+      wakeIn(wake == null ? null : wake - mono());
+    }
+  }
+
+  static void _noWake(Duration? after) {}
+
+  /// When Android is asked to wake the phone, on [mono].
+  Duration? _wakeAt;
+
+  /// Android woke the phone for the rules: they are asked, which arms
+  /// the next wake, and the phone is kept awake until a fetch they call
+  /// for has been written to the node, or there is none.
+  Future<void> woken() async {
+    // This wake is spent.
+    _wakeAt = null;
+    fetchWhenDue();
+    await (_fetchSend ?? Future<void>.value());
+    bool writing() {
+      final s = session.sending.fetchUntaken?.state;
+      return session.connected &&
+          (s == OutState.queued || s == OutState.writing);
+    }
+
+    while (writing()) {
+      final c = Completer<void>();
+      void done() {
+        if (!c.isCompleted) c.complete();
+      }
+
+      session.addListener(done);
+      await c.future;
+      session.removeListener(done);
+    }
   }
 
   void _setSilent(bool s) {

@@ -11,8 +11,8 @@ import io.flutter.plugin.common.MethodChannel
 // service runs it without a window when the phone starts. Plugins are
 // registered when the engine is made.
 object Engine {
-    private const val ID = "main"
-    private const val LINK = "org.bark.bark_app/link"
+    const val ID = "main"
+    const val LINK = "org.bark.bark_app/link"
 
     fun get(context: Context): FlutterEngine {
         val cache = FlutterEngineCache.getInstance()
@@ -34,6 +34,7 @@ object Engine {
                         ),
                     )
                     "letGo" -> LinkService.letGo(app)
+                    "wakeIn" -> LinkService.wakeIn(app, call.arguments<Number>()?.toLong())
                     "atBoot" -> LinkService.atBoot(
                         app,
                         call.argument<String>("title")?.let {

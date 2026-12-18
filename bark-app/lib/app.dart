@@ -117,9 +117,11 @@ class AppModel {
       messenger: messenger,
       now: now,
       mono: this.mono,
+      wakeIn: (after) => unawaited(notifier.wakeIn(after)),
       guestHere: () => links.guestHere,
       connect: (n) => links.connect(n),
     );
+    notifier.onWake(mailbox.woken);
     // Made before the links, so that the node's reboot is waited for
     // before the search hears its link ended.
     updater.away = installs.rebooted;

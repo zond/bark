@@ -5,6 +5,7 @@
 
 import 'dart:typed_data';
 
+import 'package:bark_app/alerts.dart';
 import 'package:bark_app/app.dart';
 import 'package:bark_app/contacts.dart';
 import 'package:bark_app/link.dart';
@@ -35,7 +36,12 @@ void main() {
   });
 
   /// An app on the kept stores, connected to a fake node made by `node`.
-  AppModel open(FakeAsync async, FakeNode Function(AppModel) node) {
+  AppModel open(
+    FakeAsync async,
+    FakeNode Function(AppModel) node, {
+    Notifier notifier = const NoNotifier(),
+    Duration Function()? mono,
+  }) {
     DateTime now() => start.add(async.elapsed);
     final app = AppModel(
       sodium: sodium,
@@ -43,6 +49,8 @@ void main() {
       session: Session(store: queueStore, now: now),
       contacts: Contacts(contactStore),
       now: now,
+      mono: mono,
+      notifier: notifier,
     );
     app.load();
     async.flushMicrotasks();
@@ -188,4 +196,110 @@ void main() {
       app.disposeWithNode();
     });
   });
+
+  test('Android is asked to wake the phone when the rules next may act, '
+      'again as that moves, and not at all with no home; a wake with '
+      'nothing due fetches nothing and asks again', () {
+    fakeAsync((async) {
+      final n = WakeNotifier();
+      final app = open(async, fake, notifier: n);
+      app.fakeNode!.busyEvery = 0;
+      // No home: nothing to wake for.
+      expect(n.wakes.whereType<Duration>(), isEmpty);
+      app.me.setHome(away);
+      async.flushMicrotasks();
+      app.mailbox.fetchWhenDue();
+      // The rest at the node's address: 10 minutes.
+      expect(n.wakes.last, const Duration(minutes: 10));
+      async.elapse(const Duration(minutes: 11));
+      expect(fetches(app).single.answered, isTrue);
+      // Answered: six hours with nothing more from the home.
+      expect(
+        n.wakes.last,
+        allOf(
+          greaterThan(const Duration(hours: 5, minutes: 59)),
+          lessThanOrEqualTo(const Duration(hours: 6)),
+        ),
+      );
+      // A wake with nothing due: no fetch, and the same time asked again.
+      async.elapse(const Duration(hours: 1));
+      final asked = n.wakes.length;
+      var done = false;
+      n.woken!().then((_) => done = true);
+      async.flushMicrotasks();
+      expect(done, isTrue);
+      expect(fetches(app).length, 1);
+      expect(n.wakes.length, asked + 1);
+      expect(
+        n.wakes.last,
+        allOf(
+          greaterThan(const Duration(hours: 4, minutes: 59)),
+          lessThanOrEqualTo(const Duration(hours: 5)),
+        ),
+      );
+      // No home, no wake.
+      app.me.setHome(null);
+      async.flushMicrotasks();
+      app.mailbox.fetchWhenDue();
+      expect(n.wakes.last, isNull);
+      app.disposeWithNode();
+    });
+  });
+
+  test('a wake with a fetch due fetches, and lasts until the node has '
+      'taken it', () {
+    fakeAsync((async) {
+      final n = WakeNotifier();
+      // The phone sleeps through the rest: its time since boot moves on,
+      // and no timer runs.
+      var slept = Duration.zero;
+      final app = open(
+        async,
+        fake,
+        notifier: n,
+        mono: () => async.elapsed + slept,
+      );
+      app.fakeNode!.busyEvery = 0;
+      app.me.setHome(away);
+      async.flushMicrotasks();
+      app.mailbox.fetchWhenDue();
+      // Its neighbours heard: in reach.
+      async.elapse(const Duration(minutes: 1));
+      slept = const Duration(minutes: 30);
+      expect(fetches(app), isEmpty);
+      var done = false;
+      n.woken!().then((_) => done = true);
+      async.flushMicrotasks();
+      expect(fetches(app).length, 1);
+      while (!done) {
+        expect(fetches(app).single.state, isNot(OutState.taken));
+        async.elapse(const Duration(milliseconds: 10));
+      }
+      expect(fetches(app).single.state, OutState.taken);
+      app.disposeWithNode();
+    });
+  });
+
+  test('at the home, no wake', () {
+    fakeAsync((async) {
+      final n = WakeNotifier();
+      final app = open(async, fake, notifier: n);
+      app.mailbox.makeHome(app.session.address!);
+      async.flushMicrotasks();
+      async.elapse(const Duration(minutes: 20));
+      expect(app.mailbox.atHome, isTrue);
+      expect(n.wakes.whereType<Duration>(), isEmpty);
+      app.disposeWithNode();
+    });
+  });
+}
+
+/// Records the wakes asked of Android, and holds what a wake runs.
+class WakeNotifier extends NoNotifier {
+  final List<Duration?> wakes = [];
+  Future<void> Function()? woken;
+  @override
+  Future<void> wakeIn(Duration? after) async => wakes.add(after);
+  @override
+  void onWake(Future<void> Function() woken) => this.woken = woken;
 }

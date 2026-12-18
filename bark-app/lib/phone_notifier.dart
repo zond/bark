@@ -111,6 +111,19 @@ class PhoneNotifier implements Notifier {
   Future<void> letGo() => _link.invokeMethod<void>('letGo');
 
   @override
+  Future<void> wakeIn(Duration? after) =>
+      _link.invokeMethod<void>('wakeIn', after?.inMilliseconds);
+
+  /// The alarm's receiver (WakeReceiver.kt) calls `wake`, holding the
+  /// phone awake until the answer.
+  @override
+  void onWake(Future<void> Function() woken) {
+    _link.setMethodCallHandler((call) async {
+      if (call.method == 'wake') await woken();
+    });
+  }
+
+  @override
   Future<void> atBoot(Held? held) =>
       _link.invokeMethod<void>('atBoot', held == null ? null : _args(held));
 

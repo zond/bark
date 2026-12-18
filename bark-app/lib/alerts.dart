@@ -26,6 +26,14 @@ abstract interface class Notifier {
   /// The app need not run in the background: it may be suspended again.
   Future<void> letGo();
 
+  /// Wakes the app `after` from now, the screen off and the phone asleep,
+  /// and calls [onWake]'s function then; null for no wake. A later call
+  /// replaces it. Only while the app runs in the background ([hold]).
+  Future<void> wakeIn(Duration? after);
+
+  /// What a wake runs: the phone is kept awake until its future ends.
+  void onWake(Future<void> Function() woken);
+
   /// The app starts with the phone, without a window, under a
   /// notification of `held` until it runs; for null it does not.
   Future<void> atBoot(Held? held);
@@ -130,6 +138,10 @@ class NoNotifier implements Notifier {
   Future<bool> saveFile(String name, Uint8List bytes) async => false;
   @override
   Future<Uint8List?> openFile() async => null;
+  @override
+  Future<void> wakeIn(Duration? after) async {}
+  @override
+  void onWake(Future<void> Function() woken) {}
 }
 
 /// Decides what to notify: each new text, unless its thread is in front

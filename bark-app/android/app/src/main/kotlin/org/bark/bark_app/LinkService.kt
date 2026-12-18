@@ -1,5 +1,6 @@
 package org.bark.bark_app
 
+import android.app.AlarmManager
 import android.app.Notification
 import android.app.NotificationChannel
 import android.app.NotificationManager
@@ -11,6 +12,7 @@ import android.content.SharedPreferences
 import android.content.pm.ServiceInfo
 import android.os.Build
 import android.os.IBinder
+import android.os.SystemClock
 import android.util.Log
 
 // The foreground service that keeps the process, and the Dart session in
@@ -44,12 +46,14 @@ class LinkService : Service() {
             return START_NOT_STICKY
         }
         running = true
+        arm(this)
         Engine.run(this)
         return START_STICKY
     }
 
     override fun onDestroy() {
         running = false
+        arm(this)
         super.onDestroy()
     }
 
@@ -113,7 +117,39 @@ class LinkService : Service() {
             // A hold that comes before the service is destroyed starts it
             // again rather than changing a notification about to go.
             running = false
+            arm(context)
             context.stopService(Intent(context, LinkService::class.java))
+        }
+
+        // When the fetch rules next want the app awake, on the clock of
+        // SystemClock.elapsedRealtime, CLOCK_BOOTTIME; null for never.
+        private var wakeAt: Long? = null
+
+        // Wakes the app `afterMs` from now, or never for null, while the
+        // service runs: the rules act only in a running app.
+        fun wakeIn(context: Context, afterMs: Long?) {
+            wakeAt = afterMs?.let { SystemClock.elapsedRealtime() + it }
+            arm(context)
+        }
+
+        // An inexact alarm, which needs no permission and no choice from
+        // the person, as an exact one would on Android 12 and later: the
+        // system may deliver it late, and in Doze later still, with at
+        // most one such alarm of the app's at a time while idle.
+        private fun arm(context: Context) {
+            val alarms = context.getSystemService(AlarmManager::class.java)
+            val wake = PendingIntent.getBroadcast(
+                context,
+                0,
+                Intent(context, WakeReceiver::class.java),
+                PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
+            )
+            val at = wakeAt
+            if (running && at != null) {
+                alarms.setAndAllowWhileIdle(AlarmManager.ELAPSED_REALTIME_WAKEUP, at, wake)
+            } else {
+                alarms.cancel(wake)
+            }
         }
 
         // Kept for boot: the notification to start under, or none to

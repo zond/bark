@@ -582,7 +582,10 @@ starts the rules afresh. Built so; the rules also take `ignore(why)` per reason,
 - On the phone the monotonic clock is CLOCK_BOOTTIME (`lib/boot_clock.dart`), as a
   Stopwatch stops while the phone sleeps; no timer runs then either, so every event
   from the link, and the app coming to the front, asks the rules and re-arms their
-  timer. No alarm and no wake lock.
+  timer. On the owner's word an inexact alarm (`setAndAllowWhileIdle`,
+  `ELAPSED_REALTIME_WAKEUP`) at the rules' next time wakes the phone too, while the
+  service runs and a home away from it is set; `WakeReceiver.kt` calls the session,
+  which fetches if due, under a wake lock of at most 30 s.
 - Help and lines that said the person fetches (`homeHelp`, `connectionPairedHome`,
   `receivedMailboxHelp`) say the mail comes by itself, about ten minutes after a stop.
 

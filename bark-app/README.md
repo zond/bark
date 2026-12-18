@@ -1084,14 +1084,30 @@ The fetches the app makes by itself (The payload, Fetching by itself,
 below) run on the same Dart engine. Their waits count time since the
 phone booted, sleep included (CLOCK_BOOTTIME, `lib/boot_clock.dart`), so
 a wall clock set back or on moves none. With the screen off the phone
-runs no timer of the app's: a fetch that falls due waits for the next
-thing that wakes the app, a word from its node (a Status, a
-notification, a reply, the link coming or going) or the person opening
-it, each of which asks the rules and sets their timer again from that
-clock. The app holds no wake lock and sets no alarm for it. When the
-process is not running nothing is fetched, and the mail waits at the
-home until the next start, which fetches when the latest fetch is ten
-minutes old or more.
+runs no timer of the app's, so while the service runs and a home away
+from the phone is set, the app also asks Android for an alarm at the
+rules' next time (`AlarmManager.setAndAllowWhileIdle`, on
+`ELAPSED_REALTIME_WAKEUP`, the same clock), replaced whenever that time
+moves and cancelled at the home, with no home, or when the service
+stops. It is inexact, which needs no permission and no choice from the
+person, as an exact alarm would: Android may deliver it late, and in
+Doze, the phone still with the screen off, at most one such alarm of an
+app is delivered in each of the system's maintenance windows, minutes
+apart (Android documentation, "Optimize for Doze and App Standby" and
+`AlarmManager`). Android sends it to `WakeReceiver.kt`, a broadcast
+receiver rather than a start of the service, which runs already and
+which Android 12 and later would not let an inexact alarm start from
+the background; the receiver calls the running Dart session, which asks
+the rules, fetches if a reason is due and arms the next alarm, holding
+the phone awake meanwhile with a wake lock (`WAKE_LOCK`) until the fetch
+is written to the node, 30 s at most, the Bluetooth ATT transaction
+timeout. Any word from the node before (a Status, a notification, a
+reply, the link coming or going), or the person opening the app, asks
+the rules sooner and sets their timer again from that clock. When the
+process is not running nothing is fetched: an alarm that starts it
+finds no session and does nothing, and the mail waits at the home until
+the app next starts, which fetches when the latest fetch is ten minutes
+old or more.
 
 Each new text notifies, with the system's sound and vibration, under the
 contact's name; a text in parts notifies once, at its first part, and
