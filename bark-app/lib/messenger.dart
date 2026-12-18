@@ -237,7 +237,7 @@ class Messenger {
     final first = r.first;
     // A thread offers reactions only on a contact's texts.
     if (c == null || first == null) return;
-    final t = c.towardHome;
+    final t = c.toward(now());
     if (t == null) throw BadPayload.said((w) => w.sendNoAddress(c.name));
     final dst = c.addressOf(t);
     final (p, sent) = await _seal(c, dst, [ReactionRecord(first, emoji)]);
@@ -264,12 +264,12 @@ class Messenger {
   /// Whether [sendCard] can send to `c` now: `c` has an address, and the
   /// person one to answer to, unless `c` holds their card ([_seal]).
   bool canSendCard(Contact c) =>
-      c.towardHome != null &&
+      c.toward(now()) != null &&
       (c.hasMine || me.card.home != null || me.nodeAddress != null);
 
   /// Sends the person's card to `c`.
   Future<void> sendCard(Contact c) async {
-    final t = c.towardHome;
+    final t = c.toward(now());
     if (t == null) return;
     final dst = c.addressOf(t);
     final (p, sent) = await _seal(c, dst, [CardRecord(me.card.encode())]);
@@ -280,7 +280,7 @@ class Messenger {
 
   /// Gives `c` the person's home `h`, with the key made for them there.
   Future<void> sendHome(Contact c, SharedHome h) async {
-    final t = c.towardHome;
+    final t = c.toward(now());
     if (t == null) throw BadPayload.said((w) => w.sendNoAddress(c.name));
     final dst = c.addressOf(t);
     final (p, sent) = await _seal(c, dst, [HomeRecord(h.home, h.key)]);
@@ -621,7 +621,7 @@ class Messenger {
     }
     await contacts.put(
       (known ?? Contact(card, '', cameByMessage: true))
-          .withCard(card)
+          .withCard(card, now())
           .heard(h.sent, h.address, now()),
     );
     await _records(m, card.key, h, rs.skip(1), mailbox, intro: true);
@@ -689,11 +689,11 @@ class Messenger {
     final c = contacts.byKey(card.key);
     if (c == null) {
       if (card.key != me.key) {
-        await contacts.put(Contact(card, '').withCard(card));
+        await contacts.put(Contact(card, '').withCard(card, now()));
       }
     } else if (card.time >= c.card.time) {
       // Of the same time, it may name the node they use now.
-      await contacts.put(c.withCard(card));
+      await contacts.put(c.withCard(card, now()));
     }
   }
 }

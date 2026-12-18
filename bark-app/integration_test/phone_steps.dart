@@ -207,7 +207,7 @@ class BenchFriend {
   /// Seals `text` to the person on the phone, by the card their app
   /// shows: the message a board then sends to the phone's node.
   Future<Outgoing> write(PersonCard card, String text) async {
-    final c = await contacts.add(card);
+    final c = await contacts.add(card, arrived: session.now());
     await messenger.sendText(c, text);
     return session.file.outbox.last;
   }
@@ -458,7 +458,7 @@ class _Steps {
   Future<String> sendText() async {
     await _here();
     final friend = await _benchFriend();
-    final c = await app.contacts.add(friend.me.card);
+    final c = await app.contacts.add(friend.me.card, arrived: app.now());
     await _show(ThreadScreen(app, c.key));
     final text = 'Bench text ${app.now().toUtc().toIso8601String()}';
     await t.enterText(find.byType(TextField), text);

@@ -789,7 +789,10 @@ void main() {
     expect(find.byIcon(Icons.check_circle), findsOneWidget);
     expect(find.byTooltip('About Your name'), findsNothing);
     await t.runAsync(
-      () => app.contacts.add(PersonCard(List.filled(32, 5), null, 1, 'Olena')),
+      () => app.contacts.add(
+        PersonCard(List.filled(32, 5), null, 1, 'Olena'),
+        arrived: app.now(),
+      ),
     );
     await t.pump();
     expect(find.byIcon(Icons.check_circle), findsNWidgets(2));
@@ -1022,7 +1025,10 @@ void main() {
     const banner = 'Write down your 12 backup words';
     expect(find.text(banner), findsNothing);
     await t.runAsync(
-      () => app.contacts.add(PersonCard(List.filled(32, 5), null, 1, 'Olena')),
+      () => app.contacts.add(
+        PersonCard(List.filled(32, 5), null, 1, 'Olena'),
+        arrived: app.now(),
+      ),
     );
     await t.pump();
     expect(find.text(banner), findsOneWidget);
@@ -1235,7 +1241,10 @@ void main() {
       nowAt: sentOf(DateTime.now().subtract(linked)),
     );
     await t.runAsync(
-      () => app.contacts.add(card(null, 1, const Duration(minutes: 20))),
+      () => app.contacts.add(
+        card(null, 1, const Duration(minutes: 20)),
+        arrived: app.now(),
+      ),
     );
     await t.pumpWidget(MaterialApp(home: ContactsScreen(app)));
     expect(
@@ -1258,7 +1267,10 @@ void main() {
 
     // Fresh: there without asking.
     await t.runAsync(
-      () => app.contacts.add(card(null, 1, const Duration(seconds: 10))),
+      () => app.contacts.add(
+        card(null, 1, const Duration(seconds: 10)),
+        arrived: app.now(),
+      ),
     );
     await t.pump();
     await t.enterText(find.byType(TextField), 'again');
@@ -1270,7 +1282,10 @@ void main() {
     expect(app.session.file.outbox.last.dst.toString(), node.toString());
 
     await t.runAsync(
-      () => app.contacts.add(card(home, 2, const Duration(seconds: 10))),
+      () => app.contacts.add(
+        card(home, 2, const Duration(seconds: 10)),
+        arrived: app.now(),
+      ),
     );
     await t.pumpWidget(MaterialApp(home: ContactsScreen(app)));
     expect(find.text('Has a home node'), findsOneWidget);
@@ -1823,7 +1838,10 @@ void main() {
       'does', (t) async {
     final app = await model(t);
     await t.runAsync(
-      () => app.contacts.add(PersonCard(List.filled(32, 5), null, 1, 'Olena')),
+      () => app.contacts.add(
+        PersonCard(List.filled(32, 5), null, 1, 'Olena'),
+        arrived: app.now(),
+      ),
     );
     await app.connectFake();
     final f = app.fakeNode!;

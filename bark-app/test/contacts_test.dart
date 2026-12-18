@@ -1,8 +1,9 @@
 // Where a text to a contact goes (spec "Mailbox", Where a text goes): the
 // one place they were last known at, from their messages or their card,
 // the newer winning, while that is under a minute old; older, their home;
-// without one, that place however old. Reactions and cards go to the home
-// when the card names one.
+// without one, that place however old. Reactions, cards and a home given
+// go by the same rule; a card's link time counts no later than its
+// arrival.
 
 import 'package:bark_app/app_layer.dart';
 import 'package:bark_app/card.dart';
@@ -29,7 +30,7 @@ void main() {
       now: at,
       nowAt: sentOf(now.subtract(linked ?? const Duration(hours: 1))),
     );
-    return Contact(c, 'Olena').withCard(c);
+    return Contact(c, 'Olena').withCard(c, now);
   }
 
   /// Heard from at `there`, `age` ago.
@@ -46,7 +47,6 @@ void main() {
     expect(temporary.addressOf(Toward.there).toString(), node.toString());
     // A card made before its phone used a node names none.
     expect(contact(null).toward(now), isNull);
-    expect(contact(null).towardHome, isNull);
   });
 
   test('one last known place: the newer of a message and a card wins', () {
@@ -64,9 +64,9 @@ void main() {
       now: node,
       nowAt: sentOf(now.subtract(ago)),
     );
-    c = c.withCard(linked(const Duration(hours: 2)));
+    c = c.withCard(linked(const Duration(hours: 2)), now);
     expect(c.place.toString(), there.toString());
-    c = c.withCard(linked(const Duration(minutes: 5)));
+    c = c.withCard(linked(const Duration(minutes: 5)), now);
     expect(c.place.toString(), node.toString());
     expect(c.placeAt, now.subtract(const Duration(minutes: 5)));
     // A message older than the card's link time does not move it.
@@ -133,10 +133,13 @@ void main() {
     expect(c.toward(now), Toward.home);
   });
 
-  test('reactions and cards: the home when the card names one', () {
-    final c = wrote(contact(home), const Duration(seconds: 10));
-    expect(c.toward(now), Toward.there);
-    expect(c.towardHome, Toward.home);
-    expect(wrote(contact(null), Duration.zero).towardHome, Toward.there);
+  test('a card linked ahead of this phone\'s clock counts from its '
+      'arrival', () {
+    final c = contact(null, at: node, linked: const Duration(hours: -2));
+    expect(c.placeAt, now);
+    expect(c.toward(now.add(const Duration(seconds: 61))), Toward.there);
+    final h = contact(home, at: node, linked: const Duration(hours: -2));
+    expect(h.toward(now.add(const Duration(seconds: 59))), Toward.there);
+    expect(h.toward(now.add(const Duration(seconds: 61))), Toward.home);
   });
 }

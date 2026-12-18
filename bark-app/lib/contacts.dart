@@ -111,40 +111,41 @@ class Contact {
   /// a longer wait would not make the guess any better.
   static const fresh = Duration(seconds: 60);
 
-  /// Where a text to them goes at `now`, by the one place they were last
-  /// known at (spec "Mailbox", Where a text goes): there while that is
-  /// fresh; past it their home, which sends it on to where they last
-  /// fetched from; without one, there however old, as nothing else is.
-  /// With a home and no place, or the place the home, the home. None for
-  /// a card without a home or a node, from one who has not written.
+  /// Where what the person sends them goes at `now`, a text, a reaction,
+  /// a card or a home given, by the one place they were last known at
+  /// (spec "Mailbox", Where a text goes): there while that is fresh; past
+  /// it their home, which sends it on to where they last fetched from;
+  /// without one, there however old, as nothing else is. With a home and
+  /// no place, or the place the home, the home. None for a card without a
+  /// home or a node, from one who has not written.
   Toward? toward(DateTime now) {
     final when = placeAt;
-    if (place == null || when == null || now.difference(when) >= fresh) {
-      return towardHome;
+    final fresh = when != null && now.difference(when) < Contact.fresh;
+    if (place != null && fresh) {
+      return place.toString() == card.home?.toString()
+          ? Toward.home
+          : Toward.there;
     }
-    return place.toString() == card.home?.toString()
+    return card.home != null
         ? Toward.home
-        : Toward.there;
+        : place != null
+        ? Toward.there
+        : null;
   }
-
-  /// Where a reaction, a card or a home given goes: the home when their
-  /// card names one, else where they were; null with neither.
-  Toward? get towardHome => card.home != null
-      ? Toward.home
-      : place != null
-      ? Toward.there
-      : null;
 
   Address addressOf(Toward t) => switch (t) {
     Toward.there => place!,
     Toward.home => card.home!,
   };
 
-  /// With `c`, a card of theirs as new as the one held or newer: its node
-  /// is their place if it is newer than the one known.
-  Contact withCard(PersonCard c) {
+  /// With `c`, a card of theirs as new as the one held or newer, which
+  /// arrived at `arrived`: its node is their place if it is newer than the
+  /// one known, its link time counted no later than its arrival, as a
+  /// message's is, both on this phone's clock.
+  Contact withCard(PersonCard c, DateTime arrived) {
     final n = c.now;
-    final t = timeOfSent(c.nowAt);
+    final linked = timeOfSent(c.nowAt);
+    final t = linked.isAfter(arrived) ? arrived : linked;
     final newer = n != null && (placeAt == null || t.isAfter(placeAt!));
     return copyWith(
       card: c,
@@ -354,14 +355,18 @@ class Contacts extends ChangeNotifier {
   /// Adds the contact of a card scanned or pasted, named `name` if that
   /// is not empty; a known one keeps its name, and its card unless this
   /// one is as new or newer. An archived one comes back: adding it again
-  /// is asking for it back.
-  Future<Contact> add(PersonCard card, {String name = ''}) async {
+  /// is asking for it back. `arrived` is when the card came.
+  Future<Contact> add(
+    PersonCard card, {
+    required DateTime arrived,
+    String name = '',
+  }) async {
     final known = byKey(card.key);
     final c =
         (known == null
-                ? Contact(card, '').withCard(card)
+                ? Contact(card, '').withCard(card, arrived)
                 : card.time >= known.card.time
-                ? known.withCard(card)
+                ? known.withCard(card, arrived)
                 : known)
             .copyWith(name: name.isEmpty ? null : name);
     await put(c);

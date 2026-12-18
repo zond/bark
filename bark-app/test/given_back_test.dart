@@ -217,6 +217,7 @@ void main() {
       var f = friendOf(p, node);
       f = f.withCard(
         PersonCard(f.card.identity, theirHome, f.card.time + 1, f.card.name),
+        now(),
       );
       p.contacts.put(f);
       async.flushMicrotasks();

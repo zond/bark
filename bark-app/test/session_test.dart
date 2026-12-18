@@ -1020,7 +1020,10 @@ void main() {
       // Dropped as taken already, they are confirmed again.
       expect(fetch().came, Came(f3.sent, 3));
       // The sender's card comes: the payload kept opens, in its place.
-      p.contacts.add(PersonCard(stranger.identity, null, 0, 'Stranger'));
+      p.contacts.add(
+        PersonCard(stranger.identity, null, 0, 'Stranger'),
+        arrived: p.session.now(),
+      );
       async.flushMicrotasks();
       expect(unopened(), isEmpty);
       final hello = p.session.file.received.singleWhere(
