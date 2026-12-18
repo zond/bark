@@ -972,7 +972,7 @@ keeps it and its latest fetch's round. The app fetches when:
 
 | | why |
 |---|---|
-| where its mail should go has differed, for 10 minutes on end, from the address its latest fetch named, the phone in reach; with no fetch sent, or after a link to its home, which ends the home's round, every address differs | the person has stopped somewhere: the mail at home comes there, and what arrives next follows. A node that flips between the fetch's address and another fetches nothing, as mail still reaches it. 10 minutes is a choice: fetching after 1 minute read one point more of the mail for 4 more fetches a day (`docs/mail-by-itself-2026-12-17.md`) |
+| where its mail should go has not changed for 10 minutes and differs from the address its latest fetch named, the phone in reach; with no fetch sent, or after a link to its home, which ends the home's round, every address differs | the person has stopped somewhere: the mail at home comes there, and what arrives next follows. While the person moves, from relay to relay, the app fetches nothing: a fetch would name an address about to be left. A node that keeps changing between relays without resting 10 minutes at one fetches by this rule only when it does rest. 10 minutes is a choice: fetching after 1 minute read one point more of the mail for 4 more fetches a day (`docs/mail-by-itself-2026-12-17.md`) |
 | the phone is in reach again after 10 minutes or more in which the node it used had no address or no live neighbour, or it used no node and found none to use | what was sent on meanwhile may have waited longer than the delivery TTL, 600 s, the least time the network keeps what it holds for a node ([nodes](protocol.md#nodes)). Time apart from a node that stayed in the mesh does not count, as that node kept what was sent on. The app sees Status only while linked: linking again after time apart, it cannot tell whether the node was out of reach meanwhile, and counts none |
 | the app starts, the phone in reach, and its latest fetch is 10 minutes old or more, by its `sent` | the app knows nothing of the time it did not run |
 | a place of the live round has not yet come, 10 minutes after a higher place came or after a summary whose count includes it | its reply is most likely lost, as a round's replies go one after another; the home sends it again only in a later round. 10 minutes is a choice: a reply may take longer (below), and one that comes later still opens under the round kept |
@@ -1010,7 +1010,8 @@ repeats what a phone has calls for no fetch, so each phone may fetch as
 often as once in 10 minutes, by a missing place, while both are away.
 The manual asks that an identity be used on one phone at a time.
 
-**Where a text goes.** The app sends a text to the address its contact
+**Where a text goes.** The app sends a text, as a reaction, a card and
+everything else a person sends a contact, to the address its contact
 was last known at while that is under a minute old: the address of their
 newest message or card that carries one, aged from the newest of their
 messages and cards, so that a message without an address keeps the
@@ -1019,8 +1020,7 @@ arrival if that is earlier, so that mail fetched late does not pass for
 fresh; a card from the time it gives for its node; both on the receiving
 phone's clock. Older, the text goes to the home the contact's card
 names; with no home, to that address however old; with neither, the
-contact cannot be written to until they write. Reactions and cards go to
-the home when the card names one. In a minute a person on foot, at a
+contact cannot be written to until they write. In a minute a person on foot, at a
 brisk 1.5 m/s, moves about 90 m, within the ≈750 m a relay hears a
 handheld in the street ([physical layer](protocol.md#physical-layer)).
 Later the home is the surer way: it sends the text on to where its

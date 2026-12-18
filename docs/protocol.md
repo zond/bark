@@ -1854,8 +1854,9 @@ beat in its **heard table**:
 Kept by nodes that are not sleepy, up to 41 messages per node; a node that
 turns sleepy keeps what it held only until it hands it on
 ([sleepy nodes](#sleepy-nodes)). 41 = ⌈256 × 23 / 144⌉: the heard table's
-nodes, 23 texts a day each ([capacity and sizing](#capacity-and-sizing)),
-144 TTLs a day.
+nodes, 23 texts a day each, 144 TTLs a day. 23 a day was the load it was
+sized at, above the 12 to 15 the city carries with homes, so it holds
+([capacity and sizing](#capacity-and-sizing)).
 
 | | |
 |---|---|
@@ -1934,8 +1935,8 @@ messages wait for its next beat (roadmap D112).
 
 **Power.** A sleepy node with an anchor listens 3.39 s after each beat,
 3.15 s after each message it takes, and about a second a rotation for its
-anchor's heartbeat; its radio draws 0.56 mA at the design rate in the
-simulator, and without an anchor at most 0.61 mA. The microcontroller is
+anchor's heartbeat; its radio draws 0.56 mA at 23 texts a user a day in
+the simulator, and without an anchor at most 0.61 mA. The microcontroller is
 not counted (roadmap D47, D48, D50, D58, D92). How long a cell lasts:
 [the battery](node.md#the-battery).
 
@@ -2088,15 +2089,15 @@ its frames: 16 s·km² in the mean, as the simulator measures over 28 km²
 with a wrong-hop cap of 64 (`docs/capacity-2026-12-13.md`; roadmap
 D290).
 
-**The capacity.** A roof's channel reaches 35 % busy when the texts take
-G = 0.43 − 0.026 for heartbeats and beats = 0.404 of it:
+**The capacity.** The rate of texting the city carries is a result of the
+figures above, not a requirement. A roof's channel reaches 35 % busy when
+the texts take G = 0.43 − 0.026 for heartbeats and beats = 0.404 of it:
 13 × 0.404 / 16 s·km² = 0.328 texts a second for each km². Over the
 city's 714 users a km², above, that is 0.328 × 86 400 / 714 = 39.7 texts
-a user a day. The design rate is 23 texts a user a day,
-23 × 714 / 86 400 = 0.19 texts a second for each km², a heard load of
-0.19 × 16 / 13 = 0.234 at a roof. A text in a 100-byte payload holds 39
-to 52 bytes: the app's encryption and header take 48 to 61
-([the payload](phone-link.md#the-payload)).
+a user a day. Each text a user sends a day so adds
+714 / 86 400 × 16 / 13 = 0.0102 to a roof's heard load. A text in a
+100-byte payload holds 39 to 52 bytes: the app's encryption and header
+take 48 to 61 ([the payload](phone-link.md#the-payload)).
 
 **The mail.** A text to a person's home goes to the home, and on from it
 to wherever its person last fetched from ([mailbox](phone-link.md#mailbox)).
@@ -2104,8 +2105,8 @@ A text read through a home cost, besides its way to the home, 0.9 fetches,
 0.9 summaries and 1.6 sendings of the item, as one sent on to an address
 its person has left goes again in a later round, in the simulator's city
 on a day when everyone walks half an hour every three hours. Measured as
-heard load at a roof, the mail took m times what the texts took, 70 % of
-users homed and texting at the design rate
+heard load at a roof, with 70 % of users homed and 23 texts a user a day,
+the mail took m times what the texts took
 (`docs/mail-by-itself-2026-12-17.md`):
 
 | world | texts | fetches | replies | m | in all, with 0.026 for heartbeats and beats |
@@ -2115,26 +2116,26 @@ users homed and texting at the design rate
 | 16 km² of the city, everyone walking every three hours; 1 run | 0.171 | 0.083 | 0.245 | 1.92 | 0.525 |
 
 A smaller world counts fewer of the senders a roof hears, which is why
-its texts take less than the 0.234 above. At the full city's 0.234 for
-texts, the mail brings a roof to 0.026 + 0.234 × (1 + m) = 0.65 to 0.78;
-the channel stays usable to 39.7 / (1 + m) = 12 to 15 texts a user a
-day:
+its texts take less than the full city's 23 × 0.0102 = 0.234. As the mail
+follows the texts, each text a user sends a day takes
+0.0102 × (1 + m) of a roof, and the channel stays usable to
+39.7 / (1 + m) = 12 to 15 texts a user a day:
 
 | | texts a second for each km² | for 28 km², the area within the hearing radius | the built-up city, ≈400 km² | a user a day |
 |---|---|---|---|---|
-| texts alone, at 35 % busy at a roof | 0.33 | 9.2 | 131 | ≈40 |
-| with homes, the mail as in the first district (m = 1.66) | 0.12 | 3.5 | 49 | ≈15 |
-| with homes, the mail as in 16 km² (m = 1.92) | 0.11 | 3.1 | 45 | ≈14 |
-| with homes, the mail as in the second district (m = 2.24) | 0.10 | 2.8 | 40 | ≈12 |
-| **design rate** | 0.19 | 5.3 | 76 | **23** |
+| texts alone | 0.33 | 9.2 | 131 | **≈40** |
+| with homes, the mail as in the first district (m = 1.66) | 0.12 | 3.5 | 49 | **≈15** |
+| with homes, the mail as in 16 km² (m = 1.92) | 0.11 | 3.1 | 45 | **≈14** |
+| with homes, the mail as in the second district (m = 2.24) | 0.10 | 2.8 | 40 | **≈12** |
 
-So the design rate fits the dense city without homes, 1.7 times below
-35 % busy, and with 70 % of users homed it does not: the 16 km² run,
-0.525, is over 0.43 as measured. Fetching only when a person asks gave
-0.26 on that day, the standing load included, only because it read a
-quarter of the mail. How much of
-the design rate can go through homes where people move is open
-([open items](#open-items), O29).
+So the dense city carries about 40 texts a user a day sent straight to
+where people are, and 12 to 15 with 70 % of users homed and people
+moving. The 16 km² run at 23 a day, 0.525, is over 0.43 as measured.
+Fetching only when a person asks gave 0.26 on that day, the standing load
+included, only because it read a quarter of the mail. How the rate
+carried with homes can be raised is open ([open items](#open-items),
+O29). The simulator's scenarios text at 23 a user a day, a load the
+figures in this specification were first sized at.
 
 **Loads that come with events**, counted in no figure above, each with
 its cost:
@@ -2756,7 +2757,7 @@ those of the bring-up order, `roadmap.md` Phase 2.
 | O26 | The duty-cycled receive's cycle is derived for a beat every 60 s, which no node has ([duty-cycled receive and the long preamble](#duty-cycled-receive-and-the-long-preamble)): the cycle of least current for the beats nodes send, and what a longer long preamble costs the senders | a protocol change, to be measured |
 | O27 | Whether node IDs' low bits spread as random bits, which [node identity](#node-identity) and the heartbeat interval take them to | `roadmap.md` Phase 2 |
 | O28 | A message whose next hop, owner, parent or addressed node shares no format with the relay that holds it, or whose formats it does not know, the heard table keeping none; and the neighbour table's eviction, which weighs no formats ([neighbour table](#neighbour-table), Live; `docs/format-byte-2026-12-14.md`): to be settled, with the constraints then real, before any release stops speaking a format (`docs/compatibility-2026-11-22.md`, "What a change is, by cost", 3) | before a format is dropped |
-| O29 | How much of the design rate of texting can go through homes where people move: in 16 km² of the city, everyone walking every three hours, texts at the design rate and their mail gave a roof a heard load of 0.525, over the 0.43 at which a channel stays usable ([capacity and sizing](#capacity-and-sizing)) | simulator, roadmap D315 |
+| O29 | How the rate of texting the city carries with homes, 12 to 15 a user a day against about 40 without, can be raised ([capacity and sizing](#capacity-and-sizing)) | simulator, roadmap D315 |
 | O30 | Why about a quarter of the mailbox's fetches get no answer, in the simulator's runs with people who move (`docs/mail-by-itself-2026-12-17.md`, "An ordinary day, and two yardsticks") | simulator, roadmap D315 |
 
 ## Sources
