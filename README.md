@@ -38,7 +38,7 @@ shows as a QR code. Both pages are also in Swedish and Ukrainian.
 - **A home.** As you carry a pocket node from relay to relay, its
   address changes with it. So you can make a relay your **home**: it
   stays put plugged in, its address goes on your card, and it keeps your
-  messages until you fetch them, from anywhere the network reaches.
+  messages and sends them on to you, anywhere the network reaches.
 - **Public nodes.** A café, a library or a school can put up a node
   that anyone nearby can use with the app, without owning one.
 - **Private messages.** The app encrypts every message so that only the
