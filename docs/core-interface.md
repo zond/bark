@@ -177,9 +177,10 @@ the store, `Action::Store` and
 
 `AppCommand::Send` originates a message to `(dst_pos, dst_id)` with an opaque payload of
 at most 224 bytes (§7) and a one-byte `tag`, which of the application's senders it is
-from: a phone, the mailbox, whatever the driver tells apart. The lowest bit of `dst_pos`
-asks for notices; the core sends and hashes it as given and never sets it (spec
-"Positions on the wire", "Notices"). The core never reads the tag;
+from: a phone, the mailbox, whatever the driver tells apart. It carries the destination
+position as the wire's 7 bytes, with the ask in its lowest bit, which asks for notices; the
+core sends and hashes them as given and never sets the ask (spec "Positions on the wire",
+"Notices"). The core never reads the tag;
 the message's record keeps it at the origin (spec "Message records") and hands it back
 with the message, so a give-back that comes minutes later reaches the sender that sent it.
 The driver offers one only while `accepts_send(now)` is true, and asks again after every

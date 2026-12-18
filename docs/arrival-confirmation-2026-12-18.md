@@ -649,10 +649,14 @@ builders bump them; the specification states the new numbers.
 | the layout of a kept page | 1 | 2 | a notice's page marks that it is a notice and its kind, and `AT`'s low four bits are all taken (`OWN`..`INBOX_AT`, `FLUSHED`, `RETURN`) | `bark-node/src/carry.rs` `LAYOUT` |
 | the payload's version | 2 | 3 | the attempt in the plaintext header's flags; a version 2 reader drops a payload with those bits set (`bark-app-layer/src/plain.rs`) | `bark-app-layer/src/lib.rs` `VERSION`, which cards and summaries tell |
 | the app's `bark.json` | 6 | 7 | a text's attempt and its notices | `bark-app/lib/message_file.dart` `version` |
+| the app's `contacts.json` | 2 | 3 | the migration marks every stored card as reading payload version 3, so that the card rule lets the app write to them (every phone and board takes this release together) | `bark-app/lib/contacts.dart` |
 | the store's pages | 3 | 3 | nothing stored in them changes | |
 | the image version, the app's build | | rise with the release | | |
 
 ### The pages people read, once the app is built
+
+The one list of pages to change is this section with the additions of step 4, "7. Pages
+to change when built".
 
 They say what is built, so they change with the app, not now. The sentences that
 change, and their new wording:
@@ -1103,3 +1107,15 @@ The list under "The pages people read" holds, with these added:
 - **`core-interface.md`** says the ask is "the lowest bit of `dst_pos`" given to
   `AppCommand::Send`, where the core's `Position` cannot hold it: it should say the
   command carries `dst_pos` as the wire bytes, ask included.
+
+
+### Step 4: gaps found by the plan
+
+Corrected in the specification on 2026-12-18:
+
+| gap | done |
+|---|---|
+| a home whose summary says another version was not fetched from until it says 3, which no fetch could end | dropped: the app fetches whatever the last summary said and drops a summary it cannot read as any unreadable payload (phone-link "The payload", Forms) |
+| `contacts.json` missing from the versions | 2 → 3 with the migration, in "Versions"; phone-link says what the app does with a card of another version. The line in the conversation: "Their app is too old to read your messages. You can write once they update." |
+| `core-interface.md` gave the ask as a bit of a position type that cannot hold it | `AppCommand::Send` carries the destination position as the wire's 7 bytes, the ask in it |
+| pages to change when built | the list of step 4, "7. Pages to change when built", is the one list; "The pages people read" refers to it |

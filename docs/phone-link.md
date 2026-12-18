@@ -737,8 +737,10 @@ is known to read: to a contact, at most the newest their card says (*the
 card*, below); to the home, at most the newest its summaries say
 ([mailbox](#mailbox), The answer); before either is known, the oldest
 version it writes. Version 3 is the only one, which the app and the home's
-mailbox write and read: a contact whose card, or a home whose summary,
-says another version is not written to, nor fetched from, until it says 3
+mailbox write and read. The app does not write to a contact whose card
+says another version, and says so in the conversation, until a card of
+theirs says 3. It fetches from its home whatever version the last summary
+said, and drops a summary it cannot read as any payload it cannot read
 (roadmap D238, D316).
 
 Version 15 and form 15 are reserved to say that the number follows in a
