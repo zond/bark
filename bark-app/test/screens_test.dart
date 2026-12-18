@@ -1222,8 +1222,7 @@ void main() {
   });
 
   testWidgets('a temporary contact: marked with its age until a card with a '
-      'home; written to at its node, fresh without asking, old after saying '
-      'so', (t) async {
+      'home; written to at its node, fresh or old, without asking', (t) async {
     final app = await model(t);
     final home = Address(Position.fromDegrees(50, 30), [1, 2, 3, 4, 5, 6]);
     final node = Address(Position.fromDegrees(50.1, 30.1), [6, 5, 4, 3, 2, 1]);
@@ -1246,17 +1245,14 @@ void main() {
     );
     expect(find.byIcon(Icons.hourglass_empty), findsOneWidget);
 
-    // Old: the dialog says so, and its one choice sends there.
+    // Old: there, as nothing else is, without asking.
     await t.runAsync(() => app.me.setNodeAddress(home));
     await t.pumpWidget(MaterialApp(home: ThreadScreen(app, hex(id))));
     await t.enterText(find.byType(TextField), 'hi');
     await t.pump();
     await t.tap(find.byTooltip('Send'));
     await t.pumpAndSettle();
-    expect(find.text('Last seen there 20 min ago'), findsOneWidget);
-    expect(find.text('Their home node'), findsNothing);
-    await t.tap(find.text('Where Olena was 20 min ago'));
-    await t.pumpAndSettle();
+    expect(find.byType(Dialog), findsNothing);
     final out = app.session.file.outbox.single as OutText;
     expect(out.dst.toString(), node.toString());
     expect(out.toward, Toward.there);
@@ -1284,9 +1280,8 @@ void main() {
     app.disposeWithNode();
   });
 
-  testWidgets('a stale address and a home: the send button asks where', (
-    t,
-  ) async {
+  testWidgets('a stale address and a home: a text goes to the home, '
+      'without asking', (t) async {
     final app = await model(t);
     final home = Address(Position.fromDegrees(50, 30), [1, 2, 3, 4, 5, 6]);
     final there = Address(Position.fromDegrees(50.1, 30.1), [6, 5, 4, 3, 2, 1]);
@@ -1299,40 +1294,16 @@ void main() {
     await t.runAsync(() => app.contacts.put(olena));
     await t.pumpWidget(MaterialApp(home: ThreadScreen(app, olena.key)));
     expect(find.text('Last wrote 1 h ago, away from home'), findsOneWidget);
-
-    Future<void> send(String words, String choice) async {
-      await t.enterText(find.byType(TextField), words);
-      await t.pump();
-      await t.tap(find.byTooltip('Send'));
-      await t.pumpAndSettle();
-      expect(find.text('Where Olena was 1 h ago'), findsOneWidget);
-      expect(find.text('Their home node'), findsOneWidget);
-      expect(find.text('Fast if they are still near there'), findsOneWidget);
-      expect(
-        find.text('Waits at their home until they fetch it'),
-        findsOneWidget,
-      );
-      // With a home there is a choice, so no warning.
-      expect(find.textContaining('Last seen there'), findsNothing);
-      await t.tap(find.text(choice));
-      await t.pumpAndSettle();
-    }
-
-    await send('to the mailbox', 'Their home node');
-    var o = app.session.file.outbox.last as OutText;
+    await t.enterText(find.byType(TextField), 'to the mailbox');
+    await t.pump();
+    await t.tap(find.byTooltip('Send'));
+    await t.pumpAndSettle();
+    expect(find.byType(Dialog), findsNothing);
+    final o = app.session.file.outbox.last as OutText;
     expect(o.body, 'to the mailbox');
     expect(o.dst.toString(), home.toString());
     expect(o.toward, Toward.home);
     expect(find.byTooltip('To their home'), findsOneWidget);
-
-    // Per text: the next asks again.
-    await send('to where she was', 'Where Olena was 1 h ago');
-    o = app.session.file.outbox.last as OutText;
-    expect(o.body, 'to where she was');
-    expect(o.dst.toString(), there.toString());
-    expect(o.toward, Toward.there);
-    expect(find.byTooltip('To where they were'), findsOneWidget);
-
     await t.pumpWidget(const SizedBox());
     app.disposeWithNode();
   });

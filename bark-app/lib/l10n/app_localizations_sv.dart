@@ -726,28 +726,6 @@ class AppLocalizationsSv extends AppLocalizations {
   }
 
   @override
-  String get threadSendTo => 'Skicka till';
-
-  @override
-  String threadLastSeenThere(String ago) {
-    return 'Senast sedd där $ago';
-  }
-
-  @override
-  String threadWhereWas(String name, String ago) {
-    return 'Där $name var $ago';
-  }
-
-  @override
-  String get threadThereHow => 'Snabbt om personen är kvar där';
-
-  @override
-  String get threadTheirHome => 'Personens hemnod';
-
-  @override
-  String get threadHomeHow => 'Väntar i hemmet tills personen hämtar det';
-
-  @override
   String threadNotSent(String error) {
     return 'Inte skickat: $error';
   }

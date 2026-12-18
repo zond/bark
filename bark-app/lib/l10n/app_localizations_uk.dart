@@ -728,28 +728,6 @@ class AppLocalizationsUk extends AppLocalizations {
   }
 
   @override
-  String get threadSendTo => 'Куди надіслати';
-
-  @override
-  String threadLastSeenThere(String ago) {
-    return 'Востаннє бачили там $ago';
-  }
-
-  @override
-  String threadWhereWas(String name, String ago) {
-    return 'Туди, де контакт $name був $ago';
-  }
-
-  @override
-  String get threadThereHow => 'Швидко, якщо людина ще там';
-
-  @override
-  String get threadTheirHome => 'Домашній вузол контакту';
-
-  @override
-  String get threadHomeHow => 'Чекає в домі, доки людина його не забере';
-
-  @override
   String threadNotSent(String error) {
     return 'Не надіслано: $error';
   }

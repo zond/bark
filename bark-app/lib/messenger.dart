@@ -143,11 +143,10 @@ class Messenger {
   List<String> partsOf(Contact c, String text) =>
       splitText(text, _recordRoom(c) - 1);
 
-  /// Sends a text to `c`, to the address `toward` names, by default the
-  /// one the person need not choose; split into parts, queued in order,
-  /// if one message does not hold it.
-  Future<void> sendText(Contact c, String text, {Toward? toward}) async {
-    final t = toward ?? c.unasked(now());
+  /// Sends a text to `c`, where a text to them goes now ([Contact.toward]);
+  /// split into parts, queued in order, if one message does not hold it.
+  Future<void> sendText(Contact c, String text) async {
+    final t = c.toward(now());
     if (t == null) throw BadPayload.said((w) => w.sendNoAddress(c.name));
     for (final o in await _text(c, text, t, _checked(c, text))) {
       await session.sending.queue(o);
@@ -202,13 +201,15 @@ class Messenger {
   }
 
   /// Sends the text whose parts are `outs` again, on the person's word,
-  /// after its search found no way, to `c` at the address `toward` names:
+  /// after its search found no way, to `c` where a new text goes now:
   /// whole, as a new text with new `sent`, at the end of the thread, as
   /// the relays that searched keep their records of each part's ID (spec
   /// "Phone link", Given back). A receiver that had it shows both. The
   /// reaction on it stays; one they give the old text later names a
   /// `sent` the phone no longer has, and is dropped.
-  Future<void> sendAgain(Contact c, List<OutText> outs, Toward toward) async {
+  Future<void> sendAgain(Contact c, List<OutText> outs) async {
+    final toward = c.toward(now());
+    if (toward == null) throw BadPayload.said((w) => w.sendNoAddress(c.name));
     final text = outs.map((o) => o.body).join();
     final parts = _checked(c, text);
     final again = await session.sending.sendAgain(
@@ -233,7 +234,7 @@ class Messenger {
     final first = r.first;
     // A thread offers reactions only on a contact's texts.
     if (c == null || first == null) return;
-    final t = c.unasked(now());
+    final t = c.towardHome;
     if (t == null) throw BadPayload.said((w) => w.sendNoAddress(c.name));
     final dst = c.addressOf(t);
     final (p, sent) = await _seal(c, dst, [ReactionRecord(first, emoji)]);
@@ -260,12 +261,12 @@ class Messenger {
   /// Whether [sendCard] can send to `c` now: `c` has an address, and the
   /// person one to answer to, unless `c` holds their card ([_seal]).
   bool canSendCard(Contact c) =>
-      c.unasked(now()) != null &&
+      c.towardHome != null &&
       (c.hasMine || me.card.home != null || me.nodeAddress != null);
 
   /// Sends the person's card to `c`.
   Future<void> sendCard(Contact c) async {
-    final t = c.unasked(now());
+    final t = c.towardHome;
     if (t == null) return;
     final dst = c.addressOf(t);
     final (p, sent) = await _seal(c, dst, [CardRecord(me.card.encode())]);
@@ -276,7 +277,7 @@ class Messenger {
 
   /// Gives `c` the person's home `h`, with the key made for them there.
   Future<void> sendHome(Contact c, SharedHome h) async {
-    final t = c.unasked(now());
+    final t = c.towardHome;
     if (t == null) throw BadPayload.said((w) => w.sendNoAddress(c.name));
     final dst = c.addressOf(t);
     final (p, sent) = await _seal(c, dst, [HomeRecord(h.home, h.key)]);

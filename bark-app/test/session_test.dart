@@ -452,13 +452,13 @@ void main() {
     },
   );
 
-  test('the fake friend: a reply goes where they were, then they choose', () {
+  test('the fake friend: a reply goes where they were, then to their home', () {
     run((async, p, node) {
       var f = friendOf(p, node);
       expect(f.card.home.toString(), FakeNode.friendHome.toString());
       final first = f.place.toString();
       expect(first, isNot(FakeNode.friendHome.toString()));
-      expect(f.towards(start.add(async.elapsed)), [Toward.there]);
+      expect(f.toward(start.add(async.elapsed)), Toward.there);
 
       p.messenger.sendText(f, 'hi');
       async.flushMicrotasks();
@@ -473,8 +473,8 @@ void main() {
 
       async.elapse(Contact.fresh);
       f = friendOf(p, node);
-      expect(f.towards(start.add(async.elapsed)), [Toward.there, Toward.home]);
-      p.messenger.sendText(f, 'home', toward: Toward.home);
+      expect(f.toward(start.add(async.elapsed)), Toward.home);
+      p.messenger.sendText(f, 'home');
       async.flushMicrotasks();
       expect(
         p.session.file.outbox.last.dst.toString(),

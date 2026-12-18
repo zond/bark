@@ -1198,42 +1198,6 @@ abstract class AppLocalizations {
   /// **'{here} of {total}'**
   String threadPartsOf(int here, int total);
 
-  /// The title of the choice where a text goes.
-  ///
-  /// In en, this message translates to:
-  /// **'Send to'**
-  String get threadSendTo;
-
-  /// {ago} is how long ago, such as timeMinutesAgo.
-  ///
-  /// In en, this message translates to:
-  /// **'Last seen there {ago}'**
-  String threadLastSeenThere(String ago);
-
-  /// Send the text to where the contact last was. {ago} is how long ago, such as timeMinutesAgo.
-  ///
-  /// In en, this message translates to:
-  /// **'Where {name} was {ago}'**
-  String threadWhereWas(String name, String ago);
-
-  /// Under the choice threadWhereWas: the text goes to the node where the contact last was.
-  ///
-  /// In en, this message translates to:
-  /// **'Fast if they are still near there'**
-  String get threadThereHow;
-
-  /// One of the two places a text can be sent to; the other is threadWhereWas.
-  ///
-  /// In en, this message translates to:
-  /// **'Their home node'**
-  String get threadTheirHome;
-
-  /// Under the choice threadTheirHome: the text goes to the contact's home node.
-  ///
-  /// In en, this message translates to:
-  /// **'Waits at their home until they fetch it'**
-  String get threadHomeHow;
-
   /// No description provided for @threadNotSent.
   ///
   /// In en, this message translates to:

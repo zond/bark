@@ -93,13 +93,12 @@ class _ThreadScreenState extends State<ThreadScreen> {
     super.dispose();
   }
 
-  /// Sends the text in the field to `to` ([_toward]).
+  /// Sends the text in the field to `to`, where a text to them goes now
+  /// (spec "Mailbox", Where a text goes).
   Future<void> _send(Contact to) async {
     if (text.text.isEmpty) return;
-    final toward = await _toward(to);
-    if (toward == null) return;
     try {
-      await app.messenger.sendText(to, text.text, toward: toward);
+      await app.messenger.sendText(to, text.text);
       text.clear();
     } on BadPayload catch (e) {
       if (mounted) say(context, tr.threadNotSent(said(e)));
@@ -109,62 +108,12 @@ class _ThreadScreenState extends State<ThreadScreen> {
   /// Sends a text whose search found no way again, as a new message, to
   /// where a new text would go now: the contact may have a newer address.
   Future<void> _sendAgain(Contact to, List<OutText> outs) async {
-    final toward = await _toward(to);
-    if (toward == null) return;
     try {
-      await app.messenger.sendAgain(to, outs, toward);
+      await app.messenger.sendAgain(to, outs);
     } on BadPayload catch (e) {
       if (mounted) say(context, tr.threadNotSent(said(e)));
     }
   }
-
-  /// Where a text to `to` goes: where the contact is while that is fresh;
-  /// when it may be stale, with a home, where the person chooses, this
-  /// once; without one, there after saying it is old, as nothing else is
-  /// (roadmap D132, D162). Null if the person chose nothing, or `to`
-  /// names no address.
-  Future<Toward?> _toward(Contact to) async {
-    final now = app.now();
-    final options = to.towards(now);
-    final stale = to.stale(now);
-    final ask =
-        options.length > 1 ||
-        (options.length == 1 && stale != null && to.card.home == null);
-    return !ask
-        ? options.firstOrNull
-        : await showDialog<Toward>(
-            context: context,
-            builder: (context) => SimpleDialog(
-              title: Text(tr.threadSendTo),
-              children: [
-                if (to.card.home == null && stale != null)
-                  Padding(
-                    padding: const EdgeInsets.fromLTRB(24, 0, 24, 8),
-                    child: Text(tr.threadLastSeenThere(ago(stale))),
-                  ),
-                for (final t in options)
-                  SimpleDialogOption(
-                    onPressed: () => Navigator.pop(context, t),
-                    child: ListTile(
-                      title: Text(_option(to, t)),
-                      subtitle: Text(switch (t) {
-                        Toward.there => tr.threadThereHow,
-                        Toward.home => tr.threadHomeHow,
-                      }),
-                    ),
-                  ),
-              ],
-            ),
-          );
-  }
-
-  String _option(Contact c, Toward t) => switch (t) {
-    Toward.there => tr.threadWhereWas(
-      c.name,
-      ago(app.now().difference(c.placeAt!)),
-    ),
-    Toward.home => tr.threadTheirHome,
-  };
 
   /// When they last wrote, and whether from their home.
   String _heard(Contact c) {
@@ -328,7 +277,7 @@ class _ThreadScreenState extends State<ThreadScreen> {
                 padding: const EdgeInsets.all(16),
                 child: Text(tr.threadWasRemoved),
               )
-            else if (contact.towards(app.now()).isEmpty)
+            else if (contact.toward(app.now()) == null)
               // A card made before its phone used any node names none.
               Padding(
                 padding: const EdgeInsets.all(16),

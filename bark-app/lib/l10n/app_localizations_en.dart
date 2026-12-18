@@ -711,28 +711,6 @@ class AppLocalizationsEn extends AppLocalizations {
   }
 
   @override
-  String get threadSendTo => 'Send to';
-
-  @override
-  String threadLastSeenThere(String ago) {
-    return 'Last seen there $ago';
-  }
-
-  @override
-  String threadWhereWas(String name, String ago) {
-    return 'Where $name was $ago';
-  }
-
-  @override
-  String get threadThereHow => 'Fast if they are still near there';
-
-  @override
-  String get threadTheirHome => 'Their home node';
-
-  @override
-  String get threadHomeHow => 'Waits at their home until they fetch it';
-
-  @override
   String threadNotSent(String error) {
     return 'Not sent: $error';
   }

@@ -111,33 +111,29 @@ class Contact {
   /// a longer wait would not make the guess any better.
   static const fresh = Duration(seconds: 60);
 
-  /// Where a text to them may go at `now`, by the one place they were
-  /// last known at (roadmap D132, D162): there while that is fresh; past
-  /// it, with a home, there or the home's mailbox, for the person to
-  /// choose; without one, there, as nothing else is. With a home and no
-  /// place, or the place the home, the home. None for a card without a
-  /// home or a node, from one who has not written.
-  List<Toward> towards(DateTime now) {
-    final at = place, when = placeAt, home = card.home;
-    if (at == null || when == null) return [if (home != null) Toward.home];
-    if (home == null) return [Toward.there];
-    if (at.toString() == home.toString()) return [Toward.home];
-    if (stale(now) == null) return [Toward.there];
-    return [Toward.there, Toward.home];
-  }
-
-  /// How long ago they were last known at their place, once that is past
-  /// [fresh]; null while it is fresh or unknown.
-  Duration? stale(DateTime now) {
+  /// Where a text to them goes at `now`, by the one place they were last
+  /// known at (spec "Mailbox", Where a text goes): there while that is
+  /// fresh; past it their home, which sends it on to where they last
+  /// fetched from; without one, there however old, as nothing else is.
+  /// With a home and no place, or the place the home, the home. None for
+  /// a card without a home or a node, from one who has not written.
+  Toward? toward(DateTime now) {
     final when = placeAt;
-    if (when == null) return null;
-    final age = now.difference(when);
-    return age < fresh ? null : age;
+    if (place == null || when == null || now.difference(when) >= fresh) {
+      return towardHome;
+    }
+    return place.toString() == card.home?.toString()
+        ? Toward.home
+        : Toward.there;
   }
 
-  /// Where a message the person does not place goes: the only choice, or
-  /// the home's mailbox, which keeps it; null when there is none.
-  Toward? unasked(DateTime now) => towards(now).lastOrNull;
+  /// Where a reaction, a card or a home given goes: the home when their
+  /// card names one, else where they were; null with neither.
+  Toward? get towardHome => card.home != null
+      ? Toward.home
+      : place != null
+      ? Toward.there
+      : null;
 
   Address addressOf(Toward t) => switch (t) {
     Toward.there => place!,

@@ -469,32 +469,6 @@
   "@threadPartsOf": {
     "placeholders": {"here": {"type": "int"}, "total": {"type": "int"}}
   },
-  "threadSendTo": "Send to",
-  "@threadSendTo": {
-    "description": "The title of the choice where a text goes."
-  },
-  "threadLastSeenThere": "Last seen there {ago}",
-  "@threadLastSeenThere": {
-    "description": "{ago} is how long ago, such as timeMinutesAgo.",
-    "placeholders": {"ago": {"type": "String"}}
-  },
-  "threadWhereWas": "Where {name} was {ago}",
-  "@threadWhereWas": {
-    "description": "Send the text to where the contact last was. {ago} is how long ago, such as timeMinutesAgo.",
-    "placeholders": {"name": {"type": "String"}, "ago": {"type": "String"}}
-  },
-  "threadThereHow": "Fast if they are still near there",
-  "@threadThereHow": {
-    "description": "Under the choice threadWhereWas: the text goes to the node where the contact last was."
-  },
-  "threadTheirHome": "Their home node",
-  "@threadTheirHome": {
-    "description": "One of the two places a text can be sent to; the other is threadWhereWas."
-  },
-  "threadHomeHow": "Waits at their home until they fetch it",
-  "@threadHomeHow": {
-    "description": "Under the choice threadTheirHome: the text goes to the contact's home node."
-  },
   "threadNotSent": "Not sent: {error}",
   "@threadNotSent": {
     "placeholders": {"error": {"type": "String"}}
