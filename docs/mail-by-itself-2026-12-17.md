@@ -73,11 +73,21 @@ people, 70 % with a home; 2 hours after the settle time. The texting is the desi
 time, the mail alone in brackets; a channel is usable to a heard load of G = 0.43, of
 which heartbeats and beats take 0.026 (spec "Capacity and sizing").
 
+**As built.** The rows and figures marked *as built* come from the code, not the trial:
+the home's mailbox as built (`bark-app-layer/src/mailbox.rs`, on the branch `mail-home`),
+which the simulator runs, and the app's rules as the simulator ports them there. They
+are from this district, seeds 1 to 3; the ordinary day (below) on 4 km², seeds 1 to 3;
+and the ordinary day on 16 km², seed 1. Home nodes stand up to 10 m from their person in
+each direction, as in the trial. Every other figure in this note is the trial's, on the
+branch `mail-sim`: the button, fetching after 1 minute, three times the texting, nodes
+out of reach, the whole city model, the walk, ride and hike worlds, the yardsticks and
+the three trials after the approval.
+
 | | read | within 1 min | within 10 min | median wait | fetches a day | roof |
 |---|---|---|---|---|---|---|
 | the button, 10 times a day | 30 % | 0.4 % | 5 % | 31 min | 10 | 12.6 % (3.8) |
 | the app fetches by itself, the home as today | 52 % | 0.5 % | 8 % | 31 min | 20 | 19.9 % (11.2) |
-| **the proposal** | **95 %** | **66 %** | **84 %** | **9 s** | 14 | 21.2 % (12.8) |
+| **the proposal, as built** | **95 %** | **66 %** | **84 %** | **9 s** | 12 | 20.6 % (12.5) |
 | the proposal, fetching after 1 minute at an address | 96 % | 69 % | 87 % | 8 s | 18 | 22.3 % (14.3) |
 
 **Three times the texting**: the proposal reads 95 % and takes 46.2 % at a roof, just over
@@ -181,7 +191,7 @@ What the runs say:
   is room, the hike world, it reads nearly all of a traveller's mail in minutes.
 - **A traveller is dear with the proposal as it stands.** Every stop of 10 minutes is a
   fetch, with its summary and the mail sent again: 45 to 62 fetches a day where the
-  district's runs had 14. In the walk and ride worlds the roofs take 60 to 76 % of a
+  district's runs, as built, have 12. In the walk and ride worlds the roofs take 60 to 76 % of a
   channel, over the 43 % that is usable; the button takes 25 to 29 % there, as nodes in
   the street are heard widely. Mail sent on to a place already left is the smaller part:
   a text read took 3.3 replies where the button's took 2.7.
@@ -199,9 +209,13 @@ rule that fetches only when needed can cost less.
 |---|---|---|---|---|
 | the button | 27 % | 33 %, 47 min | 18, 19 | 23.3 % |
 | **the proposal** | 91 % | 93 %, 23 min | 25, 36 | 50.4 % |
+| the proposal, as built | 90 % | | 24 in all | 54.0 % |
 | 1 minute | 93 % | 97 %, 6 min | 29, 67 | 66.5 % |
 | by the answer time | 88 % | 84 %, 10 min | 23, 42 | 49.2 % |
 | knowing | 94 % | 97 %, 5 min | 18, 33 | 48.5 % |
+
+As built, on 4 km² of the ordinary day, the proposal reads 93 %, 57 % within a minute and
+78 % within 10 minutes, median wait 14 s, at 20 fetches a day and 30.0 % of a roof.
 
 In the walk world the knowing app reads 96 % of a trip's mail, median 8 minutes, at
 78.0 % of a roof, where the proposal takes 76.1 %; in the ride world 88 %, 20 minutes, at
@@ -210,16 +224,17 @@ In the walk world the knowing app reads 96 % of a trip's mail, median 8 minutes,
 - **The fetches are not wasted.** An app that knows fetches as often as the proposal
   does: at 23 texts a day, mail nearly always waits when a person arrives. What it gains
   is time, by not waiting ten minutes when it need not.
-- **The cost is each mail's.** A text read through a home cost, besides its way to the
-  home, 0.9 fetches, 0.9 summaries and 1.6 sendings of the item. The button takes a
+- **The cost is each mail's.** A text read through a home costs, besides its way to the
+  home, 1.39 fetches, 1.38 summaries and 1.55 sendings of the item, as built on 16 km²;
+  1.25, 1.24 and 1.41 on 4 km². The button takes a
   quarter of the channel only because it reads a quarter of the mail.
 - **The ordinary day is over the limit** with every method that reads the mail: 48 to
-  50 % of a roof's channel, where 43 % is usable. The texts alone take 16 to 18 % there,
+  54 % of a roof's channel, where 43 % is usable. The texts alone take 16 to 18 % there,
   the mail twice that.
 - **Following the answer time did not help** in this form: fewer read, as much spent.
-- **Why the app fetched**, a 4 km² cut of the ordinary day: a new address 55 %, no answer
-  to the last fetch within ten minutes 23 %, back in reach 15 %. A quarter of the fetches
-  repeat one that got no answer; why so many get none is not yet known.
+- **Why the app fetched**, as built, on 4 km² of the ordinary day: a new address 59 %, no
+  answer to the last fetch within ten minutes 31 %, back in reach 9 %. Nearly a third of
+  the fetches repeat one that got no answer; why so many get none is not yet known.
 
 **Open.** A cheaper round: no summary when items follow, fewer items sent twice, and the
 fetches that get no answer, of which O30 asks why (spec "Open items"). And whether the design rate of

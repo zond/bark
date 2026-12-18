@@ -928,8 +928,8 @@ phone links to the node whose record holds the record's key, as the
 person is then there and reads their mail through Inbox
 ([receiving](#receiving)); at a change to the record's key, its removal
 among them ([pairing](#pairing)), to its tag, or to its last fetch but
-by a fetch. A round forgotten before its summary went still sends it,
-under the key the fetch opened under: no item, and as remaining every item
+by a fetch. A round forgotten before its summary was first sealed still
+sends it, under the key the fetch opened under: no item, and as remaining every item
 the round would have carried and the others counted, as the fetch was
 taken. The ring's erasing of its oldest
 page forgets nothing: a place whose item it erased confirms nothing, and
