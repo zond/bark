@@ -697,8 +697,10 @@ starts the rules afresh. Built so; the rules also take `ignore(why)` per reason,
   with the screen off (2026-12-18): each errand took the strongest public node, two in
   reach took turns, and every change of node began the 10 minutes' rest anew; and a
   wake with no link up fetched nothing, the search's timers not running while the
-  phone slept. Now an errand keeps to the public node of the last while its round
-  hears it usable (`chooseNode`), a fetch due counts as something to send, and a wake
+  phone slept. Now an errand keeps to the public node of the last until two rounds in
+  a row have not heard it usable, as for the paired nodes (`chooseNode`,
+  `missesGuest`; on the phone, one scan that missed it just after an errand had moved
+  the phone again), a fetch due counts as something to send, and a wake
   with one due and no link runs a round and waits for its errand
   (`Links.roundNow`), under a wake lock of at most a minute (`WakeReceiver.kt`).
 - Help and lines that said the person fetches (`homeHelp`, `connectionPairedHome`,

@@ -70,20 +70,18 @@ FoundNode? _strongest(Iterable<FoundNode> nodes) {
 ///
 /// The phone keeps to the node it is `on`: the choice is a node higher in
 /// the order than it, heard usable, the home over another paired node, a
-/// paired node over a public one; else `on` itself as heard, or null on a
-/// link to it not heard. Never one beside it, as two of one place in the order heard by
+/// paired node over a public one; else `on` itself as heard usable, or
+/// null. Never one beside it, as two of one place in the order heard by
 /// turns at like signals would move the phone back and forth; and never a
 /// weak one over it (roadmap D172). The phone is on a node while it has a
-/// link to it, `linked`, and between a guest's errands on the public node
-/// of the last while a round hears it usable; once one does not, the
-/// choice is as with none.
+/// link to it, and between a guest's errands on the public node of the
+/// last until it is given up ([missesGuest]).
 FoundNode? chooseNode(
   Iterable<FoundNode> heard, {
   String? home,
   Set<String> paired = const {},
   Set<String> passed = const {},
   String? on,
-  bool linked = false,
 }) {
   int place(String name) => name == home && paired.contains(name)
       ? 0
@@ -105,8 +103,7 @@ FoundNode? chooseNode(
   }
   if (on == null) return n;
   if (n != null && n.usable && place(n.name) < place(on)) return n;
-  final here = good.where((n) => n.name == on).firstOrNull;
-  return here != null || linked ? here : n;
+  return good.where((n) => n.name == on).firstOrNull;
 }
 
 /// The link the phone has: to the node `node`, a guest's or a paired phone's,
@@ -133,8 +130,11 @@ class Situation {
   final LinkNow? link;
 
   /// The public node of the guest's last errand, which the phone keeps to
-  /// between errands ([chooseNode]).
+  /// between errands until it is given up ([chooseNode], [missesGuest]).
   final String? guest;
+
+  /// The search's rounds in a row that have missed [guest] ([missesGuest]).
+  final int guestMissed;
 
   /// A connection is being made or undone: the person's connect, a
   /// pairing or an unpairing. The search keeps out of its way.
@@ -180,6 +180,7 @@ class Situation {
     Iterable<NodeRecord> nodes = const [],
     this.link,
     this.guest,
+    this.guestMissed = 0,
     this.linking = false,
     this.radio = true,
     this.stopped = false,
@@ -265,6 +266,20 @@ bool countsMiss(Situation s) {
   final a = s.awaited;
   if (s.own.isEmpty) return false;
   return a == null || s.now.difference(a.gone) >= a.away;
+}
+
+/// Whether the round that heard [Situation.heard] missed the public node
+/// the phone keeps to between a guest's errands: did not hear it usable.
+/// [ownGone] such rounds in a row give it up, by the test and count that
+/// call the paired nodes out of reach. The node starts advertising again
+/// as soon as it sees a guest's link end (`bark-fw/src/ble/mod.rs`,
+/// `serve`), so a round that misses it just after an errand is the
+/// phone's scan, which with the screen off listens less ([lookScan]).
+bool missesGuest(Situation s) {
+  final g = s.guest;
+  final heard = s.heard;
+  if (g == null || heard == null) return false;
+  return s.passed.contains(g) || !heard.any((h) => h.name == g && h.usable);
 }
 
 /// Whether the phone's own nodes were heard in [Situation.heard] and
@@ -373,7 +388,6 @@ Decision _lookAround(Situation s) {
     paired: s.own,
     passed: s.passed,
     on: on,
-    linked: true,
   );
   if (n == null || n.name == on || s.busy) return _next(s, lookAround, home);
   return MoveHome(n);
@@ -393,12 +407,15 @@ Decision _round(Situation s) {
     final n = heard.where((h) => h.name == awaited.node).firstOrNull;
     return n != null ? Connect(n) : _next(s, lookRound, null);
   }
+  // The guest's node is given up in the round that misses it the
+  // [ownGone]th time in a row, as the paired nodes are.
+  final gone = missesGuest(s) && s.guestMissed + 1 >= ownGone;
   final n = chooseNode(
     heard,
     home: s.home,
     paired: s.own,
     passed: s.passed,
-    on: s.guest,
+    on: gone ? null : s.guest,
   );
   if (n == null) return _next(s, lookRound, null);
   if (s.own.contains(n.name)) return Connect(n);

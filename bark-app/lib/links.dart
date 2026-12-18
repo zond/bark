@@ -646,8 +646,9 @@ class Links extends ChangeNotifier {
   Mode _mode = Mode.idle;
 
   /// The search's rounds in a row that have reached none of the paired
-  /// nodes.
+  /// nodes, and that have missed the public node in use ([missesGuest]).
   int _missed = 0;
+  int _guestMissed = 0;
 
   /// When the search last started a scan, a round's or a look-around's.
   DateTime? _scanned;
@@ -691,6 +692,7 @@ class Links extends ChangeNotifier {
     nodes: nodes.records,
     link: _linkNow,
     guest: nodes.guest,
+    guestMissed: _guestMissed,
     linking: connecting || _unpairing,
     radio: bluetoothAllowed && bluetoothOn && !scanning,
     stopped: session.file.stopped,
@@ -844,12 +846,18 @@ class Links extends ChangeNotifier {
 
   /// What the round that heard `heard`, decided on in `s`, leaves behind:
   /// a miss of the paired nodes where it left the phone on none of them
-  /// ([countsMiss]), and the public node in use no longer, once a round
-  /// does not hear it.
+  /// ([countsMiss]), and a miss of the public node in use, which [ownGone]
+  /// in a row give up ([missesGuest]).
   void _roundDone(List<FoundNode> heard, Situation s) {
     _lastRound = heard;
-    final g = nodes.guest;
-    if (g != null && !heard.any((h) => h.name == g)) nodes.guest = null;
+    // An errand of this round may have taken another node already.
+    if (nodes.guest != s.guest || !missesGuest(s)) {
+      _guestMissed = 0;
+    } else if (++_guestMissed >= ownGone) {
+      session.note('Not reached ${s.guest} in $ownGone rounds: out of reach');
+      nodes.guest = null;
+      _guestMissed = 0;
+    }
     if (!countsMiss(s) || (session.connected && !session.guest)) return;
     _missed++;
     if (_missed == ownGone) {

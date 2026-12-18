@@ -8,6 +8,7 @@ import 'dart:typed_data';
 
 import 'package:bark_app/alerts.dart';
 import 'package:bark_app/app.dart';
+import 'package:bark_app/ble_link.dart' show lookRound;
 import 'package:bark_app/contacts.dart';
 import 'package:bark_app/link.dart';
 import 'package:bark_app/me.dart';
@@ -347,12 +348,22 @@ void main() {
     }
 
     test('two public nodes heard by turns as the stronger, an errand a '
-        'minute: the phone keeps to the first, and fetches once, there', () {
+        'minute, the first missed by one round: the phone keeps to the '
+        'first, and fetches once, there', () {
       run((async, app, ble, n, sleep) {
         var errands = 0;
+        int? missedAt;
         for (var s = 0; s < 12 * 60; s++) {
           async.elapse(const Duration(seconds: 1));
+          // Out of hearing for one round's 15 s after the third errand.
+          if (missedAt != null && s == missedAt + lookRound.inSeconds) {
+            ble.inReach.add(a);
+          }
           if (ble.connects.length == errands) continue;
+          if (errands == 2) {
+            missedAt = s;
+            ble.inReach.remove(a);
+          }
           errands = ble.connects.length;
           // After each errand the other is the stronger.
           final was = ble.rssi[a]!;
@@ -361,6 +372,7 @@ void main() {
         }
         expect(errands, greaterThanOrEqualTo(9));
         expect(ble.connects.toSet(), {a});
+        expect(log(app).where((l) => l.startsWith('Not reached')), isEmpty);
         expect(log(app).where((l) => l.startsWith('Fetch: by itself')), [
           'Fetch: by itself, moved',
         ]);
