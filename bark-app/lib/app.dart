@@ -209,7 +209,36 @@ class AppModel {
     appUpdate,
   ]);
 
+  /// Loads what the app keeps. A part of the app that does not search
+  /// for nodes starts with this alone.
   Future<void> load() async {
+    await _load();
+    _settle();
+  }
+
+  /// Loads, starts the search and learns whether Bluetooth is allowed:
+  /// how the app starts on a phone.
+  Future<void> start() async {
+    await _load();
+    links.startSearch();
+    await links.checkBluetooth();
+    _settle();
+  }
+
+  /// Whether the app knows what it is kept running for. Until it has
+  /// loaded and checked Bluetooth it knows of nothing, and saying so
+  /// would stop the service Android started it under, after the phone
+  /// started or the app was killed: without the service the app does not
+  /// run, and Android 12 and later refuse to start it again from the
+  /// background.
+  bool _settled = false;
+
+  void _settle() {
+    _settled = true;
+    _link();
+  }
+
+  Future<void> _load() async {
     // The identity first: the others tell their listeners as they load,
     // and those read it.
     await me.load();
@@ -236,6 +265,7 @@ class AppModel {
   /// phone that held a link when it was switched off takes it up again
   /// without anyone opening the app.
   void _link() {
+    if (!_settled) return;
     unawaited(alerts.hold(held).catchError(_unnotified));
     final w = links.watched;
     final watching = w == null ? null : '${w.name} ${w.device} ${me.key}';

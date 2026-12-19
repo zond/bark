@@ -30,6 +30,7 @@ import 'package:bark_app/contacts.dart';
 import 'package:bark_app/decision.dart';
 import 'package:bark_app/l10n.dart';
 
+import 'alerts_test.dart' show FakeNotifier;
 import 'fake_ble.dart';
 import 'fake_node.dart';
 
@@ -409,6 +410,40 @@ void main() {
         async.flushMicrotasks();
       });
     }
+
+    test('started by Android with no window, the app says nothing of what '
+        'it is kept running for until it has loaded and checked Bluetooth, '
+        'and then holds the service for its paired node', () {
+      run(pairedInReach: false, (async, app, ble) {
+        final n = FakeNotifier();
+        final allowed = Completer<bool>();
+        final again = AppModel(
+          sodium: sodium,
+          me: Me(MemoryStore(), sodium, app.now),
+          session: Session(store: app.session.file.store, now: app.now),
+          contacts: Contacts(MemoryStore()),
+          now: app.now,
+          notifier: n,
+          bluetoothAllowed: () => allowed.future,
+        );
+        again.start();
+        async.elapse(const Duration(seconds: 10));
+        expect(n.log, isEmpty);
+        expect(n.boot, isEmpty);
+        allowed.complete(true);
+        async.flushMicrotasks();
+        const looking =
+            'Not connected. Looking for ID FA4E00000001; texts wait on the '
+            'phone';
+        // The fake tells of Bluetooth's state once, to the first app.
+        expect(n.log, [
+          'hold Not connected. Bluetooth is off: turn it on to reach ID '
+              'FA4E00000001',
+        ]);
+        expect(n.boot, [looking]);
+        again.dispose();
+      });
+    });
 
     test('at start it connects once the node is seen', () {
       run(pairedInReach: false, (async, app, ble) {
