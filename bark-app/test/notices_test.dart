@@ -274,7 +274,6 @@ void main() {
         node.notice(o.id, NoticeKind.arrived);
       }
       async.flushMicrotasks();
-      expect(allArrived(now), isTrue);
       expect(partsAgree(now), isTrue);
       expect(textLabel(s, now), 'arrived at their home');
     });

@@ -448,11 +448,6 @@ class OutFetch extends Outgoing {
 int highestAttempt(List<OutText> parts) =>
     parts.map((o) => o.attempt).reduce((a, b) => a > b ? a : b);
 
-/// Whether every part of the text of `parts` has arrived (spec "Phone
-/// link", Sending, Notices): a part cancelled has not.
-bool allArrived(List<OutText> parts) =>
-    parts.length == parts.first.of && parts.every((o) => o.arrived);
-
 /// Whether the text of `parts` waits for the person: a part not arrived
 /// was given back for no way or not found, and none is being handed
 /// over.

@@ -81,11 +81,6 @@ class MeState {
   /// owner).
   bool owner;
 
-  /// The newest payload version the home reads, as its last summary said;
-  /// null before one. There is one version, so nothing is chosen by it
-  /// yet (spec "Phone link", The payload, Forms).
-  int? homeReads;
-
   /// The home the person is leaving, until its mail is fetched and it is
   /// told to forget them.
   Leaving? leaving;
@@ -114,7 +109,6 @@ class MeState {
     this.roundsAt,
     this.givenKey,
     this.owner = false,
-    this.homeReads,
     this.leaving,
     List<LeftHome> left = const [],
   }) : rounds = [...rounds],
@@ -147,7 +141,6 @@ class MeState {
       final k => parseHex(k as String)!,
     },
     owner: j['owner'] as bool,
-    homeReads: j['homeReads'] as int?,
     leaving: switch (j['leaving']) {
       null => null,
       final l => Leaving.fromJson(l as Map<String, dynamic>),
@@ -180,7 +173,6 @@ class MeState {
     'roundsAt': ?roundsAt,
     if (givenKey case final k?) 'homeKey': hex(k),
     'owner': owner,
-    'homeReads': ?homeReads,
     if (leaving case final l?) 'leaving': l.toJson(),
     if (left.isNotEmpty) 'left': [for (final l in left) l.toJson()],
   };
@@ -211,7 +203,6 @@ class Me extends ChangeNotifier {
   List<int> get rounds => UnmodifiableListView(_s.rounds);
   Uint8List? get givenKey => _s.givenKey;
   bool get owner => _s.owner;
-  int? get homeReads => _s.homeReads;
   Leaving? get leaving => _s.leaving;
 
   /// The phone is linked to [nodeAddress] now.
@@ -404,8 +395,7 @@ class Me extends ChangeNotifier {
       _given = null;
       _s
         ..givenKey = key
-        ..owner = false
-        ..homeReads = null;
+        ..owner = false;
     }
     _s.home = a;
     // One past the last, so that a second change within a second is still
@@ -505,8 +495,7 @@ class Me extends ChangeNotifier {
     if (rounds.isEmpty || round != rounds.first) return;
     _s
       ..remaining = o.remaining
-      ..owner = o.owner
-      ..homeReads = o.newest;
+      ..owner = o.owner;
     await _changed();
   }
 
