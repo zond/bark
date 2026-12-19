@@ -125,8 +125,12 @@ fn a_map_point_places_it() {
         },
     );
     h.run_until(at(620), |_| false);
+    // It stands within 8 counts of the point on each axis (spec "Position").
+    let place = h.nodes[1].core.config().node.position;
+    let off = (place.lat - pos(200.0).lat, place.lon - pos(200.0).lon);
+    assert!(off.0.abs() <= 8 && off.1.abs() <= 8, "{off:?}");
     let sent = heartbeats(&h, 1, at(600), pos(0.0));
-    assert!(!sent.is_empty() && sent.iter().all(|&p| p == pos(200.0)));
+    assert!(!sent.is_empty() && sent.iter().all(|&p| p == place));
 }
 
 /// A sleepy node with no place takes an anchor and beats to it, its

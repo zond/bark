@@ -92,6 +92,16 @@ impl Position {
         }
     }
 
+    /// Moved `north` and `east` counts, latitude held short of the poles
+    /// and longitude wrapped across the antimeridian.
+    pub fn moved(self, north: i32, east: i32) -> Position {
+        let lat_max = (1 << (LAT_BITS - 1)) - 1;
+        Position {
+            lat: self.lat.saturating_add(north).clamp(-lat_max - 1, lat_max),
+            lon: wrap(self.lon.wrapping_add(east), LON_BITS),
+        }
+    }
+
     /// This position's short name; see [`ShortName`].
     pub fn short(self) -> ShortName {
         ShortName(((self.lat as u32 & SHORT_MASK) << 16) | (self.lon as u32 & SHORT_MASK))
