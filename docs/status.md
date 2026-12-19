@@ -107,6 +107,8 @@ it names.
         22 times asleep and off the charger, the longest wait 47.5 s; on the boards,
         3 of 3 texts were read by the signal with the screen off, and a guest's text
         was marked arrived, and not found after ten minutes, 2026-12-19
+  - [x] a node at a map point stands a little off it (roadmap D317): two boards set
+        at one point stood 2.3 m apart, each within the 4.8 m, 2026-12-19
   - [ ] the first-deployment checklist and the solar unit
 
 ## Decided by the user since 2026-12-08
@@ -203,7 +205,6 @@ Each row is open; what is open comes first.
 - D318: "No path found" on a phone's screen, which the boards tell a laptop; other
   phones than a Pixel, and whether their Bluetooth chips match the signal
   themselves; the watch's cost to the battery.
-- D317: the map point's offset: built and tested on the host only.
 - D311: the app's word on a memory chip that fails while the node runs; the fault at
   boot is shown (D309).
 - D310: a write not taken in time answered 0x0E and a Send written again; no record
