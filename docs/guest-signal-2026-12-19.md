@@ -22,7 +22,8 @@ told to no one.
 |---|---|---|
 | a public node's advertisement | flags and the public node's UUID; the name in the scan response | the same |
 | a second advertisement | none | while a guest's bit is up: Service Data under the public node's UUID, 8 bytes, 64 bits; not connectable, the same interval and address |
-| a bit | none | one for each recipient tag modulo 64; up for 60 s after the ring takes an item with that tag |
+| a bit | none | one for each recipient tag modulo 64; up for 60 s after the ring takes an item with that tag, or the guests' list an entry for a message a guest of that bit sent |
+| the tag that names a guest's message at the node | drawn for each link | one of 64, which says the guest's bit |
 | the guest's phone | links by the clock | also has the phone report the second advertisement with its own bit set, and then links, unless it began a link within the last 30 s |
 | no way | Given back, why 2: the last one only, for a paired phone across its links, for a guest on its link | an entry of Notices, kind 0 |
 | Given back | busy, no neighbour, no way | busy, no neighbour |
@@ -71,16 +72,14 @@ for each phone, where Given back kept the last one only.
 30 s it lasts, and the node keeps nothing of a guest. What became of a
 guest's message goes into one list for all guests, which any guest's
 link reads whole: a phone knows its own messages by their IDs, 32 bits,
-and ignores the rest. A guest sees the IDs of other guests' messages and
+and ignores the rest. The tag the node's record keeps for a guest's
+message, drawn before for each link, is now one of 64 that says the
+guest's bit, so that what comes back for the message raises that bit
+with nothing remembered of the guest. A guest sees the IDs of other guests' messages and
 what became of them, which the radio carries in the clear already.
 
 ## Set aside
 
-- **Waking a guest for a notice.** The bit is the recipient tag's and a
-  sent message's record holds only its link's tag, so the node would have
-  to remember each guest's tag for as long as a notice may take. A guest
-  reads the notice at its next link, within ten minutes, or sooner when
-  mail wakes it.
 - **A busy or no neighbour that comes after a guest's link ended** is
   told to no one, as before: the message did not leave and its text stays
   shown as sent. Both come within seconds of the Send, while the guest is

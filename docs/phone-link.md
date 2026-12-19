@@ -285,11 +285,17 @@ rounded up, and why, and notifies it:
 The third, no way, says what became of the message, and is told with the
 notices (Notices, below).
 
-The value is that phone's own. Each pairing and each guest's link has a
-tag of its own, which the node's record of a message keeps
-([message records](protocol.md#message-records)); a pairing's lasts until its record
-changes hands. A message whose pairing or guest's link has ended since
-it was taken is given back to no one. The value is the last message given back
+The value is that phone's own. The node's record of a message keeps a
+tag that names its sender ([message records](protocol.md#message-records)).
+Each pairing has a tag of its own, which lasts until its record changes
+hands. A guest's message has one of 64 tags, which says the bit of the
+guest's recipient tag ([public nodes](#public-nodes), The guests' bits),
+as the link wrote it to Recipient; a message from a link that is no
+paired phone's and has written none is told to no one. A message whose
+pairing has ended since it was taken, or a guest's whose link has, is
+given back to no one; one given back while another guest of the same bit
+is linked goes to that link, whose app does not know its ID and ignores
+it. The value is the last message given back
 and stays until the node takes another message from that phone; an
 earlier one it replaces unread stays, to its app, taken. A paired phone
 reads it when it next links. A reboot keeps it only when the node knows
@@ -331,8 +337,10 @@ became of a message whose tag is no pairing's and not the node's own
 goes there. A link reads its pairing's list; a link that is no paired
 phone's reads the guests', whole, and its app knows its own messages by
 their IDs and ignores the rest. A guest's link lasts 30 s
-([public nodes](#public-nodes)) and most notices come later: a guest
-reads what became of its texts at a later link.
+([public nodes](#public-nodes)) and most notices come later: an entry
+put in the guests' list raises the bit its message's tag says, as an
+item for the guest does, and the guest reads it at the link that
+follows.
 
 A list keeps as many entries as one notification carries at an MTU of
 247: the MTU less 3 (Vol 3 Part F §3.4.7.1), 244 bytes, so 48 of 5
@@ -671,10 +679,12 @@ On a public node:
 
 **The guests' bits.** A guest's phone is seldom linked, and learns that
 something came for it from the node's second advertisement. A public
-node keeps 64 bits, one for each recipient tag modulo 64. As the ring
-takes an item ([receiving](#receiving)), the bit of the item's tag goes
-up, whoever's the tag is, and comes down 60 s after the last item that
-raised it; nothing else lowers it, and a reboot clears all. While a bit
+node keeps 64 bits, one for each recipient tag modulo 64. A bit goes
+up as the ring takes an item with a tag of that bit
+([receiving](#receiving)), whoever's the tag is, and as the guests' list
+takes an entry for a message a guest of that bit sent
+([sending](#sending), Notices). It comes down 60 s after the last of
+these; nothing else lowers it, and a reboot clears all. While a bit
 is up and the node advertises ([finding the node](#finding-the-node)),
 it sends, at the same interval and from the same address, a second
 advertisement, not connectable and not scannable:
@@ -686,11 +696,11 @@ advertisement, not connectable and not scannable:
 With no bit up it is not sent, and a phone that does not know it finds
 and uses the node as before. A guest's app has its phone report that
 advertisement from the node it uses as a guest, with the bit of its tag
-there set, and then links to the node and reads what waits, unless it
-began a link there within the last 30 s; the phone matches the bit
+there set, and then links to the node and reads what waits, its mail
+and Notices, unless it began a link there within the last 30 s; the phone matches the bit
 itself, so that the app runs only for its own bit. Two guests in 64
 share a bit, and a guest shares one with a paired person whose tag falls
-on it: such a guest links once for the other's item and finds nothing.
+on it: such a guest links for what came for the other and finds nothing.
 60 s is a choice, to be longer than a sleeping phone's longest gap
 between two scans, as measured (`docs/guest-signal-2026-12-19.md`); a
 phone that misses the bit reads the item at its next link, which its
