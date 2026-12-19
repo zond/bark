@@ -94,6 +94,19 @@ it names.
         mail sent on, 12 of 12 texts read with the phone asleep and unplugged. Not yet
         shown: the alarm's wake while paired and away from home, and the app's process
         killed
+  - [x] the sender told what became of a text (roadmap D316,
+        `docs/arrival-confirmation-2026-12-18.md`): arrived, or the recipient not
+        there after ten minutes. Simulated over 32 runs: 85 % of a district's
+        delivered texts told arrived, half within 105 s, for 1.4 % of the airtime
+        and a third of a point of deliveries. Shown on three boards, a phone and a
+        laptop, 2026-12-19
+  - [x] a public node signals its guests (roadmap D318,
+        `docs/guest-signal-2026-12-19.md`): a second advertisement says for whom
+        something came, a guest's phone asleep hears it and links, and arrived, not
+        there and no way are told in one list. The phone reported its own bit 22 of
+        22 times asleep and off the charger, the longest wait 47.5 s; on the boards,
+        3 of 3 texts were read by the signal with the screen off, and a guest's text
+        was marked arrived, and not found after ten minutes, 2026-12-19
   - [ ] the first-deployment checklist and the solar unit
 
 ## Decided by the user since 2026-12-08
@@ -114,6 +127,8 @@ Each is now in the specification, the code, the scenarios or the notes named.
 | 2026-12-18 | Mail comes by itself: the home sends new mail on, the app fetches by itself, and Fetch my mail goes (D315). |
 | 2026-12-18 | The rate of texting is what the city simulation carries, not a target: about 40 a user a day sent straight, 13 to 16 with 70 % of users homed and people moving (spec "Capacity and sizing"). |
 | 2026-12-19 | A node set at a map point stands up to 4.8 m off it on each axis, drawn from its ID, so that nodes set at one spot are told apart (D317). |
+| 2026-12-18 | A text's sender is told when it arrived, and when its recipient's node did not take it in ten minutes; such a text is then dropped (D316). |
+| 2026-12-19 | A public node signals its guests in a second advertisement, and what became of a message is told in Notices alone, a no way too (D318). |
 | 2026-12-16 | A node whose memory chip fails ends taking messages at its first failed write; the inbox's messages after it are lost at a reset other than an install's, and its neighbours' offers are not bounded until such a node is measured in the field (`docs/inbox-keeps-2026-12-15.md`, Decisions). |
 
 ## Open questions for the user
@@ -134,7 +149,7 @@ Each row is open; what is open comes first.
 | | |
 |---|---|
 | A protocol question. | A text to an out-of-date address almost never arrives, and one to a position nobody owns wanders about 200 hops. |
-| A protocol question; the sender's node hears of arrival only where an arrived notice gets back, and of a text its recipient's node did not take where a not-there notice does (D316); built, not yet shown on hardware. | A text to a node that does not reach the mesh, or to an out-of-date address, waits in the delivery queue of a relay near the address and its sender is not told: about 3 % of the district's texts over two hours, three seeds; 1 % are dropped, almost none given back (measured before D316). A text held for a node is now dropped after ten minutes, and its sender told where a not-there notice gets back. |
+| A protocol question; the sender's node hears of arrival only where an arrived notice gets back, and of a text its recipient's node did not take where a not-there notice does (D316); shown on boards and a phone, 2026-12-19. | A text to a node that does not reach the mesh, or to an out-of-date address, waits in the delivery queue of a relay near the address and its sender is not told: about 3 % of the district's texts over two hours, three seeds; 1 % are dropped, almost none given back (measured before D316). A text held for a node is now dropped after ten minutes, and its sender told where a not-there notice gets back. |
 | Accepted for now (the user, 2026-12-12); the sender is told only as in the row above. | A person's node on USB in a noisy room relays and takes an address though it does not reach the mesh: 7 to 18 % of the district's texts with 10 to 16 dB of indoor noise. |
 | To measure at field levels; may touch the channel plan. | While a frame 40 dB stronger is on the air one or two channels away, a weak frame is lost. |
 | To look at. | A relay back from a reboot takes a text before it knows its neighbours and returns it for no way (`docs/bench-twins-2026-12-12.md`, Found on the way). A reboot the node closes for keeps its tables (D294); other resets do not. |
@@ -185,8 +200,9 @@ Each row is open; what is open comes first.
   2026-12-16).
 - D315: the alarm's wake while paired and away from home, and the app's process
   killed; the rest is shown on a bench phone off the charger, 2026-12-19.
-- D316: arrival notices: built, reviewed and simulated; not yet shown on boards or a
-  phone.
+- D318: "No path found" on a phone's screen, which the boards tell a laptop; other
+  phones than a Pixel, and whether their Bluetooth chips match the signal
+  themselves; the watch's cost to the battery.
 - D317: the map point's offset: built and tested on the host only.
 - D311: the app's word on a memory chip that fails while the node runs; the fault at
   boot is shown (D309).
@@ -205,5 +221,6 @@ Each row is open; what is open comes first.
 
 | board | runs | for |
 |---|---|---|
-| the desk's boards | the last trial's builds | the bench scenarios before the tag |
-| the roof unit and its gateway f4f5 | release 54, since 2026-12-17 | the solar test |
+| the desk's boards 3112, f4f5 and 9654 | `main` of 2026-12-19, with D316 and D318 | the phone and the laptop |
+| the desk's board c367 | release 54 | the way to the roof unit |
+| the roof unit | release 54, since 2026-12-17 | the solar test |
