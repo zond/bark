@@ -827,7 +827,8 @@ seen the packet ([the ACK](#the-ack)).
    fresh 500 ms; nothing is counted against the neighbour. For a delivery
    to a sleepy node ([delivery](#delivery)), a give-up counts as an
    attempt.
-3. Transmit, the sender's home channel in `aux`, in the format below,
+3. Transmit, the sender's home channel in `aux` and the message's ask
+   as the node received it ([notices](#notices)), in the format below,
    shortest preamble, or long to a sleepy neighbour
    ([duty-cycled receive and the long preamble](#duty-cycled-receive-and-the-long-preamble)).
 4. Retune home at once.
@@ -2046,10 +2047,14 @@ as any sleepy node does and leaves anchorless mode.
 ## Notices
 
 A message may ask that its origin be told what became of it: the **ask**,
-the lowest bit of its DATA's `dst_pos`
-([positions on the wire](#positions-on-the-wire)), set by the origin's
-application and never changed on the way; a node never sets or clears it
-itself. The origin is told by a **notice**, a frame
+a bit of its DATA's first byte ([packet formats](#packet-formats)), set
+by the origin's application. A node never sets or clears it itself:
+every DATA of the message it sends, forward, return or delivery, carries
+the ask as the node received it. The message's ID does not hash the ask, so a
+node keeps it with each copy it holds: in the send queue, in the
+delivery queue, and across an install's reboot
+([updates over the mesh](#updates-over-the-mesh), the install). The
+origin is told by a **notice**, a frame
 ([packet formats](#packet-formats)) of one of two kinds (roadmap D316):
 
 - an **arrived notice**: the node the message is addressed to took it, a
@@ -2091,11 +2096,13 @@ not-there notice of its message waits ends that one, unless its
 hand-over is under way, and takes its place in a full queue. A notice
 changes nothing else in a record.
 
-**The ID.** A notice's own ID is its message's long ID with each byte
-XORed with the notice's kind, 13 for arrived and 14 for not there
-([packet formats](#packet-formats)), and its ACK ([the ACK](#the-ack))
-carries the 32-bit part. So the send queue, the delivery queue, the reply
-owed and the hand-over tell the two kinds and their message apart.
+**The ID.** A notice's own ID is its message's long ID with the
+notice's kind, 13 for arrived and 14 for not there
+([packet formats](#packet-formats)), XORed into the lowest byte of the
+32-bit message ID; its ACK ([the ACK](#the-ack)) carries that 32-bit ID.
+So a message and its two notices have three IDs: an ACK carries only the
+ID, and a notice and a return of the same message may be owed an ACK by
+the same neighbour at once.
 
 **The way back.** A notice is routed as a return
 ([return to parent](#return-to-parent)), the parent its only candidate;
@@ -2725,7 +2732,7 @@ fields, then the format version.
 | first byte | packet | the low bits |
 |---|---|---|
 | `10rr cccc` | heartbeat | `rr` the sender's role (below); `cccc` its home channel, 0 to 12 |
-| `00aa aaaa` | DATA | `aux`: 0 to 12, a message, and the sender's home channel; 13 to 63, a frame from node to node of kind `aux` |
+| `00ak kkkk` | DATA | `a`, the ask ([notices](#notices)); `kkkkk`, called `aux`: 0 to 12, a message, and the sender's home channel; 13 to 31, a frame from node to node of kind `aux`, with `a` 0 |
 | `s1aa aaaa` | ACK | `aux`, 0 if the offer is taken or seen, else the code of the wait the refuser asks, 1 to 63 ([bans](#bans)); `s` the seen flag ([the ACK](#the-ack)), with `aux` 0 (roadmap D76) |
 
 The second byte is the **format version**. This specification is format 2.
@@ -2789,7 +2796,7 @@ A heartbeat's third byte is its **flags**, from the top bit down:
 Every bit has its meaning; none is held back for a later format, which
 appends after the timing instead.
 
-**Frames from node to node.** A DATA whose `aux` is 13 to 63 is not a
+**Frames from node to node.** A DATA whose `aux` is 13 to 31 is not a
 message: one hop, never routed, unencrypted, and unanswered unless its
 kind says otherwise:
 
@@ -2800,7 +2807,7 @@ kind says otherwise:
 | 15 | an update's piece ([updates over the mesh](#updates-over-the-mesh)) |
 | 16 | a neighbour's status asked ([neighbour status](#neighbour-status)) |
 | 17 | a neighbour's status told, the answer to 16 |
-| 18 to 63 | reserved |
+| 18 to 31 | reserved |
 
 Such a frame keeps the first two bytes and lays out the rest for its kind.
 It does not carry the sender's home channel in `aux`: a kind that expects
@@ -2817,7 +2824,8 @@ later format that appends more puts it after these.
 channel bits differ from those of the channel it is heard on
 ([heartbeat](#heartbeat)); an ACK with
 the seen flag and a wait, or not of its 18 bytes; a DATA whose
-`aux` is a reserved kind; a notice not of its 21 bytes, or whose
+`aux` is a reserved kind; a frame from node to node whose ask is set; a
+notice not of its 21 bytes, or whose
 `home` is not a channel, 0 to 12; a DATA, ACK or frame from node to node in a
 format the node does not speak, a piece excepted; a DATA count in more bytes than it needs,
 its first group 0, or with a third byte whose top bit is set; a
@@ -2856,7 +2864,7 @@ DATA      first(1) format(1) dst_hop(6) src_hop(6) dst_pos(7) dst_id(6)
                                                                               30 from 128 hops,
                                                                               31 from 16 384
           dst_hop, src_hop = IDs of the receiving and the sending node;
-          aux = sender's home channel, where the ACK goes;
+          aux = sender's home channel, where the ACK goes; a = the ask;
           wrong, hops = the counts of [hop count](#hop-count); hops is the
           count in groups of 7 bits, the most significant first, one a
           byte, each byte's top bit set if another follows: one byte below
@@ -2879,10 +2887,9 @@ STATUS    first(1) format(1) to(6) from(6) flags(1) battery(1) heard(1)
 ```
 
 The **message ID** is a 32-bit FNV-1a hash of
-`dst_pos || dst_id || payload`, the bytes as the DATA carries them, the
-ask in `dst_pos` among them, computed by every node that handles the
-message. DATA does not carry it; the ACK does. The app must keep payloads
-unique ([the payload](phone-link.md#the-payload)).
+`dst_pos || dst_id || payload`, the bytes as the DATA carries them,
+computed by every node that handles the message. DATA does not carry it;
+the ACK does. The app must keep payloads unique ([the payload](phone-link.md#the-payload)).
 
 A node knows a message by its **long ID**: the
 message ID and the top 16 bits of the 64-bit FNV-1a hash of the same
@@ -2900,9 +2907,7 @@ The payload is at most 255 − 31 = 224 bytes.
 A position is WGS-84 latitude and longitude in fixed point, 7 bytes
 big-endian: the latitude in the top 25 bits, the longitude in the next 26,
 each a two's-complement count, and the low 5 bits zero, ignored by a
-reader, but in a DATA's `dst_pos`, whose lowest bit is the **ask**, set
-when the message asks for notices ([notices](#notices)); every rule that
-reads `dst_pos` as a position ignores it. One count is 180° / 2²⁵ ≈ 0.6 m.
+reader. One count is 180° / 2²⁵ ≈ 0.6 m.
 
 **Local plane.** Each node converts every position it handles into metres
 on a flat plane centred on itself: `Δy = Δlat · R`,

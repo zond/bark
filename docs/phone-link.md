@@ -142,7 +142,7 @@ and its characteristics in the order of this table, `000f` unused:
 | service | `28bc0001-a1b8-4893-9537-2ee3559d7644` | | | |
 | Node | `28bc0002-…` | read | version(1) oldest(1) id(6) image(4) room(1) faults(1) | 14 |
 | Status | `28bc0003-…` | read, notify | flags(1) address(7) battery(2) relays(1) heard(1) boot_left(2) installing(2) inbox(1) phones(1) gps(1) gps_age(1) | 20 |
-| Send | `28bc0004-…` | write | dst_pos(7) dst_id(6) payload(0–224) | 13–237 |
+| Send | `28bc0004-…` | write | ask(1) dst_pos(7) dst_id(6) payload(0–224) | 14–238 |
 | Inbox | `28bc0005-…` | read | msg_id(4) payload(0–224), empty when none | 0, 4–228 |
 | | | write | msg_id(4) | 4 |
 | Given back | `28bc0006-…` | read, notify | msg_id(4) wait(2) why(1), empty when none | 0, 7 |
@@ -332,10 +332,10 @@ floor (`core-interface.md`, Memory). Any reboot empties it, and a phone
 away while more than 48 notices come misses the older ones.
 
 The app reads Notices at every link, as it reads Given back. Reading a
-value twice changes nothing. It sets the ask in Send's `dst_pos` for every
-text and text part a person writes to a contact, and for no other
-message: not a fetch, a reaction, a card or a home's setting
-([positions on the wire](protocol.md#positions-on-the-wire)).
+value twice changes nothing. It writes Send's ask 1, which asks for
+notices ([notices](protocol.md#notices)), for every text and text part a
+person writes to a contact, and 0 for any other message: a fetch, a
+reaction, a card or a home's setting.
 
 - **Arrived.** It marks as arrived each message whose ID comes with an
   arrived notice, earlier attempts of a text sent again included, even one

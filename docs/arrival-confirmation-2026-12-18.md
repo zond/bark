@@ -341,9 +341,8 @@ The steps of `AGENTS.md`, "Changing the protocol", each marked with its date whe
 3. Agents review the specification's change, each set to break it, apart from each
    other; their findings weighed and corrected, and reviewed again after a large
    correction. *First review and its corrections done 2026-12-18* (below, "Step 3").
-4. The code the change reaches read, and its change planned: the frame and the bit in
-   `bark-proto/src/wire.rs` and `ids.rs`, which today decode `dst_pos` to a position and
-   hash it encoded again, so that the bit would be lost; the record's mark in
+4. The code the change reaches read, and its change planned: the frame and the ask in
+   `bark-proto/src/wire.rs`, the notice's ID in `ids.rs`; the record's mark in
    `tables/records.rs`; the beginning at the arrived hand-over and at a delivery, and the
    way back, in `node/relay/forward.rs` and `delivery.rs`; what the install keeps in
    `bark-node` (`tables.rs`, `carry.rs`); the event and Notices in `bark-fw` and
@@ -372,13 +371,13 @@ each with the alternative.
 
 | | today | will be |
 |---|---|---|
-| a frame kind | 13, 14 and 18 to 63 reserved | 13, the **arrived notice**, and 14, the **not-there notice**, each first(1) format(1) dst_hop(6) src_hop(6) home(1) id(6), 21 bytes, 19.52 ms at the shortest preamble, 253.76 ms at the long; `home` the sender's home channel, where the ACK goes, 0 to 12, else rejected; `id` the long ID of the message it tells of. 18 to 63 reserved. The kind is a value of the first byte, which tells every frame apart, not a spare bit of `home`, which would give that byte two meanings |
-| DATA `dst_pos` | low five bits zero, ignored by a reader | its lowest bit, the **ask**, set by the origin's application, asks for a notice; never changed on the way; the other four zero, ignored. Every rule that reads `dst_pos` as a position ignores the ask. In a spare bit of `dst_pos`, not a header byte: chosen in the proposal, no fault found |
-| the message ID and the long ID | hashes of `dst_pos ‖ dst_id ‖ payload` | the same, over `dst_pos` as the DATA carries it, the ask included. (The code hashes the position encoded again, so it must keep the bit; step 4) |
+| a frame kind | 13, 14 and 18 to 63 reserved | 13, the **arrived notice**, and 14, the **not-there notice**, each first(1) format(1) dst_hop(6) src_hop(6) home(1) id(6), 21 bytes, 19.52 ms at the shortest preamble, 253.76 ms at the long; `home` the sender's home channel, where the ACK goes, 0 to 12, else rejected; `id` the long ID of the message it tells of. 18 to 31 reserved (below, the first byte). The kind is a value of the first byte, which tells every frame apart, not a spare bit of `home`, which would give that byte two meanings |
+| DATA's first byte | `00aa aaaa`: `aux` 0 to 12 a message and the sender's channel, 13 to 63 a frame from node to node | `00ak kkkk`: `a` the **ask**, set by the origin's application, asks for notices; `kkkkk`, `aux`, 0 to 12 a message and the sender's channel, 13 to 31 a frame from node to node, with `a` 0, else rejected. Every node that sends the message on writes the ask as it received it, beside its own channel; a node never sets or clears it. `dst_pos` stays a position, its low five bits zero and ignored. *Revised 2026-12-19* ("Two formats made plainer") |
+| the message ID and the long ID | hashes of `dst_pos ‖ dst_id ‖ payload` | the same; the ask is not hashed, so a node keeps it with each copy it may send: send queue, delivery queue, a kept page. *Revised 2026-12-19* |
 | the long ID | kept in a node's tables, never sent | sent in a notice, and nowhere else |
 | the format | 1; a node speaks format 1 alone; the bench build's test byte 0x22 | 2. A node speaks format 2 alone, byte 2; the bench build's test byte 0x23, formats 3 and 2 |
 | the record | **arrived** among its fields: this node owns the destination, or the node took the message from it, or (at the origin) it gave the message back for no way | **arrived** renamed **done**, the same meaning: this node is finished with the message, and a later copy is only ACKed (in the code `Record::arrived()`, `set_arrived()`, `ARRIVED` in `tables/records.rs`, and their callers in `relay/forward.rs` and the tests). It gains **notice**, two bits of the flags byte, which an install's reboot keeps: none, not there or arrived, the last notice that began here, was passed on from here or ended here. It only moves forward, none to either kind and not there to arrived; a node begins, passes on or ends a notice only if it moves its record so. So a node sends at most one notice of each kind for a message; an arrived notice still follows a not-there one, never the reverse. A notice changes nothing else in a record: done stays as today, so a forged notice can neither end a search nor take away a "no way" |
-| the ACK of a notice | | an ordinary ACK. A notice's own ID is its message's long ID with each byte XORed with the kind, 13 or 14, and its ACK carries the 32-bit part, so the node's tables tell the message and its two notices apart. *Settled here, for review*; the trial's masks were arbitrary constants |
+| the ACK of a notice | | an ordinary ACK. A notice's own ID is its message's long ID with the kind, 13 or 14, XORed into the lowest byte of the 32-bit message ID, and its ACK carries that 32-bit ID: an ACK carries only the ID, and a notice and a return of the same message may be owed an ACK by the same neighbour at once. *Revised 2026-12-19*; the trial's masks were arbitrary constants |
 
 **Who begins an arrived notice** (spec "Notices"):
 
@@ -432,6 +431,7 @@ queue", "Receiving DATA", "Bounds", "Overload waits"):
 | | today | will be |
 |---|---|---|
 | Notices | none | `28bc0012-…`, read, notify: msg_id(4) kind(1) for each of the phone's messages lately told of, newest first, the kind as on the air, 13 arrived, 14 not there; empty when none. As many as one notification carries at an MTU of 247: 247 − 3 = 244 bytes, 48 entries, 240 bytes; a notification carries the newest whole entries that fit, 4 at the default MTU. One list with a kind, not a second list, which would double the RAM |
+| Send | dst_pos(7) dst_id(6) payload(0–224), 13–237 bytes | ask(1) first, 1 asks for notices, 0 not, another value refused 0x13; 14–238 bytes. *2026-12-19* |
 | whose | | the phone's own, by the record's tag as Given back's; a guest's while its link lasts |
 | kept | | in RAM only, across the pairing's links; any reboot empties it. 240 bytes for each of 8 pairings and the guest's link, 2 160 bytes, out of the 20 856 bytes the call stack has above its floor (`core-interface.md`, Memory) |
 | on a public node | Given back takes any link | Notices too |
@@ -643,10 +643,10 @@ builders bump them; the specification states the new numbers.
 
 | | today | will be | why | where in the code |
 |---|---|---|---|---|
-| the air's format | 1 | 2 | a new frame kind, and a meaning for a bit of DATA's `dst_pos` | `bark-proto/src/wire.rs` `FORMAT`; the bench build's test byte |
-| the link version, and each side's `oldest` | 4, 4 | 5, 5 | a characteristic added to the table, Notices | `bark-link/src/lib.rs` `VERSION`, `OLDEST`; the app's |
+| the air's format | 1 | 2 | a new frame kind, and the ask in DATA's first byte | `bark-proto/src/wire.rs` `FORMAT`; the bench build's test byte |
+| the link version, and each side's `oldest` | 4, 4 | 5, 5 | a characteristic added to the table, Notices, and Send's `ask` byte | `bark-link/src/lib.rs` `VERSION`, `OLDEST`; the app's |
 | the layout of what an install keeps | 4 | 5 | the record's flags byte gains two bits, its notice; notices held or queued are kept | `bark-node/src/tables.rs` `VERSION` |
-| the layout of a kept page | 1 | 2 | a notice's page marks that it is a notice and its kind, and `AT`'s low four bits are all taken (`OWN`..`INBOX_AT`, `FLUSHED`, `RETURN`) | `bark-node/src/carry.rs` `LAYOUT` |
+| the layout of a kept page | 1 | 2 | a page marks its form, a message, a message that asks, or a notice of either kind, and `AT`'s low four bits are all taken (`OWN`..`INBOX_AT`, `FLUSHED`, `RETURN`) | `bark-node/src/carry.rs` `LAYOUT` |
 | the payload's version | 2 | 3 | the attempt in the plaintext header's flags; a version 2 reader drops a payload with those bits set (`bark-app-layer/src/plain.rs`) | `bark-app-layer/src/lib.rs` `VERSION`, which cards and summaries tell |
 | the app's `bark.json` | 6 | 7 | a text's attempt and its notices | `bark-app/lib/message_file.dart` `version` |
 | the app's `contacts.json` | 2 | 3 | the migration marks every stored card as reading payload version 3, so that the card rule lets the app write to them (every phone and board takes this release together) | `bark-app/lib/contacts.dart` |
@@ -714,22 +714,18 @@ specification and no code. Nothing here is written yet.
 
 ### The one choice that shapes the rest
 
-`dst_pos` as the DATA carries it, the ask included, is one value of its own: a newtype
-`DstPos([u8; 7])` in `bark-proto/src/position.rs`, with `DstPos::new(Position, ask)`,
-`position()` and `asks()`. It replaces `Position` in every type that holds a message's
-destination: `wire::Data`, `send_queue::Message`, `delivery::Queued`, `reboot::Held`,
-`AppCommand::Send`, `bark_node::app::Outgoing`, `bark_link::Send`. `MsgId::of` hashes its
-bytes as they are. So no path can decode the position and encode it again without the
-ask, which today four do (Risks, 1), and the compiler finds every rule that reads a
-position, each of which then says `.position()`. Seven bytes in place of `Position`'s
-eight leave room for a notice's kind in `Message` and `Queued` at their sizes today
-(`tables/mod.rs:112-133`).
+The ask is a field of its own, `ask: bool`, beside the destination in every type that
+holds a message: `wire::Data`, `send_queue::Message`, `delivery::Queued`, `reboot::Held`,
+`AppCommand::Send`, `bark_node::app::Outgoing`, `bark_link::Send`. A position stays a
+`Position` everywhere, and `MsgId::of` does not take the ask (revised 2026-12-19, "Two
+formats made plainer"). A field is added to the struct literals, so the compiler finds
+every place that builds a message from another and must carry the ask (Risks, 1).
 
 A notice waiting at a node is a `Message` whose `notice` is set: the send queue, the
 delivery queue, admission, the gate, the hand-over and the kept pages then serve it as
 they serve a return, and each place that must differ asks `message.notice()`. Its
 `id` is the notice's own ID, so the ACK, the owed reply and the hand-over match it
-without change; the message it tells of is that ID XORed back.
+without change; the message it tells of is that ID with the kind XORed back.
 
 ### 1. The shape, crate by crate, in building order
 
@@ -737,12 +733,11 @@ without change; the message it tells of is that ID XORed back.
 
 | where | change |
 |---|---|
-| `position.rs` | add `DstPos` (above); `Position` stays geometry and keeps ignoring the low five bits |
 | `wire.rs:35` | `FORMAT` 1 → 2; the module table (`wire.rs:10-23`) gains `NOTICE` |
 | `wire.rs` | add `pub enum NoticeKind { Arrived = 13, NotThere = 14 }`, ordered so that not there comes before arrived ("only moves forward"), with `code()`; add `pub struct Notice { kind, dst_hop, src_hop, home: Channel, of: MsgId }`, `NOTICE_LEN = 21` with offsets after `BODY` (the DATA header's `dst_hop`, `src_hop` at the same places), `Packet::Notice(Notice)`, its `encode` (`id` = `of.to_bytes()`, the 32-bit ID then the top 16, as `ids.rs:94`), its `decode` (`exact`, `format`, `channel(home)` else `ChannelOutOfRange`) ahead of `decode_update`, and `sender()` = `src_hop` |
-| `wire.rs:496-521` | `Data.dst_pos: DstPos`; `Data::msg_id` unchanged in form; encode writes the bytes (`wire.rs:857`), decode reads them (`wire.rs:1004`; `get_pos` stays for positions) |
-| `wire.rs:710-712` | `DecodeError::Reserved` is 18 to 63 |
-| `ids.rs:77-84` | `MsgId::of(dst_pos: DstPos, dst_id, payload)`; add `MsgId::notice(self, kind) -> MsgId`, each of the six bytes XORed with `kind.code()`, its own inverse; the 32-bit part is the notice's ACK `id` |
+| `wire.rs:496-521` | `Data.ask: bool`; encode writes it as bit 5 of the first byte beside the channel, decode reads it; `dst_pos` stays a `Position`, `Data::msg_id` unchanged |
+| `wire.rs:710-712` | `DecodeError::Reserved` is 18 to 31; a frame from node to node (13 to 31) with bit 5 set is rejected, as one of those |
+| `ids.rs:77-84` | `MsgId::of` unchanged; add `MsgId::notice(self, kind) -> MsgId`, the 32-bit ID XORed with `kind.code()`, so its lowest byte, the top 16 bits unchanged, its own inverse; that 32-bit ID is the notice's ACK `id` |
 
 **`bark-proto`, the tables**
 
@@ -750,9 +745,9 @@ without change; the message it tells of is that ID XORed back.
 |---|---|
 | `tables/records.rs:51`, `:167`, `:189` | `ARRIVED`, `arrived()`, `set_arrived()` → `DONE`, `done()`, `set_done()`, and every caller (`forward.rs:775`, `:1183`, `:1288`, `:1305`, `:1368`, `:1970`, `:2197`, `:2204`, `:2825`, the tests) |
 | `tables/records.rs` | the record's **notice** in two spare bits of `flags` (32 and 64; `OWN` and `FROM_SLEEPY` hold 8 and 16): `notice() -> Option<NoticeKind>`, `moves_to(kind) -> bool` (none to either, not there to arrived), `set_notice(kind)`. `Record` stays 48 B. `kept`/`restore` (`records.rs:406-480`) carry the byte as now |
-| `tables/send_queue.rs:131-186` | `Message { dst_pos: DstPos, dst_id, id, len, notice: Option<NoticeKind>, payload }`; `Message::new` takes a `DstPos` and drops the re-encoding at `:150`; add `Message::notice_of(of: MsgId, kind)` (no payload, `dst_id` `NodeId::NONE`, `id` = `of.notice(kind)`), `notice()`, `told_of()` and `record_id()` (`told_of()` for a notice, else `id`) |
+| `tables/send_queue.rs:131-186` | `Message { dst_pos, dst_id, id, len, ask: bool, notice: Option<NoticeKind>, payload }`; `Message::new` takes the ask; add `Message::notice_of(of: MsgId, kind)` (no payload, `dst_id` `NodeId::NONE`, `id` = `of.notice(kind)`), `notice()`, `told_of()` and `record_id()` (`told_of()` for a notice, else `id`) |
 | `tables/send_queue.rs:306-325` | `Outgoing::frame` builds `Packet::Notice` for a notice (its `home` this node's home, `of` = `told_of()`), `airtime` its 21 bytes; `Outgoing::data` is never called for one (a `debug_assert`) |
-| `tables/delivery.rs:74-182` | `Queued.dst_pos: DstPos`, `Queued.notice: Option<NoticeKind>`, `Queued::notice_of(of, kind, parent, now)`; `returns()` stays (a message held for its sleepy parent); add `for_parent()` = `returns() \|\| notice.is_some()` |
+| `tables/delivery.rs:74-182` | `Queued.ask: bool`, `Queued.notice: Option<NoticeKind>`, `Queued::notice_of(of, kind, parent, now)`; `returns()` stays (a message held for its sleepy parent); add `for_parent()` = `returns() \|\| notice.is_some()` |
 | `tables/delivery.rs:294-343` | the stale rule goes: `stale`, `stale_from`, the stale branches of `places`, `room_at`, `make_room`. In its place: `places(now)` = free + entries `for_parent()`; `give_place()` takes the oldest `for_parent()` entry; `expires_at(except)` = the earliest `enqueued + ttl` of an entry for a node, not `for_parent()`, not `waits()` (D186), not the delivery under way (`except`); `expired(now, except)` the oldest such past it; `room_at` = now if a place is free or would be given, else `expires_at`. The module doc (`:1-12`) says the age, not stale |
 
 **`bark-proto`, the relay**
@@ -762,7 +757,7 @@ A new module `node/relay/notice.rs` holds what is the notices' alone; `forward.r
 
 | function (new, in `notice.rs`) | does (spec "Notices") |
 |---|---|
-| `begin(of, kind, now, emit)` | the record of `of` must exist, ask (`DstPos::asks` of the message, which the caller has), `moves_to(kind)`, and hold a sender or a parent; at the origin (`record.tag()`) set the notice and emit `AppEvent::Notice`; else only with the place a notice passed on would take (`admits`, below), then set the notice and queue or hold it (`send`). Emits `Trace::NoticeBegun` |
+| `begin(of, kind, now, emit)` | the record of `of` must exist, ask (the `ask` of the copy, which the caller has), `moves_to(kind)`, and hold a sender or a parent; at the origin (`record.tag()`) set the notice and emit `AppEvent::Notice`; else only with the place a notice passed on would take (`admits`, below), then set the notice and queue or hold it (`send`). Emits `Trace::NoticeBegun` |
 | `heard(n: Notice, now, emit)` | from `relay.rs` for a notice addressed here: the verdict (taken, or refused for want of room with the wait `refusal_wait` tells, as any refusal), an ACK owed with `Take` holding `Message::notice_of`, as `forward.rs:1050-1104` does for a DATA; `renews` for a sleepy node that takes it |
 | `admits(of, kind, parent, offered)` | the regular room and the bucket as for a packet to send on at count 0, so never a hop place and no gate (`forward.rs:679` `admit`); for a sleepy parent (`holds_for`) a free place in the delivery queue, or the place of a waiting not-there notice of the same message for an arrived one |
 | `taken(take, now, emit)` | once the ACK has gone (`forward.rs:1339` dispatches a notice here): checks the place again, moves the record, then `send`; one that does not move the record, has no record, no parent and no sender, or whose parent is a sleepy node this node does not hold for and that needs a window, ends here, nobody told |
@@ -793,20 +788,20 @@ Changes in the existing relay code:
 
 | where | change |
 |---|---|
-| `event.rs:121-132` | `AppCommand::Send.dst_pos: DstPos`: the application gives the ask; the core never sets it |
+| `event.rs:121-132` | `AppCommand::Send.ask: bool`: the application gives it; the core never sets it |
 | `event.rs:367-413` | `AppEvent::Notice { msg_id: MsgId, kind: NoticeKind, tag: u8 }` |
 | `event.rs` `Trace` | `NoticeBegun { of, kind }`, so the simulator tells a notice never begun from one lost; a notice dropped is `Trace::Dropped` with its own ID and the reasons a return has |
-| `node/relay/reboot.rs:22-180` | `Held.dst_pos: DstPos`, `Held.notice: Option<NoticeKind>`; `held()` yields queued notices (`HeldAt::Forward { parent: None, place: 0 }`) and held ones (`HeldAt::Return`), `put_back` takes them back. A time away past the TTL drops messages for nodes through the age rule at the first step, whose records are gone too, so it begins no notice |
+| `node/relay/reboot.rs:22-180` | `Held.ask: bool`, `Held.notice: Option<NoticeKind>`; `held()` yields queued notices (`HeldAt::Forward { parent: None, place: 0 }`) and held ones (`HeldAt::Return`), `put_back` takes them back. A time away past the TTL drops messages for nodes through the age rule at the first step, whose records are gone too, so it begins no notice |
 
 **`bark-node`**
 
 | where | change |
 |---|---|
-| `app.rs:14-24` | `Outgoing.dst_pos: DstPos`; the mailbox's replies never ask |
-| `carry.rs:29-62`, `:90-190` | `LAYOUT` 1 → 2, which moves the layout to `AT`'s bits 6-7 (`LAYOUT_SHIFT` 6) and gives bits 4-5 the page's form: 00 a message, 01 an arrived notice, 10 a not-there notice. `POS` holds the `DstPos` bytes, ask included (today `carry.rs:97`, `:181` lose it, and the ID check then rejects the page). A notice's page: `LEN` 0, `DST` the long ID of the message it tells of, `ID` the notice's own 32-bit ID, which checks the first four bytes of `DST` and the kind; the CRC-8 also covers `DST` for a notice page. `CHECK` stays at byte 255: there is no byte to add |
+| `app.rs:14-24` | `Outgoing.ask: bool`; the mailbox's replies never ask |
+| `carry.rs:29-62`, `:90-190` | `LAYOUT` 1 → 2, which moves the layout to `AT`'s bits 6-7 (`LAYOUT_SHIFT` 6) and gives bits 4-5 the page's form: 00 a message, 01 a message that asks, 10 an arrived notice, 11 a not-there notice. `POS` holds the position as now. A notice's page: `LEN` 0, `DST` the long ID of the message it tells of, `ID` the notice's own 32-bit ID, which checks the first four bytes of `DST` and the kind; the CRC-8 also covers `DST` for a notice page. `CHECK` stays at byte 255: there is no byte to add |
 | `tables.rs:27` | `VERSION` 4 → 5 |
 
-**`bark-driver`**: `lib.rs:1105` passes `Outgoing.dst_pos` as it is. Nothing else.
+**`bark-driver`**: `lib.rs:1105` passes `Outgoing.ask`. Nothing else.
 
 **`bark-link`**
 
@@ -815,7 +810,7 @@ Changes in the existing relay code:
 | `lib.rs:18`, `:22` | `VERSION`, `OLDEST` 4 → 5 |
 | `lib.rs:48-94` | `uuid::NOTICES = 0x28bc0012_…` |
 | `lib.rs` | `Notices`: up to 48 entries of `msg_id(4) kind(1)`, newest first; `encode(room)` writes the newest whole entries that fit `room` (`value_room(mtu)`, `lib.rs:38`): 4 at the default MTU, 48 at 247; `decode` for the CLI and the tests |
-| `lib.rs:430-470` | `Send.dst_pos: DstPos`: `decode` keeps the ask; `msg_id` hashes it, so Given back and Notices name the ID the app computed |
+| `lib.rs:430-470` | `Send.ask: bool`, the value's first byte, 0 or 1, another refused 0x13; `msg_id` unchanged |
 
 **`bark-app-layer`**: `lib.rs:39` `VERSION` 2 → 3 (cards' `reads` and summaries' `newest`
 follow it); `plain.rs:140-145`, `:219-232`: `Header.attempt: u8`, bits 2 to 4, written
@@ -837,7 +832,7 @@ replies go with the ask clear because `bark-node` never sets it.
 | `logic/src/bench.rs:204-228` | `text` sends with the ask set; `payload` with it clear (its address is the app's 13 bytes) |
 | `scripts/checks.py`, `bench/d316-notices.toml` (new) | the step-6 checks read the `bench: notice` lines (Tests, below) |
 
-**`bark-cli`**: `link.rs` `Char::Notices`; `phone.rs:766` `send` takes a `DstPos`,
+**`bark-cli`**: `link.rs` `Char::Notices`; `phone.rs:766` `send` takes the ask,
 `messages.rs:40` `send` sets the ask for each part of a text; a `notices(l)` read,
 printed by `messages` as `notice <id> arrived` or `not-there` after the given-back line
 (`messages.rs:155`); `person.rs` `open` prints a text's attempt; `fake.rs` serves
@@ -860,7 +855,7 @@ Notices. The link and payload versions come from the crates' constants.
 | where | change |
 |---|---|
 | `lib/link.dart:12-16` | `linkVersion` 5 (`oldestNode` follows); `Uuids.notices`; `Notices.decode` of `msg_id(4) kind(1)` entries |
-| `lib/link.dart:243`, `:515` | `msgId(dst, payload, {ask})` and `encodeSend(dst, payload, {ask})` set bit 0 of `dst_pos`'s last byte; `Address` stays a position and an ID |
+| `lib/link.dart:515` | `encodeSend(dst, payload, {ask})` writes the ask byte first; `msgId` unchanged; `Address` stays a position and an ID |
 | `lib/node_link.dart:92`, `:179`, `lib/ble_link.dart:471-480`, `:595`, `test/fake_node.dart` | `readNotices()`, `noticesNotified`; the fake node keeps 48 per pairing and the guest's |
 | `lib/session.dart:232-246`, `lib/sending.dart:77-111` | Notices read at every link after Given back, and on each notification: `Sending.noticesCame` marks attempts by ID |
 | `lib/outgoing.dart:212-277` | `Outgoing.asks`: true for `OutText` alone. `OutText` keeps `attempts`, one per attempt sent: its message ID, where it went (`Toward`), arrived, not there; the payload and ID are the newest attempt's. `replaced` goes |
@@ -879,7 +874,7 @@ Notices. The link and payload versions come from the crates' constants.
 |---|---|
 | `node/relay/confirm.rs`, a module beside `forward.rs` | kept as `notice.rs`; its switches, variants, small and middle frames, `asks()` reading the payload's format byte, `absent_stale` run at every event and `expire_held` go |
 | `wire.rs` `Confirm` with `absent`, aux 13 and 19 | `Notice` with a `kind`, 13 and 14; the same 21 bytes and the same field order |
-| `ids.rs` `confirm_twin`, `absent_twin`, arbitrary masks | `MsgId::notice(kind)`, each byte XORed with the kind |
+| `ids.rs` `confirm_twin`, `absent_twin`, arbitrary masks | `MsgId::notice(kind)`, the kind XORed into the 32-bit ID's lowest byte |
 | `tables/records.rs` `CONFIRMED`, `ABSENT`, `last_handed` (record 56 B) | one two-bit notice in `flags`, moving forward only; `last_handed` goes, the record stays 48 B |
 | `send_queue.rs` `CONFIRM_MARK` as `dst_id` and the form in `lat` | `Message.notice` |
 | `confirm_heard`: admission at count 0, refused with one ban | the same admission; the refusal tells the wait the line gives, as any |
@@ -892,8 +887,6 @@ Notices. The link and payload versions come from the crates' constants.
 
 - The delivery queue's stale rule: `tables/delivery.rs:294-343` in part, its two tests
   (`:461`, `:488`), `relay/reboot.rs:342-348`, the doc at `tables/delivery.rs:1-12`.
-- The re-encoding of `dst_pos`: `send_queue.rs:150`, the `Position` in `Queued`,
-  `Held`, `Data`, `Message`, and `get_pos` for DATA.
 - 13 and 14 among the reserved kinds (`wire.rs:710`, the test at `wire.rs:1464`).
 - `Record::arrived` and its name everywhere.
 - In the app: `OutText.replaced`; Send again's whole new text with new `sent`
@@ -907,7 +900,7 @@ Notices. The link and payload versions come from the crates' constants.
 | the air's format, `wire.rs:35`; the test byte of D208 0x22 → 0x23 (`wire.rs:1578-1601`, `tests/formats.rs:19`) | 1 → 2 | the interface commit, which brings the frame and the ask |
 | what an install keeps, `bark-node/src/tables.rs:27` | 4 → 5 | part A's commit that keeps the records' notices and the notice pages |
 | a kept page, `bark-node/src/carry.rs:61` | 1 → 2 | the same commit |
-| the link and `oldest`, `bark-link/src/lib.rs:18`; the app's `link.dart:12` | 4 → 5 | part B's commit adding Notices to the table; part C's commit reading it |
+| the link and `oldest`, `bark-link/src/lib.rs:18`; the app's `link.dart:12` | 4 → 5 | part B's commit adding Notices and Send's ask to the table; part C's commit using them |
 | the payload, `bark-app-layer/src/lib.rs:39`, `app_layer.dart:21` | 2 → 3 | part C's first commit, both languages and the vectors together |
 | `contacts.json`, `contacts.dart:301` | 2 → 3 | the same commit, with the migration |
 | `bark.json`, `message_file.dart:76` | 6 → 7 | part C's commit of the attempts |
@@ -920,18 +913,19 @@ The image version and the app's build rise with the release, not here.
 merged; the parts branch from it. It changes types and call sites and no behaviour but
 the bits kept:
 
-- `bark-proto`: `DstPos` through `Data`, `Message`, `Queued`, `Held`, `MsgId::of`;
+- `bark-proto`: `ask` through `Data`, `Message`, `Queued`, `Held`, the first byte's codec;
   `NoticeKind`, `Notice`, `Packet::Notice` and its codec, `FORMAT` 2; `MsgId::notice`;
-  `AppEvent::Notice`, `AppCommand::Send.dst_pos: DstPos`, `Trace::NoticeBegun`; a
+  `AppEvent::Notice`, `AppCommand::Send.ask`, `Trace::NoticeBegun`; a
   `Packet::Notice` arm in `relay.rs` that ignores it.
-- `bark-node` `Outgoing.dst_pos`, `carry.rs` writing the `DstPos` bytes; `bark-driver`;
-  `bark_link::Send`; every call site in `bark-sim`, `bark-fw`, `bark-cli`, the ask clear.
+- `bark-node` `Outgoing.ask`; `bark-driver`; every call site in `bark-sim`, `bark-fw`,
+  `bark-cli`, the ask clear. `carry.rs` keeps no ask until part A's layout 2, and
+  `bark_link::Send` gains its byte in part B with the link version: nothing asks before.
 
 The contract the parts build on, stated there and in the specification:
 
 | | |
 |---|---|
-| `AppCommand::Send { dst_pos: DstPos, dst_id, payload, tag }` | the ask is `dst_pos.asks()` |
+| `AppCommand::Send { dst_pos, dst_id, payload, ask, tag }` | `dst_pos` a position; `ask` whether the message asks for notices |
 | `AppEvent::Notice { msg_id: MsgId, kind: NoticeKind, tag }` | at most once per kind per message, arrived never followed by not there |
 | Notices, `28bc0012-…` | `msg_id(4) kind(1)` × up to 48, newest first, kind 13 or 14 |
 | the plaintext's flags | bit 0 address, bit 1 greater, bits 2-4 attempt, 5-7 zero; payload version 3 |
@@ -957,10 +951,9 @@ place is named.
 
 | rule | test |
 |---|---|
-| the frame: 21 B, both kinds, 19.52 ms and 253.76 ms; rejected at another length, `home` 13-15, another format; 13 and 14 not reserved, 18 reserved | `wire.rs` tests, the `round_trip` list and `reserved` |
-| the ask kept: decode then encode, through `Message`, `Queued::message`, a held page, `Send` | `wire.rs`, `send_queue.rs`, `tables/delivery.rs`, `bark-node/src/carry.rs`, `bark-link` tests; `MsgId::of` differs with the ask (`ids.rs` `every_field_counts`) |
-| every rule reading a position ignores the ask | a route test: the same search with and without the ask, the same hops |
-| the notice's ID: XOR by byte, its own inverse, three IDs apart | `ids.rs` |
+| the frame: 21 B, both kinds, 19.52 ms and 253.76 ms; rejected at another length, `home` 13-15, another format; 13 and 14 not reserved, 18 and 31 reserved; a frame from node to node with the ask set rejected | `wire.rs` tests, the `round_trip` list and `reserved` |
+| the ask kept: decode then encode, through `Message`, `Queued::message`, a kept page of each form, `Send`; passed on unchanged by a forward, a return, a delivery; the message ID the same with either ask | `wire.rs`, `send_queue.rs`, `tables/delivery.rs`, `bark-node/src/carry.rs`, `bark-link` tests; a line of relays; `ids.rs` |
+| the notice's ID: the kind in the lowest byte, its own inverse, three IDs apart, the top 16 bits unchanged | `ids.rs` |
 | the record: done; notice forward only; kept | `tables/records.rs` |
 | an arrived notice goes hop by hop to the origin, once, `AppEvent::Notice` with the tag | a line of four relays |
 | no ask: nothing anywhere | the same line |
@@ -1035,12 +1028,11 @@ the tooltips, the help, three languages).
 
 ### 6. Risks
 
-1. **Where the code re-encodes `dst_pos`**, which loses the ask and so changes the
-   message's ID: `send_queue.rs:150`, `tables/delivery.rs:150` (`Queued::message`
-   through `Message::new`), `bark-node/src/carry.rs:97`, `:181` (the page's ID check
-   then refuses it: a message silently gone after an install), `bark-link`
-   `Send::decode` (the node would name another ID than the app's in Given back and
-   Notices). `DstPos` removes the cause; the tests above prove each.
+1. **Where the code builds a message from another**, which must carry the ask, as the
+   ID no longer checks it: `tables/delivery.rs:150` (`Queued::message` through
+   `Message::new`), the return and the delivery built from a queued message, `reboot.rs`
+   `held`/`put_back`, `bark-node/src/carry.rs`. A lost ask is silent: the message then
+   asks for nothing. The tests above prove each.
 2. **What assumes the delivery queue keeps stale messages**: `places`, `room_at`,
    `make_room` (`tables/delivery.rs:294-334`); the set-aside message's wake-up
    (`forward.rs:1913` `room_for`, `relay/delivery.rs:351` `feed_wakeup`), which now waits
@@ -1063,7 +1055,7 @@ the tooltips, the help, three languages).
 7. **RAM and stack**: Notices take 2 160 B of static RAM, so the stack falls from
    45 432 B to about 43 270 B against its floor of 24 576 B (`core-interface.md`,
    Memory; `bark-fw/README.md`, "Tasks and the stack"); the core's tables keep their
-   sizes if `DstPos` and the kind fit `Message`'s and `Queued`'s padding, else
+   sizes if the ask and the kind fit `Message`'s and `Queued`'s padding, else
    `Outgoing` grows 8 B, 103 entries, 824 B. `notice::heard` holds a `Take` as
    `forward.rs:1024` `data` does, so the deepest step is unchanged.
 8. **Image size**: 33 of the budget's 40 blocks (`docs/status.md`, 2026-12-16), a block
@@ -1092,8 +1084,6 @@ The list under "The pages people read" holds, with these added:
   Notices characteristic among the phone link's values, the static RAM and stack
   figures once measured.
 - `bark-cli/README.md`: the `notice` lines of `messages`.
-- `docs/core-interface.md`: `AppCommand::Send` carries the ask in `dst_pos` as a
-  `DstPos`, as "Gaps" below says.
 
 ### Gaps found in planning
 
@@ -1106,7 +1096,8 @@ The list under "The pages people read" holds, with these added:
   rule needs the stored contacts marked as reading 3, which raises it from 2 to 3.
 - **`core-interface.md`** says the ask is "the lowest bit of `dst_pos`" given to
   `AppCommand::Send`, where the core's `Position` cannot hold it: it should say the
-  command carries `dst_pos` as the wire bytes, ask included.
+  command carries `dst_pos` as the wire bytes, ask included. (Moot since 2026-12-19: the
+  ask is a field of its own.)
 
 
 ### Step 4: gaps found by the plan
@@ -1117,5 +1108,41 @@ Corrected in the specification on 2026-12-18:
 |---|---|
 | a home whose summary says another version was not fetched from until it says 3, which no fetch could end | dropped: the app fetches whatever the last summary said and drops a summary it cannot read as any unreadable payload (phone-link "The payload", Forms) |
 | `contacts.json` missing from the versions | 2 → 3 with the migration, in "Versions"; phone-link says what the app does with a card of another version. The line in the conversation: "Their app is too old to read your messages. You can write once they update." |
-| `core-interface.md` gave the ask as a bit of a position type that cannot hold it | `AppCommand::Send` carries the destination position as the wire's 7 bytes, the ask in it |
+| `core-interface.md` gave the ask as a bit of a position type that cannot hold it | `AppCommand::Send` carries the destination position as the wire's 7 bytes, the ask in it; since 2026-12-19 a field `ask` of its own |
 | pages to change when built | the list of step 4, "7. Pages to change when built", is the one list; "The pages people read" refers to it |
+
+## Two formats made plainer, 2026-12-19
+
+The owner approved two changes to D316 on 2026-12-19, both to formats not yet built. Step
+1's rows, the versions and the code's plan above are amended in place.
+
+| | how it was | how it is |
+|---|---|---|
+| the ask | the lowest bit of DATA's `dst_pos`, hashed into the message ID | bit 5 of DATA's first byte, `00ak kkkk`: `a` the ask; `kkkkk`, `aux`, 0 to 12 a message and the sender's channel, 13 to 31 a frame from node to node of that kind, with `a` 0, else rejected as a reserved kind is; 18 to 31 reserved. Every node that sends the message on writes the ask as it received it, beside its own channel; a node never sets or clears it |
+| a position | the low five bits zero and ignored, but in DATA's `dst_pos` | the low five bits zero and ignored, everywhere |
+| the message ID | a hash of `dst_pos ‖ dst_id ‖ payload`, the ask among those bytes | the same bytes, the ask not among them, as before D316 |
+| where a node keeps the ask | in the message's bytes | beside each copy it may send: the send queue, the delivery queue, a kept page. A record needs none: every node that begins a notice holds the copy it hands over or drops. The kept page has no spare byte, so its form, two bits of `AT` that layout 2 gives anyway, takes four values: a message, a message that asks, an arrived notice, a not-there notice |
+| Send on the phone link | dst_pos(7) dst_id(6) payload, the ask in `dst_pos` | ask(1) dst_pos(7) dst_id(6) payload, 14 to 238 bytes, within link version 5 |
+| a notice's own ID | the long ID with each of its six bytes XORed with the kind | the long ID with the kind XORed into the lowest byte of the 32-bit message ID; the top 16 bits unchanged |
+
+**Why.** A field means one thing (`AGENTS.md`, "Design"): a position that is sometimes a
+flag is not only a position, and every type that held one had to carry seven opaque
+bytes so as not to lose the flag, with four places in the code that would have lost it
+(the plan's former first risk). In the first byte the ask costs nothing either: every
+node writes that byte afresh for its channel, and frames from node to node keep 13 to 17,
+the piece's byte, 15, unchanged, and heartbeat bytes, the bench's among them, are not
+DATA. The first byte's kinds shrink from 46 reserved to 14. A notice's ID needs only to
+differ from its message's and from the other kind's in the 32 bits an ACK carries, as an
+ACK carries only the ID, and a notice and a return of the same message may be owed an ACK
+by the same neighbour at once; one byte does that, and it is the simplest form.
+
+What follows: a node that holds a message keeps the ask it received with it. An honest
+network never sends one message with both values, so nothing is said of a copy that
+comes with the other. The byte counts stay: NOTICE 21, DATA 29 + payload, the payload at
+most 224.
+
+Changed on 2026-12-19: `docs/protocol.md` "Hand-over" (step 3), "Notices" (the ask; the
+ID), "Packet formats" (the first byte, frames from node to node, Rejected, DATA's layout,
+the message ID), "Positions on the wire"; `docs/phone-link.md` (Send, Notices);
+`docs/core-interface.md` (`AppCommand::Send`, `held`); `docs/node.md` (the kept pages);
+`docs/roadmap.md` D316.

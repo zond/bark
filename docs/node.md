@@ -350,7 +350,8 @@ sends a stop, which releases both lines whatever SCL does.
 A reboot the node asks for, into a new image gathered over the mesh or
 staged by a phone, or into the image it runs at a phone's ask, keeps
 more, in the external flash: what the node holds, a page for each
-message or notice, pages of layout 2, as a notice's page marks its kind,
+message or notice, pages of layout 2, as a page marks whether its
+message asks for notices, or its notice's kind,
 and its tables, the records' notices among
 them, with each paired phone's tag and its give-back not yet read,
 a relay's slots, and the clock chip's reading

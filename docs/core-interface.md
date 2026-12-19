@@ -177,9 +177,8 @@ the store, `Action::Store` and
 
 `AppCommand::Send` originates a message to `(dst_pos, dst_id)` with an opaque payload of
 at most 224 bytes (§7) and a one-byte `tag`, which of the application's senders it is
-from: a phone, the mailbox, whatever the driver tells apart. It carries the destination
-position as the wire's 7 bytes, with the ask in its lowest bit, which asks for notices; the
-core sends and hashes them as given and never sets the ask (spec "Positions on the wire",
+from: a phone, the mailbox, whatever the driver tells apart, and `ask`, whether the message
+asks for notices, which the core carries in every DATA of the message as given (spec
 "Notices"). The core never reads the tag;
 the message's record keeps it at the origin (spec "Message records") and hands it back
 with the message, so a give-back that comes minutes later reaches the sender that sent it.
@@ -499,11 +498,12 @@ the pieces carry no bytes and a block decodes when its count of distinct pieces 
   way, at most 72 ms from the close, so that a message it confirms is not placed
   twice. DATA the node answers as at any time throughout.
   `held(now)` is every message the node then holds, each once, as `Held { dst_pos, dst_id,
-  payload, hops, wrong, at }`: the same message after the reboot, as its long ID,
-  `Held::msg_id()`, is `MsgId::of` the three, the counts it goes on from, and in `at` where it was, the application's own,
+  payload, ask, hops, wrong, at }`: the same message after the reboot, as its long ID,
+  `Held::msg_id()`, is `MsgId::of` the three, its ask, the counts it goes on from, and in `at` where it was, the application's own,
   a forward with its parent and its place in the send queue, or a message in the delivery
   queue or the inbox with its age, a return held for a sleepy parent with that parent
-  (spec "Return to parent"). `remembered(now)` is the neighbour table and the
+  (spec "Return to parent"); a notice queued or held for a sleepy parent is a `Held` too,
+  with its kind and its parent (spec "Notices"). `remembered(now)` is the neighbour table and the
   message records as `Kept` entries in the core's own encoding, and `kept_slot(now)` a relay's
   first slot strictly after `now` as `KeptSlot { after, channel }`, `after` the time from
   `now` to it, rounded up, a slot still pending at `now`, held by the close or late on a
