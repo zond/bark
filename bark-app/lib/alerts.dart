@@ -34,6 +34,16 @@ abstract interface class Notifier {
   /// What a wake runs: the phone is kept awake until its future ends.
   void onWake(Future<void> Function() woken);
 
+  /// Has the phone report `w`'s node while the bits in its second
+  /// advertisement that `w.bit` sets are set, and calls [onSignal]'s
+  /// function then; null for none. A later call replaces it. Only while
+  /// the app runs in the background ([hold]).
+  Future<void> watch(Watched? w);
+
+  /// What a report runs, with the device that sent it: the phone is kept
+  /// awake until its future ends.
+  void onSignal(Future<void> Function(String device) signalled);
+
   /// The app starts with the phone, without a window, under a
   /// notification of `held` until it runs; for null it does not.
   Future<void> atBoot(Held? held);
@@ -142,7 +152,16 @@ class NoNotifier implements Notifier {
   Future<void> wakeIn(Duration? after) async {}
   @override
   void onWake(Future<void> Function() woken) {}
+  @override
+  Future<void> watch(Watched? w) async {}
+  @override
+  void onSignal(Future<void> Function(String device) signalled) {}
 }
+
+/// A public node the phone uses as a guest, by its device, and the bit of
+/// the person's recipient tag there in its guests' bits, under the public
+/// node's UUID (`link.dart`, `guestBit`).
+typedef Watched = ({String device, String uuid, Uint8List bit});
 
 /// Decides what to notify: each new text, unless its thread is in front
 /// of the person, collected per contact until they open the thread. A

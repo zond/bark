@@ -55,11 +55,15 @@ class Links extends ChangeNotifier {
   /// errand carries.
   final bool Function() fetchDue;
 
+  /// Time since the phone booted, sleep included ([AppModel.mono]).
+  final Duration Function() mono;
+
   Links({
     required this.session,
     required this.me,
     required this.installs,
     required this.now,
+    required this.mono,
     required this.updating,
     required this.sendFetch,
     required this.fetchDue,
@@ -325,7 +329,10 @@ class Links extends ChangeNotifier {
       room: session.node?.room,
     );
     final served = session.receiving.guestRead;
-    if (served) r.ringReadAt = now();
+    if (served) {
+      r.ringReadAt = now();
+      r.ringReadBoot = mono();
+    }
     if (!errand) return served;
     final link = session.link;
     await sendFetch();
@@ -709,6 +716,7 @@ class Links extends ChangeNotifier {
     missed: _missed,
     busy: !settled,
     toSend: session.sending.toSend || fetchDue(),
+    signalled: _signalled,
     scannedAt: _scanned,
     droppedAt: _dropped,
     heard: heard,
@@ -989,6 +997,49 @@ class Links extends ChangeNotifier {
   bool get tappedGuest {
     final l = _linkNow;
     return l != null && l.guest && l.byTap;
+  }
+
+  /// The public node the search keeps as the guest's between errands,
+  /// while it runs: the one whose signal the phone watches for ([watched]).
+  String? get errandNode => searchOn && bluetoothOn ? nodes.guest : null;
+
+  /// The node [errandNode] names and its device, once a scan has heard it:
+  /// what the phone has its Bluetooth chip watch for (spec "Phone link",
+  /// Public nodes, The guests' bits).
+  ({String name, String device})? get watched {
+    final g = errandNode;
+    final d = g == null ? null : nodes[g]?.heard?.deviceId;
+    return d == null ? null : (name: g!, device: d);
+  }
+
+  /// How long after a link of the phone's own read a public node's ring
+  /// a signal from it is passed over: the 30 s a guest's link lasts (spec
+  /// "Phone link", Public nodes, The guests' bits). A bit stays up 60 s
+  /// after what raised it, and a phone that reads while it is up would
+  /// otherwise link again at once for what it has just read.
+  static const signalQuiet = Duration(seconds: 30);
+
+  /// The node signalled while its errand is due for it.
+  String? _signalled;
+
+  /// The phone heard `device`, the node it uses as a guest, say that
+  /// something came for the person: an errand there at once, unless a link
+  /// of its own read the node's ring within [signalQuiet], or one is up or
+  /// being made, whose read is yet to come. Completes once the errand is
+  /// done, which the caller holds the phone awake for.
+  Future<void> signalled(String device) async {
+    final w = watched;
+    if (w == null || w.device != device || _signalled != null) return;
+    if (session.connected || connecting) return;
+    final read = nodes[w.name]?.ringReadBoot;
+    if (read != null && mono() - read < signalQuiet) return;
+    session.note('Signal from ${w.name}');
+    _signalled = w.name;
+    try {
+      await roundNow();
+    } finally {
+      _signalled = null;
+    }
   }
 
   /// The record of [guestNode], once an errand there has read it, for

@@ -174,6 +174,11 @@ class Situation {
   /// Messages wait on the phone to be sent, a fetch due among them.
   final bool toSend;
 
+  /// The public node in use as the guest's, by name, when its second
+  /// advertisement says that something came for the person there (spec
+  /// "Phone link", Public nodes, The guests' bits): its errand is due.
+  final String? signalled;
+
   /// When the search last started a scan.
   final DateTime? scannedAt;
 
@@ -200,6 +205,7 @@ class Situation {
     this.missed = 0,
     this.busy = false,
     this.toSend = false,
+    this.signalled,
     this.scannedAt,
     this.droppedAt,
     this.heard,
@@ -463,9 +469,10 @@ String? _stopAt(Situation s) {
 }
 
 /// Whether a public node is due a guest's errand: something waits to be
-/// sent, or its ring has not been read for [guestCheck].
+/// sent, it signalled something for the person, or its ring has not been
+/// read for [guestCheck].
 bool _errandDue(Situation s, String node) {
-  if (s.toSend) return true;
+  if (s.toSend || s.signalled == node) return true;
   final at = s.nodes[node]?.ringReadAt;
   return at == null || s.now.difference(at) >= guestCheck;
 }

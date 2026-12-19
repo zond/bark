@@ -267,6 +267,22 @@ List<int> _be32(int v) => [
 /// The advertised name: `bark-` and the ID's twelve hex digits.
 String nodeName(List<int> id) => 'bark-${hex(id)}';
 
+/// The ID a node's advertised name holds; null for a name not a node's.
+Uint8List? nodeIdOf(String name) {
+  final m = RegExp(r'^bark-([0-9a-f]{12})$').firstMatch(name);
+  return m == null ? null : parseHex(m[1]!);
+}
+
+/// The guests' bits a public node sends after its UUID in the Service Data
+/// of its second advertisement, with only the bit of recipient tag `tag`
+/// set: bit b mod 8, from the least significant, of byte b / 8, b the tag
+/// mod 64 (spec "Phone link", Public nodes, The guests' bits). The phone's
+/// filter takes this as both the data and its mask.
+Uint8List guestBit(int tag) {
+  final b = tag % 64;
+  return Uint8List(8)..[b ~/ 8] = 1 << (b % 8);
+}
+
 /// A node's name as a person sees it: its ID in capitals, as the node's
 /// own screen shows it, `ID FA4E00000001`; a name not a node's as it is.
 String shownName(String name) {

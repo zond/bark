@@ -49,7 +49,8 @@ class WakeReceiver : BroadcastReceiver() {
         // with the link's set-up. A connect that fails ends within it
         // too, as Android gives up after 30 s. On a link up, the write
         // alone takes at most the ATT timeout of 30 s (Core
-        // Specification, Vol 3, Part F, 3.3.3).
-        private const val HOLD_MS = 60_000L
+        // Specification, Vol 3, Part F, 3.3.3). A signal's errand
+        // (SignalReceiver) is such a round too.
+        const val HOLD_MS = 60_000L
     }
 }

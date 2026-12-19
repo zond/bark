@@ -103,6 +103,10 @@ class FakeNotifier implements Notifier {
   Future<void> wakeIn(Duration? after) async {}
   @override
   void onWake(Future<void> Function() woken) {}
+  @override
+  Future<void> watch(Watched? w) async {}
+  @override
+  void onSignal(Future<void> Function(String device) signalled) {}
 }
 
 void main() {

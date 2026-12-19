@@ -242,6 +242,19 @@ void main() {
     );
   });
 
+  // "with b = t mod 64, the bit of tag t is bit b mod 8, counted from the
+  // least significant, of byte b / 8 ... Tag 0x25 alone:
+  // `00 00 00 00 20 00 00 00`" (spec "Phone link", Public nodes, The
+  // guests' bits).
+  test('the guests\' bits: one bit for each tag modulo 64', () {
+    expect(guestBit(0x25), [0, 0, 0, 0, 0x20, 0, 0, 0]);
+    expect(guestBit(0x25 + 64), guestBit(0x25));
+    expect(guestBit(0), [1, 0, 0, 0, 0, 0, 0, 0]);
+    expect(guestBit(255), [0, 0, 0, 0, 0, 0, 0, 0x80]);
+    expect(nodeIdOf('bark-fa4e00000001'), [0xfa, 0x4e, 0, 0, 0, 1]);
+    expect(nodeIdOf('aa:bb:cc:dd:ee:ff'), isNull);
+  });
+
   test('given back: an ID, a wait and why', () {
     expect(const GivenBack(0x357b6010, 200, Why.busy).encode(), [
       0x35, 0x7b, 0x60, 0x10, 0, 200, 0, //
