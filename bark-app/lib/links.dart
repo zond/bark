@@ -46,9 +46,14 @@ class Links extends ChangeNotifier {
   /// closing it would cut it.
   final bool Function() updating;
 
-  /// Sends the fetch the person asked for while no node was linked
-  /// ([Mailbox.sendQueuedFetch]), which a guest's errand waits for.
-  final Future<void> Function() sendQueuedFetch;
+  /// Sends a fetch that waits for a node: one the person asked for while
+  /// none was linked, or one the app makes by itself ([Mailbox.sendFetch]),
+  /// which a guest's errand waits for.
+  final Future<void> Function() sendFetch;
+
+  /// The rules call for a fetch ([Mailbox.fetchDue]), which the next
+  /// errand carries.
+  final bool Function() fetchDue;
 
   Links({
     required this.session,
@@ -56,7 +61,8 @@ class Links extends ChangeNotifier {
     required this.installs,
     required this.now,
     required this.updating,
-    required this.sendQueuedFetch,
+    required this.sendFetch,
+    required this.fetchDue,
     Future<bool> Function()? bluetoothAllowed,
     Future<void> Function()? requestBluetooth,
   }) : _bluetoothAllowed = bluetoothAllowed ?? UniversalBle.hasPermissions,
@@ -293,10 +299,10 @@ class Links extends ChangeNotifier {
   /// `errand` but the person's tap, the link stays until it ends. A bond
   /// Android holds with the node goes first ([_forgetBond]): a guest's
   /// link is never made over one; where Android keeps it, [BondKept].
-  Future<void> _connectGuest(FoundNode n, {bool errand = true}) async {
+  Future<bool> _connectGuest(FoundNode n, {bool errand = true}) async {
     if (!await _forgetBond(n.name, n.deviceId)) throw BondKept(n.name);
     // A connect of the person's that came meanwhile goes first.
-    if (errand && _tapHeld) return;
+    if (errand && _tapHeld) return false;
     final r = nodes.of(n.name);
     if (r.unseen && !await seen(n.deviceId)) throw NotSeen(shownName(n.name));
     r.unseen = false;
@@ -305,25 +311,28 @@ class Links extends ChangeNotifier {
       await stopScan();
       return BleLink.connect(n.deviceId, name: n.name, guest: true);
     }, guest: true);
-    if (!session.connected || !session.guest) return;
+    if (!session.connected || !session.guest) return false;
     // Linked, it is in reach now.
     nodes.heard(n, now());
     // The search's errand node is the one the phone uses as a guest
     // between errands; a link the person made by a tap is theirs alone.
     nodes.guest = errand ? n.name : null;
+    if (errand) _guestLeft = null;
     r.asGuest = (
       address: session.address,
       homeable: canBeHome(session.status, session.node),
       flashFails: session.node?.flashFails ?? false,
       room: session.node?.room,
     );
-    if (session.receiving.guestRead) r.ringReadAt = now();
-    if (!errand) return;
+    final served = session.receiving.guestRead;
+    if (served) r.ringReadAt = now();
+    if (!errand) return served;
     final link = session.link;
-    await sendQueuedFetch();
+    await sendFetch();
     await _sent();
     // Only the errand's own link: a tap may have replaced it meanwhile.
     if (session.connected && session.link == link) await session.disconnect();
+    return served;
   }
 
   /// Completes once nothing waits to be offered to the node, or the link
@@ -446,19 +455,21 @@ class Links extends ChangeNotifier {
     await stop;
   }
 
-  /// Connects to the public node the search found, as a guest; a failure
-  /// waits for the next round, which takes the strongest again. Nothing
-  /// while a connect of the person's is under way ([_byTap]).
-  Future<void> _connectPublic(FoundNode n) async {
-    if (connecting) return;
+  /// Connects to the public node the search found, as a guest; whether
+  /// the node served the errand, its ring read. A failure waits for the
+  /// next round. Nothing while a connect of the person's is under way
+  /// ([_byTap]).
+  Future<bool> _connectPublic(FoundNode n) async {
+    if (connecting) return false;
     session.note(
       'Found public ${n.name}, ${n.rssi ?? '?'} dBm, connecting '
       '${session.sending.toSend ? 'to send' : 'for mail'}',
     );
     try {
-      await _connectGuest(n);
+      return await _connectGuest(n);
     } catch (e) {
       session.note('Connecting to ${n.name} failed: $e');
+      return false;
     }
   }
 
@@ -640,8 +651,12 @@ class Links extends ChangeNotifier {
   Mode _mode = Mode.idle;
 
   /// The search's rounds in a row that have reached none of the paired
-  /// nodes.
+  /// nodes, and that have missed the public node in use ([missesGuest]).
   int _missed = 0;
+  int _guestMissed = 0;
+
+  /// The public node last given up as the guest's ([Situation.left]).
+  String? _guestLeft;
 
   /// When the search last started a scan, a round's or a look-around's.
   DateTime? _scanned;
@@ -684,13 +699,16 @@ class Links extends ChangeNotifier {
     home: homeName,
     nodes: nodes.records,
     link: _linkNow,
+    guest: nodes.guest,
+    guestMissed: _guestMissed,
+    left: _guestLeft,
     linking: connecting || _unpairing,
     radio: bluetoothAllowed && bluetoothOn && !scanning,
     stopped: session.file.stopped,
     awaited: installs.awaited,
     missed: _missed,
     busy: !settled,
-    toSend: session.sending.toSend,
+    toSend: session.sending.toSend || fetchDue(),
     scannedAt: _scanned,
     droppedAt: _dropped,
     heard: heard,
@@ -739,6 +757,8 @@ class Links extends ChangeNotifier {
       List<FoundNode>? heard;
       while (_searchStarted) {
         if (_wake.isCompleted) _wake = Completer<void>();
+        // The node of an errand this round that it did not serve.
+        String? unserved;
         var s = situation(heard: heard);
         var d = decide(s);
         if (d case GiveUp(:final node)) {
@@ -754,13 +774,17 @@ class Links extends ChangeNotifier {
             if (s.heard != null) _scanned = null;
             return;
           case Wait(:final wait):
+            _roundOver();
             await _sleep(wait);
           case Listen(:final until):
+            _roundOver();
+            _roundAnswers = _roundAsked;
+            _roundAsked = null;
             heard = await _listenRound(until);
           case Connect(:final node):
             await _connectFound(node);
           case Errand(:final node):
-            await _connectPublic(node);
+            if (!await _connectPublic(node)) unserved = node.name;
           case MoveHome(:final node):
             session.note(
               'Heard ${node.name}, ${node.rssi ?? '?'} dBm: moving to it',
@@ -770,11 +794,40 @@ class Links extends ChangeNotifier {
             throw StateError('decided to give up twice');
         }
         if (!_searchStarted) return;
-        if (s.heard case final round?) _roundDone(round, s);
+        if (s.heard case final round?) _roundDone(round, s, unserved);
       }
     } finally {
       _searching = false;
+      _roundOver();
+      _roundAsked?.complete();
+      _roundAsked = null;
     }
+  }
+
+  /// The rounds asked for ([roundNow]): those the next round to start
+  /// answers, and those the round under way answers once it, and the
+  /// errand or connection it went on, is done.
+  Completer<void>? _roundAsked;
+  Completer<void>? _roundAnswers;
+
+  void _roundOver() {
+    _roundAnswers?.complete();
+    _roundAnswers = null;
+  }
+
+  /// A round as soon as the search may scan, for a wake of the phone, in
+  /// which the search's timers did not run (`Mailbox.woken`); completes
+  /// once it, and the errand it went on, is done, and at once when the
+  /// search runs no rounds.
+  Future<void> roundNow() {
+    if (!_searchStarted || modeOf(situation()) != Mode.rounds) {
+      return Future.value();
+    }
+    final c = _roundAsked ??= Completer<void>();
+    // A scan under way is cut short by nothing; a wait is.
+    if (_round == null && !_wake.isCompleted) _wake.complete();
+    _search();
+    return c.future;
   }
 
   /// Waits `d`, or until [_wake] completes.
@@ -804,12 +857,22 @@ class Links extends ChangeNotifier {
 
   /// What the round that heard `heard`, decided on in `s`, leaves behind:
   /// a miss of the paired nodes where it left the phone on none of them
-  /// ([countsMiss]), and the public node in use no longer, once a round
-  /// does not hear it.
-  void _roundDone(List<FoundNode> heard, Situation s) {
+  /// ([countsMiss]), and a miss of the public node in use, which [ownGone]
+  /// in a row give up: not heard so that it could be chosen
+  /// ([missesGuest]), or its errand, `unserved` there, not served, as by a
+  /// node that advertises and never takes the link, or has another guest.
+  void _roundDone(List<FoundNode> heard, Situation s, String? unserved) {
     _lastRound = heard;
-    final g = nodes.guest;
-    if (g != null && !heard.any((h) => h.name == g)) nodes.guest = null;
+    final missed = missesGuest(s) || (unserved != null && unserved == s.guest);
+    // An errand of this round may have taken another node already.
+    if (nodes.guest != s.guest || !missed) {
+      _guestMissed = 0;
+    } else if (++_guestMissed >= ownGone) {
+      session.note('Not reached ${s.guest} in $ownGone rounds: out of reach');
+      _guestLeft = s.guest;
+      nodes.guest = null;
+      _guestMissed = 0;
+    }
     if (!countsMiss(s) || (session.connected && !session.guest)) return;
     _missed++;
     if (_missed == ownGone) {
@@ -851,6 +914,8 @@ class Links extends ChangeNotifier {
   void _roundsAfresh() {
     if (ownAway) session.note('Back on a paired node');
     _missed = 0;
+    _guestMissed = 0;
+    _guestLeft = null;
     nodes.guest = null;
   }
 

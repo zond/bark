@@ -162,7 +162,7 @@
   "receivedFirst": "First message",
   "receivedFirstHelp": "Anyone with your card could have sent a first message, so this one is not proven to be theirs.",
   "receivedMailbox": "From your mailbox",
-  "receivedMailboxHelp": "It waited at your home node and came when you fetched your mail.",
+  "receivedMailboxHelp": "It waited at your home node, which sent it on to you.",
   "receivedParts": "Parts",
   "receivedPartsHelp": "A long text comes in parts, in any order. Italics stand for a part not yet here.",
   "receivedTime": "The time",
@@ -210,19 +210,23 @@
   "@commonBluetoothSettingsFailed": {
     "placeholders": {"error": {"type": "String"}}
   },
-  "commonFetchQueued": "Fetch waits for a node",
-  "commonFetchWaiting": "Waiting for your home node to answer, {wait} at most",
-  "@commonFetchWaiting": {
+  "homeCheckWaiting": "Waiting for your home node to answer, {wait} at most",
+  "@homeCheckWaiting": {
+    "description": "A line under Home node, by homeCheck, while the home's answer to the latest fetch, the app's own or the person's, is awaited: at most this long.",
     "placeholders": {"wait": {"type": "String", "example": "0:42"}}
   },
-  "commonFetchToGo": "Your fetch waits to be sent",
-  "@commonFetchToGo": {
-    "description": "The fetch button's tooltip while a fetch is queued and the node has not taken it yet: no node is connected, or the network gave it back to go again."
+  "homeCheckToGo": "Waiting to ask your home",
+  "@homeCheckToGo": {
+    "description": "A line under Home node, by homeCheck, while a fetch waits for the node to take it: the node is busy, or the network gave it back to go again."
   },
-  "commonFetch": "Fetch my mail",
-  "commonFetchFailed": "Fetching failed: {error}",
-  "@commonFetchFailed": {
-    "placeholders": {"error": {"type": "String"}}
+  "homeCheckOtherToGo": "Waiting to ask {node}",
+  "@homeCheckOtherToGo": {
+    "description": "A line under Home node, by homeCheck, while a fetch to another node, a home being tried or one being left, waits for the node to take it.",
+    "placeholders": {"node": {"type": "String", "example": "ID FA4E00000001"}}
+  },
+  "homeCheck": "Check now",
+  "@homeCheck": {
+    "description": "A button under Home node, away from the home: fetch the mail at once, beside the fetches the app makes by itself."
   },
   "commonCardNoHome": "Your card changed: no home",
   "commonCardNewHome": "Your card changed: new home address",
@@ -380,9 +384,9 @@
   "connectionAtHome": "Your home. The phone stays linked while it is in reach, so texts come at once, also with the screen off. It always goes to your home first.",
   "connectionPaired": "A node you are paired with. The phone stays linked while it is in reach.",
   "connectionPairedNoHome": "With no home, your card names this node while you use it.",
-  "connectionPairedHome": "Texts to you wait at your home; Fetch my mail brings them here.",
+  "connectionPairedHome": "Texts to you come here from your home by themselves, about ten minutes after you stop somewhere.",
   "@connectionPairedHome": {
-    "description": "Fetch my mail is the button commonFetch."
+    "description": "Help on the line that says the phone is on a paired node that is not the home."
   },
   "connectionMovesHome": "When your home is in reach, the phone moves to it within a minute.",
   "connectionTappedGuest": "Someone else's public node, which you chose. It serves one guest at a time and ends a guest's link after 30 seconds; then the phone chooses a node itself.",
@@ -399,7 +403,10 @@
   "@notifyTextsArrive": {
     "description": "The body of the notification that keeps the app running while it is on a node."
   },
-  "notifyChecksMinute": "Checks for texts about once a minute",
+  "notifyChecks": "Checks for texts every 1 to 10 minutes",
+  "@notifyChecks": {
+    "description": "Under the title that says the phone uses a public node as a guest, with no link up: an errand about once a minute with the screen on, about every ten minutes with it off."
+  },
   "notifyOutInReach": "Texts waiting go out once it is in reach",
   "@notifyOutInReach": {
     "description": "Under the title that says which node the phone looks for: it is that node."
@@ -468,32 +475,6 @@
   "threadPartsOf": "{here} of {total}",
   "@threadPartsOf": {
     "placeholders": {"here": {"type": "int"}, "total": {"type": "int"}}
-  },
-  "threadSendTo": "Send to",
-  "@threadSendTo": {
-    "description": "The title of the choice where a text goes."
-  },
-  "threadLastSeenThere": "Last seen there {ago}",
-  "@threadLastSeenThere": {
-    "description": "{ago} is how long ago, such as timeMinutesAgo.",
-    "placeholders": {"ago": {"type": "String"}}
-  },
-  "threadWhereWas": "Where {name} was {ago}",
-  "@threadWhereWas": {
-    "description": "Send the text to where the contact last was. {ago} is how long ago, such as timeMinutesAgo.",
-    "placeholders": {"name": {"type": "String"}, "ago": {"type": "String"}}
-  },
-  "threadThereHow": "Fast if they are still near there",
-  "@threadThereHow": {
-    "description": "Under the choice threadWhereWas: the text goes to the node where the contact last was."
-  },
-  "threadTheirHome": "Their home node",
-  "@threadTheirHome": {
-    "description": "One of the two places a text can be sent to; the other is threadWhereWas."
-  },
-  "threadHomeHow": "Waits at their home until they fetch it",
-  "@threadHomeHow": {
-    "description": "Under the choice threadTheirHome: the text goes to the contact's home node."
   },
   "threadNotSent": "Not sent: {error}",
   "@threadNotSent": {
@@ -698,11 +679,6 @@
   "sessionNoNewMail": "No new mail",
   "@sessionNoNewMail": {
     "description": "What the home node answered a fetch of the mail."
-  },
-  "sessionMoreAtHome": "{count, plural, one{{count} more at home: fetch again for them} other{{count} more at home: fetch again for them}}",
-  "@sessionMoreAtHome": {
-    "description": "After a fetch of the mail: how many texts the home node still keeps beyond those it sent.",
-    "placeholders": {"count": {"type": "int"}}
   },
   "sessionClockNone": "no time, offset {offset}",
   "@sessionClockNone": {
@@ -2066,7 +2042,7 @@
   "@homeKeyGone": {
     "description": "Shown while the phone is on its home node. 'It' is that node; 'another' is another node."
   },
-  "homeSilent": "Your home did not answer your last fetch.",
+  "homeSilent": "Your home has not answered for half an hour.",
   "homeHoldsOtherKey": "This node keeps mail for this phone, and is not your home.",
   "homeOthers": "This node is someone else's home.",
   "homeRemove": "Remove home",
@@ -2092,10 +2068,6 @@
     "placeholders": {"node": {"type": "String", "example": "ID FA4E00000001"}}
   },
   "mailboxFetchNoWay": "No way found to your home",
-  "mailboxHomeNoAnswer": "Your home did not answer",
-  "@mailboxHomeNoAnswer": {
-    "description": "Told by the Fetch my mail button once the wait for the home's answer to a fetch is over with none."
-  },
   "@mailboxFetchNoWay": {
     "description": "What became of a fetch of the mail whose search for the home node found no way."
   },
@@ -2167,9 +2139,9 @@
   "@homeSet": {
     "description": "The button that confirms the dialog homeSetTitle."
   },
-  "homeHelp": "Your home is a node on power in one place: it keeps texts to you while you are away, your card carries its address, and Fetch my mail brings the texts to the node you are on. Without a home your card is temporary: it names the node you use now, or used last, which keeps your mail only while you come back to it. After a restore from your 12 words, Use my existing home finds your home again by its address.",
+  "homeHelp": "Your home is a node on power in one place: it keeps texts to you while you are away, your card carries its address, and your mail comes from it by itself to the node you use, about ten minutes after you stop somewhere. Without a home your card is temporary: it names the node you use now, or used last, which keeps your mail only while you come back to it. After a restore from your 12 words, Use my existing home finds your home again by its address.",
   "@homeHelp": {
-    "description": "The help on the home node. Fetch my mail, Remove home and Use my existing home are the buttons commonFetch, homeRemove and homeUseExisting."
+    "description": "The help on the home node. Use my existing home is the button homeUseExisting."
   },
   "homePeopleHelp": "As the owner you choose who has a home here, from anywhere: give a contact a home here from their conversation's menu, remove a person's home, or make someone else the owner.\n\nEach goes to your home with a fetch of your mail, and its answer comes back with it.",
   "@homePeopleHelp": {
@@ -2195,16 +2167,15 @@
     "description": "The button that ends the dialog homeAddressTitle: ask the home node for the person's mail."
   },
 
-  "mailboxNoHomeToFetch": "No home node to fetch from",
-  "mailboxFetchQueued": "The fetch waits for a node",
+  "mailboxFetchQueued": "Waiting for a node to ask your home",
   "@mailboxFetchQueued": {
-    "description": "After Fetch my mail, with no node connected: it goes once there is one."
+    "description": "After Check now, with no node connected, and under it while so: it goes once there is one."
   },
   "mailboxAtHome": "At your home, your mail comes by itself",
   "@mailboxAtHome": {
-    "description": "After Fetch my mail, on the home node itself."
+    "description": "After Check now, on the home node itself."
   },
-  "mailboxStillWaiting": "Still waiting for the last fetch",
+  "mailboxStillWaiting": "Still waiting to send the last check",
   "mailboxNoPlace": "This node has no place yet, so mail cannot come back to it",
   "mailboxFetching": "Fetching your mail",
   "mailboxNotConnected": "Not connected to a node",

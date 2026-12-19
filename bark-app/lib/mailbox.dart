@@ -1,5 +1,6 @@
 // The person's home and its owner (spec "Mailbox"; "Phone link", The
-// node's owner): the home's mailbox key, the fetch from it, the leave of
+// node's owner): the home's mailbox key, the fetches from it, by
+// themselves (`fetch_rules.dart`) and on the person's word, the leave of
 // the home before, the offer of a guest's node as the home (roadmap
 // D165), and the owner's commands on a fetch from anywhere.
 
@@ -11,6 +12,7 @@ import 'package:sodium/sodium.dart';
 import 'app_layer.dart';
 import 'ble_link.dart';
 import 'contacts.dart';
+import 'fetch_rules.dart';
 import 'l10n.dart';
 import 'link.dart';
 import 'me.dart';
@@ -38,6 +40,13 @@ class Mailbox extends ChangeNotifier {
   final Messenger messenger;
   final DateTime Function() now;
 
+  /// A monotonic clock, on which the fetch rules count their waits.
+  final Duration Function() mono;
+
+  /// Asks Android to wake the phone this long from now, or not at all for
+  /// null: with the screen off no timer of the app's runs ([woken]).
+  final void Function(Duration? after) wakeIn;
+
   /// The public node the phone uses as a guest, once an errand has read
   /// it (`Links.guestHere`).
   final NodeRecord? Function() guestHere;
@@ -46,6 +55,13 @@ class Mailbox extends ChangeNotifier {
   /// (`Links.connect`).
   final Future<void> Function(FoundNode) connect;
 
+  /// Runs a round of the search now and waits for its errand
+  /// (`Links.roundNow`).
+  final Future<void> Function() roundNow;
+
+  /// The search runs with no link up (`Links.lookingNow`).
+  final bool Function() looking;
+
   Mailbox({
     required this.sodium,
     required this.session,
@@ -53,19 +69,26 @@ class Mailbox extends ChangeNotifier {
     required this.contacts,
     required this.messenger,
     required this.now,
+    required this.mono,
+    this.wakeIn = _noWake,
     required this.guestHere,
     required this.connect,
+    required this.roundNow,
+    required this.looking,
   }) {
     messenger
       ..summarised = _answered
-      ..itemCame = _itemCame;
+      ..itemCame = _itemCame
+      ..fetchNoWay = _fetchNoWay;
+    session.sending
+      ..fetchTaken = _fetchTaken
+      ..fetchNeedless = _fetchNeedless;
     session.addListener(_sessionChanged);
   }
 
   void _sessionChanged() {
-    _fetchOver();
     _nodeAddress();
-    unawaited(sendQueuedFetch());
+    fetchWhenDue();
     _ownerSeen();
     _leftHere();
     // Leaving a home waits for a node with a place for the answers.
@@ -76,20 +99,217 @@ class Mailbox extends ChangeNotifier {
   void dispose() {
     session.removeListener(_sessionChanged);
     _leaveTimer?.cancel();
+    _rulesTimer?.cancel();
     super.dispose();
   }
 
-  /// The fetch last waited for, while its answer is awaited.
-  OutFetch? _waited;
+  /// What to tell the person once, on the screen in front: the answer to
+  /// Check now or to a command. A fetch the app makes by itself says
+  /// nothing; the mail it brings notifies as any text.
+  String? news;
 
-  /// Tells the person, where they fetched, that the home did not answer
-  /// once the wait for a fetch's answer ends with none ([homeSilent]); a
-  /// fetch given back for no way is told so as it comes back.
-  void _fetchOver() {
-    final was = _waited;
-    _waited = session.sending.fetchWaiting;
-    if (was == null || _waited != null || was.noWay || !homeSilent) return;
-    session.sending.fetchNews = tr.mailboxHomeNoAnswer;
+  /// The round of the person's latest Check now, whose answer is told.
+  int? _checked;
+
+  /// When the app fetches by itself, for the home [_rulesHome]; made
+  /// afresh for another home.
+  FetchRules? _rules;
+  String? _rulesHome;
+  Timer? _rulesTimer;
+
+  /// The app has loaded what it keeps: the rules may start; and they
+  /// have, so that a home set later is not taken for a start.
+  bool _loaded = false;
+  bool _begun = false;
+
+  /// The node the phone uses, as its last Status said, which a guest
+  /// keeps between its errands.
+  NodeSeen? _seen;
+
+  /// The home has not answered the fetches of a run for their bound.
+  bool _silent = false;
+
+  /// The app has loaded what it keeps: the rules start from its latest
+  /// fetch.
+  void started() {
+    _loaded = true;
+    fetchWhenDue();
+  }
+
+  /// The rules for the home as it is now, started from the latest fetch
+  /// to it: at the app's start as the spec says of a start, and for a
+  /// home changed while the app runs as the fetch it is.
+  FetchRules? _rulesNow() {
+    final h = me.home;
+    final at = h == null ? null : hex(h.id);
+    if (at == _rulesHome && _rules != null) return _rules;
+    final start = !_begun;
+    _begun = true;
+    _rulesHome = at;
+    final r = _rules = h == null ? null : FetchRules(wall: now, mono: mono);
+    if (r == null || h == null) return r;
+    final latest = me.rounds.firstOrNull;
+    final o = latest == null
+        ? null
+        : session.file.outbox
+              .whereType<OutFetch>()
+              .where((o) => o.sent == latest && hex(o.dst.id) == at)
+              .lastOrNull;
+    if (o == null) return r;
+    final to = messenger.fetchedTo(o);
+    final taken = session.sending.fetchUntaken != o;
+    if (start) {
+      r.start(
+        latest: o.sent,
+        to: to,
+        answered: o.answered,
+        taken: taken,
+        live: messenger.answeredRound,
+      );
+    } else if (to != null) {
+      r.fetched(o.sent, to);
+      if (taken) r.taken(o.sent);
+      if (o.answered) r.reply(o.sent);
+    }
+    return r;
+  }
+
+  /// The node the phone uses: the one linked, once its Status is read;
+  /// between a guest's errands the errand's node, while the search keeps
+  /// it in use ([guestHere]); else none.
+  NodeSeen? get _inUse {
+    if (session.connected) {
+      final n = session.node, s = session.status;
+      if (n == null || s == null) return _seen = null;
+      return _seen = (
+        id: n.id,
+        position: s.address,
+        sleepy: s.sleepy,
+        heard: s.heard > 0,
+        home: messenger.isHome(n.id),
+        paired: !session.guest,
+      );
+    }
+    final s = _seen, g = guestHere();
+    if (s != null && !s.paired && g != null && g.name == nodeName(s.id)) {
+      return s;
+    }
+    return null;
+  }
+
+  /// Tells the rules what the phone uses now, fetches if they call for it,
+  /// and wakes again when they may next.
+  void fetchWhenDue() {
+    if (!_loaded) return;
+    final r = _rulesNow();
+    _rulesTimer?.cancel();
+    r?.uses(_inUse);
+    _setSilent(r?.silent ?? false);
+    unawaited(sendFetch());
+    final at = r?.nextAt;
+    if (at != null) _rulesTimer = Timer(at - mono(), fetchWhenDue);
+    // Android wakes the phone at the same time, while there is anything
+    // to wake for: a home, away from it; or sooner, for a look round.
+    var wake = at != null && !atHome && !guestAtHome ? at : null;
+    final look = _lookAt();
+    if (look != null && (wake == null || look < wake)) wake = look;
+    if (wake != _wakeAt) {
+      _wakeAt = wake;
+      wakeIn(wake == null ? null : wake - mono());
+    }
+  }
+
+  static void _noWake(Duration? after) {}
+
+  /// Since when the phone has looked without a wake, and the step of the
+  /// wait reached while no node is in use.
+  ({Duration from, int step})? _look;
+
+  /// When Android wakes the phone for a round of the search ([woken]),
+  /// while the search runs with no link up ([looking]): with no standing
+  /// link no node tells the phone of its mail, and with the screen off the
+  /// search's timers do not run. Every [FetchRules.settle], the rules' own
+  /// step, while a public node is in use between errands, so that its
+  /// inbox is read and a fetch due goes within it; Android in Doze
+  /// delivers an app's inexact alarm at most once in each of its
+  /// maintenance windows, minutes apart (`bark-app/README.md`,
+  /// "Notifications and the background link"). With none in use, by the
+  /// steps of [FetchRules.retryWait], each wake that finds none taking the
+  /// next, as a phone out of reach would scan for nothing.
+  Duration? _lookAt() {
+    if (!looking()) {
+      _look = null;
+      return null;
+    }
+    final t = mono();
+    final inUse = guestHere() != null;
+    Duration wait(int step) =>
+        inUse ? FetchRules.settle : FetchRules.retryWait(step);
+    var l = _look ??= (from: t, step: 1);
+    if (l.from + wait(l.step) <= t) {
+      l = _look = (from: t, step: inUse ? 1 : l.step + 1);
+    }
+    return l.from + wait(l.step);
+  }
+
+  /// When Android is asked to wake the phone, on [mono].
+  Duration? _wakeAt;
+
+  /// Android woke the phone for the rules or a look round: the rules are
+  /// asked, which arms the next wake; with no link a round of the search
+  /// runs; and the phone is kept awake until a fetch they call for has
+  /// been written to the node, or there is none.
+  Future<void> woken() async {
+    // This wake is spent.
+    _wakeAt = null;
+    fetchWhenDue();
+    // With no link, a round and its errand read the node's inbox and send
+    // a fetch due: the search's timers did not run while the phone slept.
+    if (!session.connected) await roundNow();
+    await (_fetchSend ?? Future<void>.value());
+    bool writing() {
+      final s = session.sending.fetchUntaken?.state;
+      return session.connected &&
+          (s == OutState.queued || s == OutState.writing);
+    }
+
+    while (writing()) {
+      final c = Completer<void>();
+      void done() {
+        if (!c.isCompleted) c.complete();
+      }
+
+      session.addListener(done);
+      await c.future;
+      session.removeListener(done);
+    }
+  }
+
+  void _setSilent(bool s) {
+    if (_silent == s) return;
+    _silent = s;
+    notifyListeners();
+  }
+
+  /// A fetch to the home was taken by its node.
+  void _fetchTaken(OutFetch o) {
+    if (!messenger.isHome(o.dst.id)) return;
+    _rules?.taken(o.sent);
+    fetchWhenDue();
+  }
+
+  /// A fetch the node has not taken as the phone links to its home is
+  /// needless: there its mail comes through Inbox, and the link ends the
+  /// round (spec "Mailbox", What came).
+  bool _fetchNeedless(OutFetch o) =>
+      messenger.isHome(o.dst.id) && o.command == null && atHome;
+
+  /// A fetch given back for no way: told when the person asked for it.
+  void _fetchNoWay(OutFetch o) {
+    if (!messenger.isHome(o.dst.id)) return;
+    if (o.sent != _checked && o.command == null) return;
+    news = tr.mailboxFetchNoWay;
+    notifyListeners();
   }
 
   /// Keeps the node's address for the card, and the home's: none while
@@ -154,42 +374,77 @@ class Mailbox extends ChangeNotifier {
       session.admin.nodeHome?.mine == false &&
       session.admin.homeRemoved;
 
-  /// Fetches to the node's address; returns what to tell the person. Only
-  /// the person's word fetches, as fetched mail crosses the city twice
-  /// (roadmap D128).
-  Future<String> fetchNow() async {
-    if (me.home == null) return tr.mailboxNoHomeToFetch;
+  /// Check now: fetches to the node's address at once, as the person
+  /// asks, beside the fetches the app makes by itself; returns what to
+  /// tell the person. With no node linked it goes from the next.
+  Future<String> checkNow() async {
+    if (me.home == null) return tr.mailboxNoHomeNode;
     if (!session.connected) {
       await me.setFetchQueued(true);
       return tr.mailboxFetchQueued;
     }
-    if (atHome) return tr.mailboxAtHome;
-    if (session.sending.fetchWaiting != null) return tr.mailboxStillWaiting;
-    final here = session.address;
-    if (here == null) return tr.mailboxNoPlace;
-    await _fetch(here);
+    if (atHome || guestAtHome) return tr.mailboxAtHome;
+    if (session.sending.fetchUntaken != null) return tr.mailboxStillWaiting;
+    if (session.address == null) return tr.mailboxNoPlace;
+    // Through the one path that fetches, so that no second fetch is
+    // made while one waits for its node.
+    _checkAsked = true;
+    await sendFetch();
+    if (_checkAsked) {
+      // A send under way, the app's own, came first: its fetch brings
+      // the mail, and its answer is told.
+      final o = session.sending.fetchUntaken;
+      if (o != null) {
+        _checkAsked = false;
+        _checked = o.sent;
+      } else {
+        await sendFetch();
+      }
+    }
+    _checkAsked = false;
     return tr.mailboxFetching;
   }
 
-  /// Fetches from the home, or `to`, to `here`; the news of the fetch
-  /// before is old then.
+  /// Check now was pressed with a node linked, and waits for [sendFetch].
+  bool _checkAsked = false;
+
+  /// Fetches from the home, or `to`, to `here`, `checked` on the person's
+  /// word; the news of the fetch before is old then. The rules learn of a
+  /// fetch to the home.
   Future<void> _fetch(
     Address here, {
     Address? to,
     Command? command,
     String? about,
-  }) {
-    session.sending.fetchNews = null;
-    return messenger.fetch(here, to: to, command: command, about: about);
+    bool checked = false,
+  }) async {
+    news = null;
+    final round = await messenger.fetch(
+      here,
+      to: to,
+      command: command,
+      about: about,
+      live: to == null ? _rulesNow()?.live : null,
+    );
+    if (round == null || to != null) return;
+    if (checked) _checked = round;
+    final r = _rulesNow();
+    r?.fetched(round, here);
+    // Its node may have taken it already, as it was queued.
+    if (session.sending.fetchUntaken?.sent != round) r?.taken(round);
   }
 
-  /// A fetch waits for a node to send it from: the person's Fetch my mail,
+  /// A fetch waits for a node to send it from: the person's Check now,
   /// or a command to the home ([commandWaits]), which fetches the mail
   /// too.
   bool get fetchQueued => me.fetchQueued || commandWaits;
 
+  /// The rules call for a fetch, which with no link up waits for the
+  /// search's next errand.
+  bool get fetchDue => _loaded && _rulesNow()?.due() != null;
+
   /// What the person asked of a home while no node was linked ([tryHome],
-  /// [_command]), sent from the next ([sendQueuedFetch]). Kept only in
+  /// [_command]), sent from the next ([sendFetch]). Kept only in
   /// this run of the app; one at a time, as no second is offered while it
   /// waits.
   _Ask? _ask;
@@ -209,7 +464,7 @@ class Mailbox extends ChangeNotifier {
   bool get commandWaits => _waiting?.command != null;
 
   /// Sends `a` from the node the phone is on, or, with none linked, keeps
-  /// it for the next ([sendQueuedFetch]); says `sent` or `waits`.
+  /// it for the next ([sendFetch]); says `sent` or `waits`.
   Future<String> _askHome(
     _Ask a, {
     required String sent,
@@ -236,10 +491,11 @@ class Mailbox extends ChangeNotifier {
 
   /// Sends what waits for a node once one is linked and has an address,
   /// from it: what the person asked ([_ask]), which fetches the mail too,
-  /// or else the queued fetch. An ask that no longer means what was asked
-  /// goes; at the home a queued fetch goes too, as the mail is in its
-  /// inbox here.
-  Future<void> sendQueuedFetch() =>
+  /// or else the queued Check now, or else a fetch the rules call for. An
+  /// ask that no longer means what was asked goes; at the home a queued
+  /// Check now goes too, as the mail is in its inbox here. A guest's
+  /// errand calls this before it leaves.
+  Future<void> sendFetch() =>
       _fetchSend ??= _sendFetch().whenComplete(() => _fetchSend = null);
 
   Future<void> _sendFetch() async {
@@ -260,22 +516,48 @@ class Mailbox extends ChangeNotifier {
       notifyListeners();
       return;
     }
-    if (!me.fetchQueued) return;
-    if (atHome) {
+    final asked = me.fetchQueued || _checkAsked;
+    if (asked && (atHome || guestAtHome || me.home == null)) {
+      _checkAsked = false;
       await me.setFetchQueued(false);
       return;
     }
-    if (here == null ||
-        session.sending.fetchWaiting != null ||
-        me.home == null) {
+    if (here == null || me.home == null) return;
+    if (asked) {
+      if (session.sending.fetchUntaken != null) return;
+      final queued = me.fetchQueued;
+      _checkAsked = false;
+      await me.setFetchQueued(false);
+      await _fetch(here, checked: true);
+      session.note(
+        queued
+            ? 'Fetch: sent, queued while no node was linked'
+            : 'Fetch: Check now',
+      );
       return;
     }
-    await me.setFetchQueued(false);
-    await _fetch(here);
-    session.note('Fetch: sent, queued while no node was linked');
+    await _byItself(here);
   }
 
-  /// The queued fetch being sent, which a guest's errand waits for.
+  /// Fetches to `here` if the rules call for it; a reason that comes while
+  /// a fetch waits for its node is ignored (spec "Mailbox", When the app
+  /// fetches).
+  Future<void> _byItself(Address here) async {
+    final r = _rulesNow();
+    if (r == null) return;
+    r.uses(_inUse);
+    for (var why = r.due(); why != null; why = r.due()) {
+      if (session.sending.fetchUntaken == null) {
+        session.note('Fetch: by itself, ${why.name}');
+        await _fetch(here);
+        return;
+      }
+      session.note('Fetch: ${why.name} ignored, a fetch waits for its node');
+      r.ignore(why);
+    }
+  }
+
+  /// The fetch being sent, which a guest's errand waits for.
   Future<void>? _fetchSend;
 
   /// Makes the connected node, at `a`, the person's home: it is given the
@@ -372,6 +654,14 @@ class Mailbox extends ChangeNotifier {
     if (l != null && (round == l.round || round == l.leaveRound)) {
       return _leavingAnswered(l, round, s);
     }
+    if (me.home != null && me.rounds.contains(round)) {
+      _rulesNow()?.reply(round, items: s.items);
+      if (round == _checked && s.nothingNew && s.outcome == null) {
+        news = tr.sessionNoNewMail;
+        notifyListeners();
+      }
+      fetchWhenDue();
+    }
     final o = session.file.outbox
         .whereType<OutFetch>()
         .where((o) => o.sent == round)
@@ -384,7 +674,7 @@ class Mailbox extends ChangeNotifier {
       // reads.
       await me.gotSummary(round, s);
       session.note('Home: ${nodeName(o.dst.id)} answered, now the home');
-      session.sending.fetchNews = tr.mailboxNodeIsHome(nodeLabel(o.dst.id));
+      news = tr.mailboxNodeIsHome(nodeLabel(o.dst.id));
       notifyListeners();
       return;
     }
@@ -406,20 +696,10 @@ class Mailbox extends ChangeNotifier {
     session.tellIn((w) => w.mailboxHomeGone);
   }
 
-  /// The last fetch to the home had no answer within its wait, or its
-  /// search found no way there: the home is off or out of reach, or has
-  /// forgotten the person, and Settings says what they can do.
-  bool get homeSilent {
-    final h = me.home;
-    if (h == null) return false;
-    final o = session.file.outbox
-        .whereType<OutFetch>()
-        .where((o) => hex(o.dst.id) == hex(h.id))
-        .lastOrNull;
-    return o != null &&
-        !o.answered &&
-        (o.noWay || session.sending.fetchWaitOver(o));
-  }
+  /// The home has not answered for 32 minutes since the first fetch of an
+  /// unanswered run ([FetchRules.silent]): it is off or out of reach, or
+  /// has forgotten the person, and Settings says so.
+  bool get homeSilent => _rules?.silent ?? false;
 
   /// Leaves the person's home, which is about to change: the app fetches
   /// the mail it keeps and then tells it to forget the person, by itself
@@ -586,12 +866,18 @@ class Mailbox extends ChangeNotifier {
     unawaited(_leaveStep());
   }
 
-  /// An item of the fetch of `round` was taken, its place kept
-  /// ([Me.took]): one more of the old home's.
-  void _itemCame(int round) {
+  /// An item of the fetch of `round` was taken at `place`, `fresh` if it
+  /// was new to the app, its place kept ([Me.took]): one more of the old
+  /// home's, or of the home's.
+  void _itemCame(int round, int place, bool fresh) {
     final l = me.leaving;
-    if (l == null || round != l.round) return;
-    unawaited(_leaveStep());
+    if (l != null && round == l.round) {
+      unawaited(_leaveStep());
+      return;
+    }
+    if (me.home == null || !me.rounds.contains(round)) return;
+    _rulesNow()?.reply(round, place: place, fresh: fresh);
+    fetchWhenDue();
   }
 
   /// Takes the mailbox key from a connected node that is not the home,
@@ -785,7 +1071,7 @@ class Mailbox extends ChangeNotifier {
         news = null;
     }
     session.note('Command ${c.runtimeType}: ${outcome.name}');
-    if (news != null) session.sending.fetchNews = news;
+    if (news != null) this.news = news;
     notifyListeners();
   }
 }

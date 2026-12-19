@@ -9,11 +9,14 @@
 
 import 'dart:async';
 
+import 'package:clock/clock.dart';
+
 import 'package:flutter/foundation.dart';
 import 'package:sodium/sodium.dart';
 
 import 'alerts.dart';
 import 'app_update.dart';
+import 'boot_clock.dart';
 import 'contacts.dart';
 import 'identity_file.dart';
 import 'installs.dart';
@@ -39,6 +42,13 @@ class AppModel {
   final Contacts contacts;
   late final Messenger messenger;
   final DateTime Function() now;
+
+  /// A monotonic clock, which a wall clock set back or on does not move:
+  /// on the phone time since boot, sleep included ([bootClock]); by
+  /// default a stopwatch, which the tests' fake time moves.
+  final Duration Function() mono;
+  static Duration Function() _since(Stopwatch w) =>
+      () => w.elapsed;
   final Notifier notifier;
 
   /// The identity file and the 12 words: moving to another phone.
@@ -77,6 +87,7 @@ class AppModel {
     required this.session,
     required this.contacts,
     required this.now,
+    Duration Function()? mono,
     this.notifier = const NoNotifier(),
     Releases? releases,
     this.apks = const NoApks(),
@@ -84,7 +95,8 @@ class AppModel {
     PhonePlace? place,
     Future<bool> Function()? bluetoothAllowed,
     Future<void> Function()? requestBluetooth,
-  }) : releases = releases ?? Releases(MemoryStore('release'), now: now),
+  }) : mono = mono ?? _since(clock.stopwatch()..start()),
+       releases = releases ?? Releases(MemoryStore('release'), now: now),
        place = place ?? AndroidPlace(noted: session.note) {
     this.releases.noted = session.note;
     moving = Moving(
@@ -104,9 +116,14 @@ class AppModel {
       contacts: contacts,
       messenger: messenger,
       now: now,
+      mono: this.mono,
+      wakeIn: (after) => unawaited(notifier.wakeIn(after)),
       guestHere: () => links.guestHere,
       connect: (n) => links.connect(n),
+      roundNow: () => links.roundNow(),
+      looking: () => links.lookingNow && !session.connected,
     );
+    notifier.onWake(mailbox.woken);
     // Made before the links, so that the node's reboot is waited for
     // before the search hears its link ended.
     updater.away = installs.rebooted;
@@ -116,10 +133,13 @@ class AppModel {
       installs: installs,
       now: now,
       updating: () => updater.underWay,
-      sendQueuedFetch: mailbox.sendQueuedFetch,
+      sendFetch: mailbox.sendFetch,
+      fetchDue: () => mailbox.fetchDue,
       bluetoothAllowed: bluetoothAllowed,
       requestBluetooth: requestBluetooth,
     );
+    // Between a guest's errands the node in use is the search's to say.
+    links.addListener(mailbox.fetchWhenDue);
     alerts = Alerts(notifier, contacts);
     messenger.onScreen = alerts.showing;
     session.receiving.kept = (r) =>
@@ -140,6 +160,7 @@ class AppModel {
         ..noted = (l) => debugPrint('bark ${logTime(l.at)} ${l.text}'),
       contacts: Contacts(FileStore('contacts.json')),
       now: DateTime.now,
+      mono: bootClock(),
       notifier: await PhoneNotifier.start(),
       releases: Releases(
         FileStore('release.json'),
@@ -199,6 +220,7 @@ class AppModel {
       if (s.fault != null) session.note(s.fault!);
     }
     _checkWhenDue();
+    mailbox.started();
   }
 
   /// Keeps the app running while a node is connected by Bluetooth, so
@@ -229,7 +251,7 @@ class AppModel {
     if (on != null) {
       return (
         title: on,
-        body: session.connected ? tr.notifyTextsArrive : tr.notifyChecksMinute,
+        body: session.connected ? tr.notifyTextsArrive : tr.notifyChecks,
       );
     }
     if (!links.searchOn || !links.bluetoothAllowed) return null;
@@ -358,6 +380,7 @@ class AppModel {
     for (final n in [session, me, installs, links]) {
       n.removeListener(_link);
     }
+    links.removeListener(mailbox.fetchWhenDue);
     links.dispose();
     mailbox.dispose();
     installs.dispose();

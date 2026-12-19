@@ -452,13 +452,13 @@ void main() {
     },
   );
 
-  test('the fake friend: a reply goes where they were, then they choose', () {
+  test('the fake friend: a reply goes where they were, then to their home', () {
     run((async, p, node) {
       var f = friendOf(p, node);
       expect(f.card.home.toString(), FakeNode.friendHome.toString());
       final first = f.place.toString();
       expect(first, isNot(FakeNode.friendHome.toString()));
-      expect(f.towards(start.add(async.elapsed)), [Toward.there]);
+      expect(f.toward(start.add(async.elapsed)), Toward.there);
 
       p.messenger.sendText(f, 'hi');
       async.flushMicrotasks();
@@ -473,8 +473,8 @@ void main() {
 
       async.elapse(Contact.fresh);
       f = friendOf(p, node);
-      expect(f.towards(start.add(async.elapsed)), [Toward.there, Toward.home]);
-      p.messenger.sendText(f, 'home', toward: Toward.home);
+      expect(f.toward(start.add(async.elapsed)), Toward.home);
+      p.messenger.sendText(f, 'home');
       async.flushMicrotasks();
       expect(
         p.session.file.outbox.last.dst.toString(),
@@ -883,7 +883,6 @@ void main() {
       // The home's ring holds items 1 to 70, none sent; it answers as
       // its mailbox does, and the replies come in any order: here each
       // round's summary after its items.
-      final news = <String?>[];
       var lastSent = 0;
       var came = Came.none;
       for (final (top, bottom) in [(70, 39), (38, 7), (6, 1)]) {
@@ -924,14 +923,7 @@ void main() {
         async.flushMicrotasks();
         expect(o.answered, isTrue);
         expect(p.me.remaining, bottom - 1);
-        news.add(p.session.sending.fetchNews);
-        p.session.sending.fetchNews = null;
       }
-      expect(news, [
-        '38 more at home: fetch again for them',
-        '6 more at home: fetch again for them',
-        null,
-      ]);
       final got = p.session.file.received.where((r) => r.mailbox).toList();
       expect(got.length, 70);
       // The same item again, read at home after its reply, is not kept
@@ -1028,7 +1020,10 @@ void main() {
       // Dropped as taken already, they are confirmed again.
       expect(fetch().came, Came(f3.sent, 3));
       // The sender's card comes: the payload kept opens, in its place.
-      p.contacts.add(PersonCard(stranger.identity, null, 0, 'Stranger'));
+      p.contacts.add(
+        PersonCard(stranger.identity, null, 0, 'Stranger'),
+        arrived: p.session.now(),
+      );
       async.flushMicrotasks();
       expect(unopened(), isEmpty);
       final hello = p.session.file.received.singleWhere(
@@ -1538,7 +1533,6 @@ void main() {
       );
       async.flushMicrotasks();
       expect(again.session.sending.fetchWaiting, isNull);
-      expect(again.session.sending.fetchNews, 'No new mail');
     });
   });
 
@@ -1560,11 +1554,10 @@ void main() {
       );
       // From this node, so that the replies carry the person's tag here.
       final here = Address(elsewhere.pos, FakeNode.id);
-      for (final first in [true, false]) {
+      for (var i = 0; i < 2; i++) {
         p.messenger.fetch(here);
         async.elapse(FakeNode.fetchAnswerAfter + FakeNode.handOver);
         expect(p.session.sending.fetchWaiting, isNull);
-        expect(p.session.sending.fetchNews, first ? isNull : 'No new mail');
         expect(p.me.remaining, 0);
       }
       expect(

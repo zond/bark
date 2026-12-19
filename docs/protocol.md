@@ -317,6 +317,21 @@ nor told by the anchor ([beats](#beats)). It then reads none of the short
 positions it hears ([positions on the wire](#positions-on-the-wire)).
 
 **The map point.** The app sets and clears it ([settings](phone-link.md#settings)).
+The node stands a little off the point it is given: by an offset of up
+to 8 counts on each axis ([positions on the wire](#positions-on-the-wire)),
+drawn uniformly from its ID, so its own and the same at every setting.
+Two nodes given one point, as by one phone in one spot, would otherwise
+hold one position and each own whatever is addressed to it
+([owner](#owner)), mail for a sleepy node that hears only one of them
+among it; with the offset they share one with probability
+1/17² ≈ 0.35 %. 8 counts is the most within what a point is worth at
+best, a phone's location under an open sky, within 4.9 m 95 % of the
+time ([sources](#sources)): the node stands at most 4.8 m north or south
+of the point and 4.8 m × cos(latitude) east or west, inside the point's
+own error. That place is its position, which it sends, stores and tells
+the phone. A fix is not moved: two fixes differ by their own noise
+(roadmap D317).
+
 While set: the node takes no fix, a relay's GPS
 rests ([a relay's GPS](node.md#a-relays-gps)), a sleepy node starts no search ([beats](#beats)); a
 search under way when it is set runs on, and the fix it finds is not
@@ -363,7 +378,7 @@ D219). Which fixes become its position:
 
 | | |
 |---|---|
-| the place it stands | its first accepted fix, unless it was stored as carried ([position](#position), A node's place), its map point, or the place it took when last made fixed |
+| the place it stands | its first accepted fix, unless it was stored as carried ([position](#position), A node's place), the place its map point gives it (the map point), or the place it took when last made fixed |
 | far fix | an accepted fix more than the carried radius from that place |
 | carried | after 72 s of far fixes with none near between, less the time without fixes (below) (72 s: 2 × 50 m at 1.4 m/s). A sleepy node without an anchor, which fixes once a delivery TTL ([beats](#beats)): two far fixes at least 72 s apart |
 | time without fixes | when the running GPS stops giving fixes that pass the checks, the driver says so, and the time from the last fix to the next does not count towards the 72 s. Everything else counts straight through: the time between searches, a sleepy node's and a resting relay's, and the four hours below |
@@ -1858,7 +1873,7 @@ Kept by nodes that are not sleepy, up to 41 messages per node; a node that
 turns sleepy keeps what it held only until it hands it on
 ([sleepy nodes](#sleepy-nodes)). 41 = ⌈256 × 23 / 144⌉: the heard table's
 nodes, 23 texts a day each, 144 TTLs a day. 23 a day was the load it was
-sized at, above the 12 to 15 the city carries with homes, so it holds
+sized at, above the 13 to 16 the city carries with homes, so it holds
 ([capacity and sizing](#capacity-and-sizing)).
 
 | | |
@@ -2237,10 +2252,11 @@ A relay on a roof hears the most and binds first.
 
 Mailbox fetches come not with each text but when people stop somewhere
 ([mailbox](phone-link.md#mailbox), When the app fetches): for each
-homed user 14 to 15 a day in the simulator's district and city, where one
-person in five walks 1 km and stays an hour; about 25 at rest and 36
-travelling on a day when everyone walks every three hours. They are
-counted with the mail, below.
+homed user 12 a day in the simulator's district, where one person in
+five walks 1 km and stays an hour, and 15 over the whole city model in a
+trial of the rules before the code; 20 on 4 km² and 24 on 16 km² on a day
+when everyone walks every three hours. They are counted with the mail,
+below.
 
 **What a text costs.** A hop between roof relays, a 129-byte DATA
 (74.6 ms) and its ACK (17.0 ms), takes 1.07 s·km² of a roof's channel; a
@@ -2261,38 +2277,40 @@ take 48 to 61 ([the payload](phone-link.md#the-payload)).
 
 **The mail.** A text to a person's home goes to the home, and on from it
 to wherever its person last fetched from ([mailbox](phone-link.md#mailbox)).
-A text read through a home cost, besides its way to the home, 0.9 fetches,
-0.9 summaries and 1.6 sendings of the item, as one sent on to an address
-its person has left goes again in a later round, in the simulator's city
-on a day when everyone walks half an hour every three hours. Measured as
+A text read through a home cost, besides its way to the home, 1.39
+fetches, 1.38 summaries and 1.55 sendings of the item, as one sent on to an
+address its person has left goes again in a later round, in 16 km² of the
+simulator's city on a day when everyone walks half an hour every three
+hours. Measured as
 heard load at a roof, with 70 % of users homed and 23 texts a user a day,
 the mail took m times what the texts took
 (`docs/mail-by-itself-2026-12-17.md`):
 
 | world | texts | fetches | replies | m | in all, with 0.026 for heartbeats and beats |
 |---|---|---|---|---|---|
-| a district of 4 km², one person in five walking 1 km and staying an hour; 3 runs | 0.080 | 0.022 | 0.111 | 1.66 | 0.239 |
-| a district of 4 km², everyone walking every three hours; 3 runs | 0.087 | 0.042 | 0.153 | 2.24 | 0.308 |
-| 16 km² of the city, everyone walking every three hours; 1 run | 0.171 | 0.083 | 0.245 | 1.92 | 0.525 |
+| a district of 4 km², one person in five walking 1 km and staying an hour; 3 runs | 0.081 | 0.019 | 0.106 | 1.54 | 0.232 |
+| a district of 4 km², everyone walking every three hours; 3 runs | 0.095 | 0.044 | 0.161 | 2.16 | 0.326 |
+| 16 km² of the city, everyone walking every three hours; 1 run | 0.179 | 0.086 | 0.274 | 2.01 | 0.565 |
 
 A smaller world counts fewer of the senders a roof hears, which is why
 its texts take less than the full city's 23 × 0.0102 = 0.234. As the mail
 follows the texts, each text a user sends a day takes
 0.0102 × (1 + m) of a roof, and the channel stays usable to
-39.7 / (1 + m) = 12 to 15 texts a user a day:
+39.7 / (1 + m) = 13 to 16 texts a user a day:
 
 | | texts a second for each km² | for 28 km², the area within the hearing radius | the built-up city, ≈400 km² | a user a day |
 |---|---|---|---|---|
 | texts alone | 0.33 | 9.2 | 131 | **≈40** |
-| with homes, the mail as in the first district (m = 1.66) | 0.12 | 3.5 | 49 | **≈15** |
-| with homes, the mail as in 16 km² (m = 1.92) | 0.11 | 3.1 | 45 | **≈14** |
-| with homes, the mail as in the second district (m = 2.24) | 0.10 | 2.8 | 40 | **≈12** |
+| with homes, the mail as in the first district (m = 1.54) | 0.13 | 3.6 | 52 | **≈16** |
+| with homes, the mail as in 16 km² (m = 2.01) | 0.11 | 3.1 | 44 | **≈13** |
+| with homes, the mail as in the second district (m = 2.16) | 0.10 | 2.9 | 42 | **≈13** |
 
 So the dense city carries about 40 texts a user a day sent straight to
-where people are, and 12 to 15 with 70 % of users homed and people
-moving. The 16 km² run at 23 a day, 0.525, is over 0.43 as measured.
-Fetching only when a person asks gave 0.26 on that day, the standing load
-included, only because it read a quarter of the mail. How the rate
+where people are, and 13 to 16 with 70 % of users homed and people
+moving. The 16 km² run at 23 a day, 0.565, is over 0.43 as measured.
+In a trial of the rules before the code, fetching only when a person
+asks gave 0.26 on that day, the standing load included, only because it
+read a quarter of the mail. How the rate
 carried with homes can be raised is open ([open items](#open-items),
 O29). The simulator's scenarios text at 23 a user a day, a load the
 figures in this specification were first sized at.
@@ -2948,8 +2966,8 @@ those of the bring-up order, `roadmap.md` Phase 2.
 | O26 | The duty-cycled receive's cycle is derived for a beat every 60 s, which no node has ([duty-cycled receive and the long preamble](#duty-cycled-receive-and-the-long-preamble)): the cycle of least current for the beats nodes send, and what a longer long preamble costs the senders | a protocol change, to be measured |
 | O27 | Whether node IDs' low bits spread as random bits, which [node identity](#node-identity) and the heartbeat interval take them to | `roadmap.md` Phase 2 |
 | O28 | A message whose next hop, owner, parent or addressed node shares no format with the relay that holds it, or whose formats it does not know, the heard table keeping none; and the neighbour table's eviction, which weighs no formats ([neighbour table](#neighbour-table), Live; `docs/format-byte-2026-12-14.md`): to be settled, with the constraints then real, before any release stops speaking a format (`docs/compatibility-2026-11-22.md`, "What a change is, by cost", 3) | before a format is dropped |
-| O29 | How the rate of texting the city carries with homes, 12 to 15 a user a day against about 40 without, can be raised ([capacity and sizing](#capacity-and-sizing)) | simulator, roadmap D315 |
-| O30 | Why about a quarter of the mailbox's fetches get no answer, in the simulator's runs with people who move (`docs/mail-by-itself-2026-12-17.md`, "An ordinary day, and two yardsticks") | simulator, roadmap D315 |
+| O29 | How the rate of texting the city carries with homes, 13 to 16 a user a day against about 40 without, can be raised ([capacity and sizing](#capacity-and-sizing)) | simulator, roadmap D315 |
+| O30 | Why nearly a third of the mailbox's fetches get no answer, in the simulator's runs with people who move (`docs/mail-by-itself-2026-12-17.md`, "An ordinary day, and two yardsticks") | simulator, roadmap D315 |
 
 ## Sources
 
@@ -2965,6 +2983,10 @@ those of the bring-up order, `roadmap.md` Phase 2.
   an ATT transaction and of pairing (Vol 3 Part F, Part H), which bound
   the wait before an install.
 - FIPS 180-4, Secure Hash Standard: SHA-256, an image's hash and name.
+- GPS.gov, "GPS Accuracy": smartphones within 4.9 m
+  under an open sky, after F. van Diggelen and P. Enge, "The World's
+  first GPS MOOC and Worldwide Laboratory using Smartphones", ION GNSS+
+  2015; the map point's offset.
 - RFC 8032, "Edwards-Curve Digital Signature Algorithm (EdDSA)":
   Ed25519, an image's signature.
 - Nordic nRF52840 Product Specification: the radio's transmit and

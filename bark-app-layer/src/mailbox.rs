@@ -50,6 +50,10 @@ const _: () = assert!(PAYLOAD_AT + MAX_PAYLOAD <= MARK_AT);
 pub const PEOPLE: usize = 8;
 const _: () = assert!(PEOPLE == RECORDS);
 
+/// Bytes of RAM the rounds' places take: a number for each place of each
+/// record's round.
+pub const PLACES_RAM: usize = PEOPLE * MAX_REPLIES as usize * NUMBER_LEN;
+
 /// Slots of the index a step of a search or a confirmation looks
 /// through at most, a quarter of the node's ring: some 50 µs on the node,
 /// so that with the one read of the flash it may add a step stays within
@@ -246,35 +250,42 @@ impl Person {
     }
 }
 
-/// The fetch the mailbox answers for a person.
+/// A record's round: the fetch it answers, the item at each of its
+/// places, and how far its replies have gone (spec "Mailbox", The answer).
+/// Kept until the record's next fetch, for that fetch to confirm, or until
+/// it is forgotten.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-struct Reply {
+struct Round {
     /// The key the fetch opened under: the replies are under its reply
     /// key, even once the person no longer holds it.
     key: [u8; KEY_LEN],
-    /// The fetch's `sent`: the replies' round.
-    round: u32,
-    /// Where they go.
+    /// The fetch's `sent`, which names the round.
+    sent: u32,
+    /// Where the replies go.
     address: Address,
     /// The requester's recipient tag there.
     recipient: u8,
-    /// The next item to look at, going down; the round has none below
-    /// `bottom`.
-    next: u32,
-    /// The batch's oldest item.
-    bottom: u32,
+    /// The number of the item at each place, from place 1; 0 for none,
+    /// as an item that turned out to be no item leaves its place. A place
+    /// is given once a round, so that no nonce seals two items.
+    places: [[u8; NUMBER_LEN]; MAX_REPLIES as usize],
+    /// Places given: the batch's, then the items sent on.
+    used: u8,
+    /// Places whose replies have been handed to the core, in order.
+    handed: u8,
+    /// Whether an item written takes the next place: not under a removed
+    /// key, nor once the round is forgotten.
+    open: bool,
     /// The batch's items when the fetch was taken, as the summary says.
     items: u8,
-    /// The place of the last item walked to: its rank among the batch's
-    /// items, newest first, which stay as they were taken while the round
-    /// lasts (spec "Mailbox", What came).
-    place: u8,
     /// The person's marked items after the batch when the fetch was taken.
     remaining: u16,
-    /// An item given back, with its place, to send again.
-    again: Option<(u32, u8)>,
     /// The summary has been handed to the core.
     answered: bool,
+    /// The owner's bit as the summary was first sealed, none before:
+    /// given back, the summary goes again as it went, counts and all, as
+    /// its nonce is the same.
+    owner: Option<bool>,
     /// The fetch's command, as far as the summary needs it.
     command: Commanded,
 }
@@ -307,36 +318,55 @@ impl Commanded {
     }
 }
 
-impl Reply {
+impl Round {
     /// The summary first, once its command's outcome is in; then the
-    /// items.
+    /// places not yet handed over.
     fn due(&self) -> bool {
         match self.answered {
             false => self.command.ready(),
-            true => self.again.is_some() || self.next >= self.bottom,
+            true => self.handed < self.used,
         }
     }
 
-    /// The round carries no item from now; those it would have keep their
-    /// marks, and the summary counts them as remaining.
-    fn summary_alone(&mut self) {
-        self.remaining = self.remaining.saturating_add(u16::from(self.items));
-        self.items = 0;
-        self.bottom = 1;
-        self.next = 0;
-        self.again = None;
+    /// The number of the item at `place`, 1 to [`MAX_REPLIES`]; 0 for none.
+    fn number(&self, place: u8) -> u32 {
+        be(&self.places[usize::from(place) - 1])
+    }
+
+    /// Item `n` takes the next place, if the round is open and has one.
+    fn place(&mut self, n: u32) {
+        if self.open && self.used < MAX_REPLIES {
+            self.places[usize::from(self.used)].copy_from_slice(&n.to_be_bytes()[1..]);
+            self.used += 1;
+        }
+    }
+
+    /// The round sends no more items, and what it carried keeps its marks
+    /// and goes again; a summary not yet sealed counts them as remaining.
+    fn forget(&mut self) {
+        self.places = [[0; NUMBER_LEN]; MAX_REPLIES as usize];
+        self.used = 0;
+        self.handed = 0;
+        self.open = false;
+        if self.owner.is_none() {
+            self.remaining = self.remaining.saturating_add(u16::from(self.items));
+            self.items = 0;
+        }
     }
 }
 
-/// A reply handed to the core and not yet past its first hop.
+// The places' numbers, the RAM spec "Mailbox" states for a home's rounds
+// (docs/node.md).
+const _: () = assert!(PLACES_RAM == 768);
+
+/// A reply handed to the core, the last: the mailbox follows one at a
+/// time.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 struct InFlight {
     msg_id: MsgId,
     /// Whose round it is of.
     person: usize,
-    /// The item, or 0 for the summary.
-    number: u32,
-    /// Its place in the round.
+    /// Its place in the round, 0 for the summary.
     place: u8,
 }
 
@@ -448,12 +478,9 @@ pub struct Mailbox<R: Ring> {
     /// for.
     node: NodeId,
     people: [Option<Person>; PEOPLE],
-    replies: [Option<Reply>; PEOPLE],
-    /// For each person's last fetch, the newest and the oldest item its
-    /// round carries; the newest 0 when it carries none or is forgotten.
-    /// In RAM alone: a reboot forgets every round (spec "Mailbox", What
-    /// came).
-    rounds: [(u32, u32); PEOPLE],
+    /// Each person's round, of their last fetch. In RAM alone: a reboot
+    /// forgets every round (spec "Mailbox", What came).
+    rounds: [Option<Round>; PEOPLE],
     /// The slots whose marks the index has cleared and the flash not yet
     /// been asked to, for want of room in the ring's queue
     /// ([`Mailbox::write_marks`]).
@@ -493,8 +520,7 @@ impl<R: Ring> Mailbox<R> {
             ring,
             node,
             people: [None; PEOPLE],
-            replies: [None; PEOPLE],
-            rounds: [(0, 0); PEOPLE],
+            rounds: [None; PEOPLE],
             unwritten: [0; MAX_SLOTS / 32],
             turn: PEOPLE - 1,
             in_flight: None,
@@ -593,23 +619,39 @@ impl<R: Ring> Mailbox<R> {
     }
 
     /// Person `i`'s round ends and is forgotten: nothing of it is
-    /// confirmed, and what it carried keeps its marks and goes again
-    /// (spec "Mailbox", What came). A round whose summary has not gone,
-    /// or was handed over and may be given back, still sends it, under
-    /// the key it was taken with, and no item, as the node answers each
-    /// fetch it takes: so when its command took the key itself, a leave
-    /// or the owner's removal of their own home.
+    /// confirmed or sent on, and what it carried keeps its marks and goes
+    /// again (spec "Mailbox", What came). A round whose summary has not
+    /// gone, or was handed over and may be given back, still sends it,
+    /// under the key it was taken with, and no item, as the node answers
+    /// each fetch it takes: so when its command took the key itself, a
+    /// leave or the owner's removal of their own home.
     fn forget(&mut self, i: usize) {
-        self.rounds[i] = (0, 0);
         let summary_out = self
             .in_flight
-            .is_some_and(|f| f.person == i && f.number == 0);
-        match self.replies[i].as_mut() {
-            Some(r) if !r.answered || summary_out => r.summary_alone(),
-            _ => self.replies[i] = None,
+            .is_some_and(|f| f.person == i && f.place == 0);
+        match self.rounds[i].as_mut() {
+            Some(r) if !r.answered || summary_out => r.forget(),
+            _ => self.rounds[i] = None,
         }
         if self.in_flight.is_some_and(|f| f.person == i) && !summary_out {
             self.in_flight = None;
+        }
+    }
+
+    /// The phone of the person at `i` has linked to the node: the rounds of
+    /// every record that holds their key, a home's or removed, are
+    /// forgotten, as the person reads their mail here through Inbox (spec
+    /// "Mailbox", What came). Their other phones' records among them, as
+    /// those fetch under the same key.
+    pub fn linked(&mut self, i: usize) {
+        let key = |p: Option<Person>| p.and_then(|p| p.key.opens()).map(|(k, _)| k);
+        let Some(k) = key(self.people[i]) else {
+            return;
+        };
+        for j in 0..PEOPLE {
+            if key(self.people[j]) == Some(k) {
+                self.forget(j);
+            }
         }
     }
 
@@ -773,7 +815,7 @@ impl<R: Ring> Mailbox<R> {
     /// found by the index, so that no fetch of theirs sends what their
     /// phone has; done once none is left and the marks it queued are on
     /// the flash, or once the person is no longer the one who confirmed.
-    /// A bit cleared forgets the person's round, as it moves its places.
+    /// A round keeps its places by number, so a bit cleared forgets none.
     pub fn clear(&mut self, c: &mut Confirming) -> Step<()> {
         let Some(p) = self.people[c.person].filter(|p| p.number == c.number) else {
             return Step::Done(());
@@ -807,7 +849,6 @@ impl<R: Ring> Mailbox<R> {
         let s = self.slot_of(n);
         self.ring.clear(s, MARK_AT, bit);
         self.index.mark[s as usize] &= !bit;
-        self.forget(c.person);
         c.queued = Some(s);
         c.next = n + 1;
         Step::Going
@@ -864,30 +905,21 @@ impl<R: Ring> Mailbox<R> {
         self.index.mark[s as usize] & (1 << i) != 0 && p.tag.is_some() && self.index.tag(s) == p.tag
     }
 
-    /// Clears the bits of person `i`'s items at the places `came` names,
-    /// if it names the round of their last fetch and that round is not
-    /// forgotten: places count from the round's newest item down through
-    /// their marked items, as they stand before any is cleared (spec
-    /// "Mailbox", What came). The index takes the clears at once, the
-    /// flash as its queue has room ([`Mailbox::write_marks`]); a reboot
-    /// before then leaves the bits set, and their items go again.
+    /// Clears the bits of person `i`'s items whose numbers their round
+    /// keeps at the places `came` names, if it names that round, the
+    /// record's last fetch: a forgotten round keeps none. A place whose
+    /// item the ring erased confirms nothing (spec "Mailbox", What came).
+    /// The index takes the clears at once, the flash as its queue has room
+    /// ([`Mailbox::write_marks`]); a reboot before then leaves the bits
+    /// set, and their items go again.
     fn confirm(&mut self, i: usize, came: Came) {
-        let (Some(p), (top, bottom)) = (self.people[i], self.rounds[i]) else {
+        let round = |r: &&Round| came.round != 0 && came.round == r.sent;
+        let Some(used) = self.rounds[i].as_ref().filter(round).map(|r| r.used) else {
             return;
         };
-        if came.round == 0 || came.round != p.last_fetch || top == 0 {
-            return;
-        }
-        // The round's items stand where they stood at the take: nothing
-        // that moves them leaves the round unforgotten.
-        let from = bottom.max(self.lowest());
-        let mut place = 0u8;
-        for n in (from..=top.min(self.newest)).rev() {
-            if !self.is_marked(i, n) {
-                continue;
-            }
-            place += 1;
-            if came.has(place) {
+        for place in (1..=used).filter(|&p| came.has(p)) {
+            let n = self.rounds[i].as_ref().map_or(0, |r| r.number(place));
+            if self.is_marked(i, n) {
                 let s = self.slot_of(n);
                 self.index.mark[s as usize] &= !(1 << i);
                 Index::put(&mut self.unwritten, s, true);
@@ -1013,6 +1045,17 @@ impl<R: Ring> Mailbox<R> {
         self.ring.write(s, &b);
         self.index.keep(s, Some(&b));
         self.newest = n;
+        // Sent on in each round its bit is set for, at the next place, its
+        // write still queued, as reads see through the queue. The
+        // specification sends it on as it is written: what goes earlier is
+        // the same, unless the write fails. Then it is no item, so its
+        // place confirms nothing, and the node takes no more this boot; a
+        // write cut by a reset ends the boot and every round with it.
+        for (i, r) in self.rounds.iter_mut().enumerate() {
+            if let Some(r) = r.as_mut().filter(|_| mark & 1 << i != 0) {
+                r.place(n);
+            }
+        }
         // Each person whose tag it carries has one more unread once it is
         // written ([`Mailbox::shown`]), counted then.
         Arrival::Kept(n)
@@ -1070,7 +1113,7 @@ impl<R: Ring> Mailbox<R> {
     /// What the command of the round of the person at `i` did, for its
     /// summary, which waits for it.
     pub fn answer(&mut self, i: usize, outcome: Outcome) {
-        if let Some(r) = self.replies[i]
+        if let Some(r) = self.rounds[i]
             .as_mut()
             .filter(|r| r.command == Commanded::Awaited)
         {
@@ -1079,76 +1122,69 @@ impl<R: Ring> Mailbox<R> {
     }
 
     /// The round of the fetch `f` of the person at `i`, opened under
-    /// `key`, once what came of the round it names is cleared; under a
-    /// removed home's, the summary that says so alone, its round forgotten
-    /// with the key.
+    /// `key`, once what came of the round it names is cleared: its batch,
+    /// the newest of their marked items, at places 1 on, newest first.
+    /// Under a removed home's key, the summary that says so alone, and
+    /// nothing sent on.
     fn take(&mut self, i: usize, key: [u8; KEY_LEN], removed: bool, f: Fetch) {
         if !removed {
             self.confirm(i, f.came);
         }
-        let (count, top, bottom, remaining) = match removed {
-            true => (0, 0, self.newest + 1, 0),
-            false => self.marked(i),
-        };
-        if let Some(p) = self.people[i].as_mut() {
-            p.last_fetch = f.sent;
-        }
-        self.rounds[i] = (top, bottom);
-        self.replies[i] = Some(Reply {
+        let mut r = Round {
             key,
-            round: f.sent,
+            sent: f.sent,
             address: f.address,
             recipient: f.recipient,
-            next: self.newest,
-            bottom,
-            items: count,
-            place: 0,
-            remaining: u16::try_from(remaining).unwrap_or(u16::MAX),
-            again: None,
+            places: [[0; NUMBER_LEN]; MAX_REPLIES as usize],
+            used: 0,
+            handed: 0,
+            open: !removed,
+            items: 0,
+            remaining: 0,
             answered: false,
+            owner: None,
             command: match (removed, f.command) {
                 (true, _) => Commanded::Done(Outcome::Done(Code::Removed)),
                 (false, Some(_)) => Commanded::Awaited,
                 (false, None) => Commanded::No,
             },
-        });
+        };
+        let mut remaining = 0u32;
+        if !removed {
+            self.marked(i, |n| match r.used < MAX_REPLIES {
+                true => r.place(n),
+                false => remaining += 1,
+            });
+        }
+        r.items = r.used;
+        r.remaining = u16::try_from(remaining).unwrap_or(u16::MAX);
+        if let Some(p) = self.people[i].as_mut() {
+            p.last_fetch = f.sent;
+        }
+        self.rounds[i] = Some(r);
         if self.in_flight.is_some_and(|f| f.person == i) {
             self.in_flight = None;
         }
     }
 
-    /// Person `i`'s marked items, newest first, in one walk of the index:
-    /// the batch's count, its newest item and its oldest, 0 and past the
-    /// newest for none, and the marked items below it.
-    fn marked(&self, i: usize) -> (u8, u32, u32, u32) {
-        let (mut count, mut top, mut bottom, mut remaining) = (0u8, 0, self.newest + 1, 0u32);
-        let Some(p) = self.people[i] else {
-            return (count, top, bottom, remaining);
-        };
-        let Some(tag) = p.tag else {
-            return (count, top, bottom, remaining);
+    /// `f` with each of person `i`'s marked items, newest first, in one
+    /// walk of the index.
+    fn marked(&self, i: usize, mut f: impl FnMut(u32)) {
+        let Some((p, tag)) = self.people[i].and_then(|p| Some((p, p.tag?))) else {
+            return;
         };
         let from = (p.from + 1).max(self.lowest());
         if from > self.newest {
-            return (count, top, bottom, remaining);
+            return;
         }
         let (bit, slots) = (1u8 << i, self.slots());
         let mut s = self.slot_of(self.newest);
         for n in (from..=self.newest).rev() {
-            let t = self.index.tag(s);
-            if self.index.mark[s as usize] & bit != 0 && t == Some(tag) {
-                match count < MAX_REPLIES {
-                    true => {
-                        count += 1;
-                        top = top.max(n);
-                        bottom = n;
-                    }
-                    false => remaining += 1,
-                }
+            if self.index.mark[s as usize] & bit != 0 && self.index.tag(s) == Some(tag) {
+                f(n);
             }
             s = s.checked_sub(1).unwrap_or(slots - 1);
         }
-        (count, top, bottom, remaining)
     }
 
     /// Whether a reply may be due: [`Mailbox::next`] then gives it, or
@@ -1158,11 +1194,9 @@ impl<R: Ring> Mailbox<R> {
         (0..PEOPLE).any(|i| self.due(i))
     }
 
-    /// Whether person `i`'s round has a reply due. One whose key the
-    /// record no longer holds as a home has its summary alone: it was
-    /// taken under a removed key, or forgotten as the key changed.
+    /// Whether person `i`'s round has a reply due.
     fn due(&self, i: usize) -> bool {
-        self.replies[i].is_some_and(|r| r.due())
+        self.rounds[i].as_ref().is_some_and(Round::due)
     }
 
     /// The next reply to hand the core, sealed into `out`, if one is due;
@@ -1183,51 +1217,49 @@ impl<R: Ring> Mailbox<R> {
     }
 
     fn next_of(&mut self, i: usize, out: &mut [u8; MAX_PAYLOAD]) -> Option<Outgoing> {
-        let mut r = self.replies[i]?;
-        let key = r.key;
+        let person = self.people[i];
+        let r = self.rounds[i].as_mut().filter(|r| r.due())?;
         let mut sealed = None;
         // The summary first, so that the phone counts what is on its way.
-        if !r.due() {
-            return None;
-        }
         if !r.answered {
+            let key = r.key;
+            let owner = person.is_some_and(|p| p.owner && p.key.home() == Some(key));
             let summary = Summary {
                 items: r.items,
                 remaining: r.remaining,
-                owner: self.people[i].is_some_and(|p| p.owner && p.key.home() == Some(key)),
+                owner: *r.owner.get_or_insert(owner),
                 newest: crate::VERSION,
                 outcome: r.command.outcome(),
             };
-            let n = seal::seal_summary(&key, r.recipient, r.round, &summary, out);
+            let n = seal::seal_summary(&r.key, r.recipient, r.sent, &summary, out);
             sealed = Some((0, 0, n));
             r.answered = true;
         }
-        if sealed.is_none() {
-            if let Some((n, place)) = r.again.take() {
-                sealed = self.seal_item(&key, &r, n, place, out);
+        // An item keeps its mark until a later fetch confirms it; one the
+        // ring erased, or the phone confirmed at the node, is passed over,
+        // its place left empty.
+        while sealed.is_none() {
+            let r = self.rounds[i].as_mut()?;
+            if r.handed == r.used {
+                break;
+            }
+            r.handed += 1;
+            let (n, place) = (r.number(r.handed), r.handed);
+            if self.is_marked(i, n) {
+                let r = self.rounds[i].as_ref()?;
+                sealed = self.seal_item(r, n, out).map(|len| (n, place, len));
             }
         }
-        // An item keeps its mark until a later fetch confirms it.
-        while sealed.is_none() && r.next >= r.bottom {
-            let n = r.next;
-            r.next -= 1;
-            if !self.is_marked(i, n) {
-                continue;
-            }
-            r.place += 1;
-            sealed = self.seal_item(&key, &r, n, r.place, out);
-        }
-        self.replies[i] = Some(r);
         let (number, place, len) = sealed?;
-        let msg_id = MsgId::of(r.address.position, r.address.node, &out[..len]);
+        let address = self.rounds[i].as_ref()?.address;
+        let msg_id = MsgId::of(address.position, address.node, &out[..len]);
         self.in_flight = Some(InFlight {
             msg_id,
             person: i,
-            number,
             place,
         });
         Some(Outgoing {
-            address: r.address,
+            address,
             number,
             len,
             msg_id,
@@ -1235,38 +1267,31 @@ impl<R: Ring> Mailbox<R> {
         })
     }
 
-    /// Item `n` at `place` in `r`'s round, sealed into `out`: its number,
-    /// place and length; `None` once the ring has overwritten it, so that
-    /// a place never carries two items, or if no reply can carry it, which
-    /// its mark rules out for every item kept since it was written.
-    fn seal_item(
-        &self,
-        key: &[u8; KEY_LEN],
-        r: &Reply,
-        n: u32,
-        place: u8,
-        out: &mut [u8; MAX_PAYLOAD],
-    ) -> Option<(u32, u8, usize)> {
+    /// Item `n` at the place `r` last handed over, sealed into `out`: its
+    /// length; `None` once the ring has overwritten it, or if no reply can
+    /// carry it, which its mark rules out for every item kept since it was
+    /// written.
+    fn seal_item(&self, r: &Round, n: u32, out: &mut [u8; MAX_PAYLOAD]) -> Option<usize> {
         let mut item = [0u8; MAX_PAYLOAD];
         let len = self.item(n, &mut item)?;
-        seal::seal_item(key, r.recipient, r.round, place, &item[..len], out)
-            .ok()
-            .map(|m| (n, place, m))
+        seal::seal_item(&r.key, r.recipient, r.sent, r.handed, &item[..len], out).ok()
     }
 
     /// The core gave the message back as busy or for no neighbour: if it is
-    /// the last reply, it goes again when the node next takes one. One
-    /// given back for no way is not given here, and keeps its mark for a
-    /// later round.
+    /// the last reply, it goes again when the node next takes one, at its
+    /// place. One given back for no way is not given here, and keeps its
+    /// mark for a later round.
     pub fn given_back(&mut self, msg_id: MsgId) {
         let Some(f) = self.in_flight.filter(|f| f.msg_id == msg_id) else {
             return;
         };
-        if let Some(r) = self.replies[f.person].as_mut() {
-            if f.number == 0 {
-                r.answered = false;
-            } else {
-                r.again = Some((f.number, f.place));
+        if let Some(r) = self.rounds[f.person].as_mut() {
+            match f.place {
+                0 => r.answered = false,
+                // The last handed over of its round, as the mailbox follows
+                // only its last reply.
+                p if p == r.handed => r.handed -= 1,
+                _ => {}
             }
         }
         self.in_flight = None;
@@ -1293,9 +1318,10 @@ impl<G: Region> Mailbox<FlashRing<G>> {
     /// that failed is no item, its number passed over, and the item not
     /// held ([`Mailbox::holds`]), so that it arrives again; a page whose
     /// erase failed is read again from the flash ([`Mailbox::relearn`]),
-    /// the item to begin it not written; a mark is read again. As a mark
-    /// read again may set a bit within a round, a failure forgets every
-    /// round. The room the op leaves takes a mark still to write.
+    /// the item to begin it not written; a mark is read again. A place
+    /// that holds an item that is no item confirms and sends nothing, as
+    /// the item is not marked. The room the op leaves takes a mark still to
+    /// write.
     pub fn op_done(&mut self, ok: bool) {
         let Some(op) = self.ring.op() else {
             return;
@@ -1303,9 +1329,6 @@ impl<G: Region> Mailbox<FlashRing<G>> {
         self.ring.op_done();
         if !ok {
             self.failed(op);
-            for i in 0..PEOPLE {
-                self.forget(i);
-            }
         }
         self.write_marks();
     }
@@ -1319,6 +1342,10 @@ impl<G: Region> Mailbox<FlashRing<G>> {
                 // erase left, and is no longer held.
                 self.ring.cancel(offset, PAGE_LEN);
                 if self.slot_of(self.newest.max(1)) == first {
+                    // The number goes again to the next item, which must
+                    // begin the page: a place that held it is emptied, so
+                    // that it does not name the new item.
+                    self.unplace(self.newest);
                     self.newest -= 1;
                 }
                 self.relearning = Some((first, first + SLOTS_PER_PAGE));
@@ -1326,6 +1353,8 @@ impl<G: Region> Mailbox<FlashRing<G>> {
                     u.set(None);
                 }
             }
+            // The slot is passed over until its page is erased, so its
+            // number is not given again.
             Op::Write { offset, len, .. } if usize::from(len) == SLOT_LEN => {
                 let s = offset / SLOT_LEN as u32;
                 self.index.keep(s, None);
@@ -1340,6 +1369,20 @@ impl<G: Region> Mailbox<FlashRing<G>> {
                 self.ring.read_at(s, MARK_AT, &mut mark);
                 self.index.mark[s as usize] = mark[0];
                 self.mark_failures = self.mark_failures.wrapping_add(1);
+            }
+        }
+    }
+
+    /// Item `n` is no item, and its number goes to the next: the places
+    /// that hold it are left empty. In a node this does not come about,
+    /// as a failed item stops the mailbox for the boot (`bark_node::app`,
+    /// `App::placed`); the mailbox does not rest its seals on that.
+    fn unplace(&mut self, n: u32) {
+        for r in self.rounds.iter_mut().flatten() {
+            for place in 1..=r.used {
+                if r.number(place) == n {
+                    r.places[usize::from(place) - 1] = [0; NUMBER_LEN];
+                }
             }
         }
     }

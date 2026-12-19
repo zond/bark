@@ -29,9 +29,9 @@ is a prototype for the bench, not the app people will carry.
   as "Unnamed" with the first eight characters of its identity until a
   card with a name comes or the person renames it.
 - **Home node**: a node on USB that stays where it is, set in Settings;
-  it holds the person's mailbox key, and the person fetches their mail
-  from it, when they ask, to the node they are connected to. A node is
-  the home of up to eight people.
+  it holds the person's mailbox key, and sends their mail on to the
+  node they use, which the app tells it by itself. A node is the home
+  of up to eight people.
 - **Owner**: the one person at a home who chooses who else has a home
   there, from anywhere (spec "Phone link", The node's owner): the first
   to make the node their home, or whom an owner or a phone at the node
@@ -96,7 +96,7 @@ screen and in the manual (`site/sv/`, `site/uk/`):
 | paired, to pair | parkopplad, parkoppla | спарений, створити пару |
 | guest | gäst | гість |
 | mail | post | пошта |
-| Fetch my mail | Hämta min post | Забрати мою пошту |
+| Check now | Hämta nu | Перевірити зараз |
 | text (a message) | meddelande | повідомлення |
 | firmware | programvara | прошивка |
 | contact | kontakt | контакт |
@@ -115,7 +115,7 @@ in the instrumental in Ukrainian ("вузол відхилив", not "відхи
 ## Screens
 
 A button whose work takes a moment, such as **Send my card**, **Use
-it**, **Save** on a new contact or **Fetch**, is off from the tap until
+it**, **Save** on a new contact or **Check now**, is off from the tap until
 that work ends, so a second tap does not do it twice; a second tap on a
 node to connect to, while the first connection asked for has not
 ended, says "Still busy with the last tap. Wait a moment."
@@ -155,26 +155,14 @@ ended, says "Still busy with the last tap. Wait a moment."
   A row swiped aside either way archives its conversation, with
   **Undo**; a line at the bottom then counts the archived ones, "2
   archived", and leads to Archived.
-  The pen button starts a conversation from the contacts. With a home
-  node, away from it, the inbox button in the bar, **Fetch my mail**, sends a fetch to
-  it, which the app does only when asked, and says "Fetching your
-  mail". The button is then off: until the node has taken the fetch,
-  "Your fetch waits to be sent", as when the link ends first or the
-  fetch is given back busy or with no neighbour, which goes again by
-  itself; then an hourglass that says it waits for the home's answer
-  and how long at most (32 minutes from the take, the spec's bounds on
-  the way there and back; after a restart of the app, from the
-  restart, as the time of the take is not kept), until a reply comes,
-  "No new mail" if the home has nothing new, or the network finds no
-  way to the home, which says "No way found to your home", or the wait
-  ends with no answer, "Your home did not answer". With no node
-  connected the fetch is not made yet, the button saying "Fetch waits
-  for a node", and goes from the next node the phone links to,
-  addressed to it. On the home it sends nothing and says "At your home, your mail
-  comes by itself", through Inbox: paired there, or as a guest there, as
-  after a restore or an unpairing, at each errand, as a node gives a
-  guest every item of its ring with the guest's tag, those its own
-  record keeps for it among them (spec "Phone link", Public nodes).
+  The pen button starts a conversation from the contacts. Away from
+  the home, the app fetches the mail by itself (spec "Mailbox", When
+  the app fetches; The payload, below); nothing on this screen
+  is about fetching. On the home the mail comes through Inbox: paired
+  there, or as a guest there, as after a restore or an unpairing, at
+  each errand, as a node gives a guest every item of its ring with the
+  guest's tag, those its own record keeps for it among them (spec
+  "Phone link", Public nodes).
   A contact who gave the person a home (A home given, below) shows as a
   card, "Ann gave you a home at ID …", with an info button, **Not now**,
   which drops it, and **Use it**.
@@ -288,9 +276,8 @@ ended, says "Still busy with the last tap. Wait a moment."
   with **Share my home node** (A home given, below), archives the
   conversation or the contact (both
   leave the thread, with **Undo**), or removes them, after asking; a removed
-  contact's thread has only **Archive conversation**. The bar has **Fetch my mail**
-  too, as on the first screen. Texts wait on the phone while no node is
-  connected.
+  contact's thread has only **Archive conversation**. Texts wait on the
+  phone while no node is connected.
 - **Contacts**, the head button beside the QR button. Each row says
   "Has a home node", or for a temporary card an hourglass and
   "temporary: at the node they used 20 min ago"; the mark goes
@@ -385,9 +372,26 @@ ended, says "Still busy with the last tap. Wait a moment."
     (spec "Phone link", Home). On a node that keeps the person's mail and is not
     their home nor one the app is leaving, a line says so with **Forget
     me here** (Making a node the home, below). While an old home is being left, a line says
-    "Leaving ID …: it sends you its mail, then forgets you." When the
-    last fetch to the home had no answer, a line says "Your home did not
-    answer your last fetch." (A home removed, below). With no
+    "Leaving ID …: it sends you its mail, then forgets you." Away from
+    the home, **Check now** fetches the mail at once, beside the fetches
+    the app makes by itself, and says "Fetching your mail". It is off
+    while a fetch waits for its node, saying under it "Waiting to ask
+    your home", or "Waiting to ask ID …" for a fetch to a home being
+    tried or left, as when the fetch is given back busy or with no
+    neighbour, which goes again by itself; under it, while a fetch to the home is
+    taken and unanswered, "Waiting for your home node to answer" and how
+    long at most (32 minutes from the take, the spec's bounds on the way
+    there and back; after a restart of the app, from the restart, as the
+    time of the take is not kept). The answer to a check is said on the
+    screen in front: "No new mail" if the home has nothing new, or "No
+    way found to your home" when the network finds none; the mail it
+    brings shows and notifies as any. With no node connected the fetch
+    is not made yet, the button saying "The fetch waits for a node", as
+    the line under it does, and it goes from the next node the phone
+    links to, addressed to it. When the home has answered none of the
+    fetches of a run for 32 minutes since the first was taken, a line
+    says "Your home has not answered for half an hour." (A home removed,
+    below). With no
     home, **Use my existing home** (Using an existing home, below). For
     the home's owner away from it, "People with a home here", with an
     info button, "You are its owner.", the people as the home last
@@ -908,17 +912,25 @@ the home and the search made the link, the app scans for the home once
 a minute (`lookAround`, the errand's `guestCheck`) and moves to it when
 it hears it at −85 dBm or above and nothing on the link would be cut
 (`settled`): no Send written and not yet answered, no inbox message
-read and not yet confirmed, no fetch awaiting its answer
-(`Session.inFlight`), no update sending, being checked or rebooting
+read and not yet confirmed (`Session.inFlight`; a fetch awaiting its
+answer does not hold it, as the node it named keeps the replies and the
+home's link brings the mail through Inbox, and one the node has not
+taken is dropped there), no update sending, being checked or rebooting
 (`Updater.underWay`); otherwise it tries at the next minute. The link
 to the paired node closes, and the line changes to the home's. It never
 moves between two paired nodes, and on the home, or on a node the
 person tapped, it does not scan. A fetch sent from a public node brings
 the mail back there, read
-as a guest's. Each errand takes the
-strongest public node of its round, so the phone moves to a nearer one
-as it walks. A node no longer the phone's is, once its bond is gone, a
-public node like any other (Old bonds, above).
+as a guest's. Each errand keeps to the
+public node of the last, and takes the strongest only once two rounds in
+a row have not heard it at −85 dBm or above, as for the paired nodes
+(`ownGone`, `missesGuest`), so that two in reach, each heard by turns
+as the stronger, do not move the phone back and forth. A round that hears
+it but could not choose it, as one made private, and an errand it does
+not serve, as when another guest has its link, count as such rounds; the
+node given up is then taken only while no other public node is heard. A
+node no longer the phone's is, once its bond is gone, a public node like
+any other (Old bonds, above).
 
 A paired node is connected by the same path as a tap and without
 a code; the search runs from the app's start, and after a link drops,
@@ -1073,6 +1085,44 @@ the background. It stops, and its notification goes, when the app neither
 holds a link nor looks. With the screen off and the phone still, Android
 may let the phone sleep through a round's pause, so a round can start
 later than 15 s.
+
+The fetches the app makes by itself (The payload, Fetching by itself,
+below) run on the same Dart engine. Their waits count time since the
+phone booted, sleep included (CLOCK_BOOTTIME, `lib/boot_clock.dart`), so
+a wall clock set back or on moves none. With the screen off the phone
+runs no timer of the app's, so while the service runs and a home away
+from the phone is set, the app also asks Android for an alarm at the
+rules' next time (`AlarmManager.setAndAllowWhileIdle`, on
+`ELAPSED_REALTIME_WAKEUP`, the same clock), replaced whenever that time
+moves and cancelled at the home, with no home, or when the service
+stops. It is inexact, which needs no permission and no choice from the
+person, as an exact alarm would: Android may deliver it late, and in
+Doze, the phone still with the screen off, at most one such alarm of an
+app is delivered in each of the system's maintenance windows, minutes
+apart (Android documentation, "Optimize for Doze and App Standby" and
+`AlarmManager`). Android sends it to `WakeReceiver.kt`, a broadcast
+receiver rather than a start of the service, which runs already and
+which Android 12 and later would not let an inexact alarm start from
+the background; the receiver calls the running Dart session, which asks
+the rules, fetches if a reason is due and arms the next alarm, holding
+the phone awake meanwhile with a wake lock (`WAKE_LOCK`) until the fetch
+is written to the node. With no link up, the fetch goes on an errand of
+a round the wake starts, as the search's timers do not run while the
+phone sleeps; the lock's minute at most covers the round, the errand's
+link, which the node ends after 30 s, and its set-up. With no standing
+link, while the search runs, no node tells the phone of its mail, so
+the alarm also comes for a round of the search at most 10 minutes
+(`settle`) ahead while a public node is in use between errands: its
+errand reads the node's inbox, notifying what came as any errand does,
+and sends a fetch due. With none in use the waits grow by the retry's
+steps, 10, 20, 40 minutes, then hourly (`retryWait`), so a phone out of
+reach scans some 4 s an hour. Any word from
+the node before (a Status, a notification, a reply, the link coming or
+going), or the person opening the app, asks the rules sooner and sets
+their timer again from that clock. When the process is not running
+nothing is fetched: an alarm that starts it finds no session and does
+nothing, and the mail waits at the home until the app next starts,
+which fetches when the latest fetch is ten minutes old or more.
 
 Each new text notifies, with the system's sound and vibration, under the
 contact's name; a text in parts notifies once, at its first part, and
@@ -1356,14 +1406,16 @@ the time it was written as its `sent`, and holds a text or a part of
 one, a reaction or a card. A fetch to your home node is sealed with a
 key from your identity that only your phones and your home node have,
 and the node's replies are opened with it: first one that says how many
-items come and how many stay at home, the count the inbox button shows,
+items come and how many stay at home,
 then one for each item, whose check, 4 bytes, names the fetch it
 answers; the item then opens as the message it is. The next fetch to
 that home says which of them came, by their places in the round, and
 only then does the home stop sending them, so one lost on its way comes
 again (spec "Mailbox", What came; roadmap D296). The places are kept in
-`me.json` for the two latest fetches, written after what they confirm,
-and not in an identity file. A payload is taken once: the app keeps the
+`me.json` for two fetches, the latest and the live round (Fetching by
+itself, below), or the one before when they are one, written after what
+they confirm, and not in an identity file. A fetch whose round neither
+names leaves the outbox in `bark.json`, as the app makes several a day. A payload is taken once: the app keeps the
 first 8 bytes of a hash of each, in `bark.json`, and drops one that
 comes again, as a mailbox item may. A reply whose check holds for no
 fetch kept is dropped and comes again. A payload
@@ -1380,6 +1432,33 @@ version this app reads, 2, and a home's summary says its own in its
 flags' (spec "Phone link", The payload; roadmap D238); the app keeps a
 contact's with their card and the home's with the home in `me.json`.
 There is one version, so no choice is made by them yet.
+
+**Fetching by itself.** Away from the home the app fetches its mail to
+the node the phone uses at the moments spec "Mailbox", When the app
+fetches, lists: once where its mail should go has not changed for ten
+minutes and differs from where its latest fetch named, so that nothing
+is fetched while the person moves from relay to relay; back in reach
+after ten minutes or more out of it, counted from the start when the
+phone is out of reach at it; at a start whose latest fetch is ten
+minutes old; for a place of the live round still missing ten minutes
+after a later one or the summary's count; every 24 places once an item
+new to the app came; and after six hours with nothing from the home,
+which a fetch does not restart. One class holds these rules,
+`FetchRules` in `lib/fetch_rules.dart`, with no timer of its own, on two
+clocks passed in: a monotonic one for every wait, so that a wall clock
+set back or on moves none, and the wall clock only to date the latest
+fetch's `sent` at a start, one ahead of it counting as now;
+the mailbox (`lib/mailbox.dart`) tells it the node in use at each Status,
+each fetch, take and reply, fetches when it says one is due, and keeps
+one timer at the next moment it may change its mind. A fetch with no
+reply goes again after 10, 20 and 40 minutes, then each hour, until a
+reply to the latest comes; while one waits for its node to take it, a
+reason that comes is dropped, so there is at most one, and Check now
+goes through the same path. Linked to the home, or a guest at it,
+nothing is fetched: the mail comes through Inbox, and a fetch the node
+has not taken yet is dropped there, not sent. Check now (Screens, Settings, above) and an owner's command are
+fetches the rules learn of as of their own. A fetch the app makes by
+itself says nothing; the mail it brings notifies as any text.
 
 **Making a node the home.** The app writes 1, the mailbox key and a
 fresh `sent` to Home, 37 bytes, the next of its own rising count, so
@@ -1433,7 +1512,7 @@ no node linked, as between a guest's errands, a command waits for the
 next link of any kind and goes from it, its errand held until the node
 has taken it, as a queued fetch does: it says, and Home node shows in
 place of its buttons, "Your request waits for a node, then goes to your
-home", and **Fetch my mail** says "Fetch waits for a node", as the
+home", and **Check now** says "The fetch waits for a node", as the
 command's fetch brings the mail too. One waits at a time, so no other
 command is offered meanwhile. It is kept only in this run of the app,
 and goes unsent if the home changes first. Away from the home, Settings'
@@ -1500,10 +1579,13 @@ forgotten the person already, and no leave goes; to a home named under
 **Use my existing home**, it tells "ID … does not keep your mail.
 Nothing changed." A home that does not answer at all, as one that lost
 its memory or gave the person's place to another, is not told from one
-that is off or out of reach: once the last fetch to the home had no
-answer within its wait, Home node says "Your home did not answer your
-last fetch.", and its help says to fetch again later and, if it still
-does not answer, to make another node the home or choose **Remove home**. Nothing changes by itself.
+that is off or out of reach: once the home has answered none of a
+run's fetches for 32 minutes since the first was taken, Home node says
+"Your home has not answered for half an hour."; an app start, which
+knows nothing of the time before, begins that count and the waits
+before a retry anew. The app keeps asking (The payload,
+Fetching by itself), and if the home never answers the person may make
+another node the home or choose **Remove home**. Nothing changes by itself.
 
 
 ## Where a text goes
@@ -1521,14 +1603,13 @@ where they are, with no fetch from their mailbox: in a minute a person
 on foot, at a brisk 1.5 m/s, moves about 90 m, within the ≈750 m a
 relay hears a handheld in the street (`docs/protocol.md`, "Physical
 layer"), while a driver has already left that reach, so no longer wait
-makes the guess better. Older, the send
-button asks, for that text only: "Where <name> was <age> ago", "Fast if
-they are still near there", or "Their home mailbox", "Waits at their
-home until they fetch it". Without a home it goes where they were, as
-nothing else is; when that is old, the dialog says "Last seen there 2 h
-ago" and still sends there. With a home and no place known yet, it goes to the home (roadmap
-D132, D162). Reactions and
-cards go without asking, to the home's mailbox when there is a choice.
+makes the guess better. Older, it goes to their home, whose mail comes
+to them by itself (spec "Mailbox", Where a text goes); without a home,
+it goes where they were, however long ago, as nothing else is. With a
+home and no place known yet, it goes to the home (roadmap D132, D162).
+Nothing asks. Reactions, cards and a home given go by the same rule. A
+card's link time counts no later than when it arrived, as a message's
+does, both on this phone's clock.
 
 ## The identity file
 
@@ -1588,7 +1669,7 @@ comes back to the phone it was saved on, the app's files gone, Android
 holds the bonds still, so a node whose bond Android lists when a scan
 first hears it is the phone's own again, without a code. The home needs no
 pairing, as it holds the mailbox key: texts to the card go on arriving
-there, and **Fetch my mail** from any other node brings them. Each
+there, and they come to any other node by themselves. Each
 saved file holds the state of its moment: two phones restored from one,
 or the old one used on, would each take mail the other never sees, so
 the Save dialog says "Use it on one phone at a time."
@@ -1670,7 +1751,8 @@ order and reacted to, against the fake node, which answers a fetch
 as a home does; pass messages between two phones by hand, in every
 order of who scans and who writes first, until both are verified,
 and with a first message read after a box, delayed or forged; the
-fetch button's wait, ended by a reply, a give-back
+rules of when the app fetches by itself, on a fake clock, and a
+fetch's wait, ended by a reply, a give-back
 or its bound, and after a restart; give the fake node the
 mailbox key, read it back, clear it, write it again at a connection to
 the home only where a home of the person's tag is listed, tell the person where someone
@@ -1733,8 +1815,8 @@ and drive the screens: Settings' sections in their order, a text to
 the fake friend, its echo, a
 reaction each way, from the first row, the full list and a search,
 on the bubble's lower edge, the backup words, a contact from a pasted or a scanned
-card, my card, the debug screen, the fetch button, the choice of where
-a text goes, a long text's parts, the bars for a newer release against
+card, my card, the debug screen, no fetch button on either bar, Check
+now and its answers, a long text's parts, the bars for a newer release against
 a fake fetch, and the map, its markers, lines,
 legend and a neighbour's details, nodes at one place under one
 marker that lists them by ID and kind, the people at a node under its
@@ -1808,9 +1890,11 @@ a phone (Trying it).
 9. On a node on USB that stays where it is, **Settings**, **Make this
    node my home**: Debug's Home reads a home, and the node's log shows
    `ble: home set`. Texts to your card now go to it and wait in its
-   mailbox. Connected to another node, **Fetch my mail** on the first
-   screen says "Fetching your mail" and brings them there, or "No new
-   mail"; the home's log shows `mailbox: fetch … taken` and a
+   mailbox. Connected to another node, within about ten minutes the app
+   fetches them there by itself, with no word on the screen, and Debug's
+   log says `Fetch: by itself, moved`; **Settings**, Home node, **Check
+   now** says "Fetching your mail" and brings them at once, or "No new
+   mail". Each time the home's log shows `mailbox: fetch … taken` and a
    `mailbox: reply … summary` line and a `mailbox: reply … item` line
    for each item.
 10. Two phones on one node, its log open. With the
@@ -1988,8 +2072,8 @@ a phone (Trying it).
     right one says "Identity restored. Pair again with your nodes.", and
     the conversations, contacts, name and card are the old phone's.
     **Settings** lists the old nodes as "Does not know this phone"; a
-    text to the restored person's card arrives at the home, and **Fetch
-    my mail** from another node brings it. **Pair again** on the home's
+    text to the restored person's card arrives at the home, and comes by
+    itself to another node, or with **Check now** there. **Pair again** on the home's
     row, with the code on its screen: the row says "Your home".
 22. The owner, at the node. Phone P makes node A its home (step 9):
     **Settings**, **This node**, its row under "Phones with a home
@@ -2002,7 +2086,7 @@ a phone (Trying it).
     On Q, **Choices** on P's home row, **Remove**, the code: P's row
     leaves "Phones with a home here", and P, at its next link to A, is
     told "Your home no longer keeps your mail"; away from A instead, P's
-    next **Fetch my mail** brings "Your home no longer keeps your mail.
+    next fetch, by itself or **Check now**, brings "Your home no longer keeps your mail.
     Choose a new home in Settings.", **Settings** says "None: your card
     is temporary.", and P's card goes to its contacts. With the owner's home
     removed, "This node has no owner" shows on both; on the phone whose
@@ -2026,7 +2110,7 @@ a phone (Trying it).
     **Choices** on Q's row, **Remove**, **Remove**: "Sent to your home…",
     then "Removed from your home"; at A, Q's row in Phones on a phone
     there no longer says home, and Q, away from A, is told at its next
-    **Fetch my mail** as P is in step 22. Share with Q again, then **Make owner** on
+    fetch as P is in step 22. Share with Q again, then **Make owner** on
     Q's row: "Q is your home's owner now"; P's "People with a home here"
     goes, as P is no longer the owner, and a share from P now says "Your
     home says you are not its owner".
@@ -2048,11 +2132,10 @@ a phone (Trying it).
 27. At the home as a guest. The phone of step 26, at A, which it is not
     paired with: it goes on its errands at A as a guest, and a text to P's
     card that arrived at A is read at the next errand, though A's record
-    for P claims it; during an errand at A the bar has no **Fetch my
-    mail**, as the mail comes by itself.
+    for P claims it.
 28. Home's start. On a phone whose home is A, at A: **Remove home**,
     then **Set home** again: the node's log shows `ble:
-    home of record … set`; a **Fetch my mail** from B right after is
+    home of record … set`; **Check now** from B right after is
     answered as usual.
 29. GPS signal. **Nearby nodes**, a tap on this node: the GPS signal row
     says the node's number, such as `38 dB-Hz · enough for a fix` outdoors; indoors,

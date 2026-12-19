@@ -73,11 +73,21 @@ people, 70 % with a home; 2 hours after the settle time. The texting is the desi
 time, the mail alone in brackets; a channel is usable to a heard load of G = 0.43, of
 which heartbeats and beats take 0.026 (spec "Capacity and sizing").
 
+**As built.** The rows and figures marked *as built* come from the code, not the trial:
+the home's mailbox as built (`bark-app-layer/src/mailbox.rs`, on the branch `mail-home`),
+which the simulator runs, and the app's rules as the simulator ports them there. They
+are from this district, seeds 1 to 3; the ordinary day (below) on 4 km², seeds 1 to 3;
+and the ordinary day on 16 km², seed 1. Home nodes stand up to 10 m from their person in
+each direction, as in the trial. Every other figure in this note is the trial's, on the
+branch `mail-sim`: the button, fetching after 1 minute, three times the texting, nodes
+out of reach, the whole city model, the walk, ride and hike worlds, the yardsticks and
+the three trials after the approval.
+
 | | read | within 1 min | within 10 min | median wait | fetches a day | roof |
 |---|---|---|---|---|---|---|
 | the button, 10 times a day | 30 % | 0.4 % | 5 % | 31 min | 10 | 12.6 % (3.8) |
 | the app fetches by itself, the home as today | 52 % | 0.5 % | 8 % | 31 min | 20 | 19.9 % (11.2) |
-| **the proposal** | **95 %** | **66 %** | **84 %** | **9 s** | 14 | 21.2 % (12.8) |
+| **the proposal, as built** | **95 %** | **66 %** | **84 %** | **9 s** | 12 | 20.6 % (12.5) |
 | the proposal, fetching after 1 minute at an address | 96 % | 69 % | 87 % | 8 s | 18 | 22.3 % (14.3) |
 
 **Three times the texting**: the proposal reads 95 % and takes 46.2 % at a roof, just over
@@ -181,7 +191,7 @@ What the runs say:
   is room, the hike world, it reads nearly all of a traveller's mail in minutes.
 - **A traveller is dear with the proposal as it stands.** Every stop of 10 minutes is a
   fetch, with its summary and the mail sent again: 45 to 62 fetches a day where the
-  district's runs had 14. In the walk and ride worlds the roofs take 60 to 76 % of a
+  district's runs, as built, have 12. In the walk and ride worlds the roofs take 60 to 76 % of a
   channel, over the 43 % that is usable; the button takes 25 to 29 % there, as nodes in
   the street are heard widely. Mail sent on to a place already left is the smaller part:
   a text read took 3.3 replies where the button's took 2.7.
@@ -199,9 +209,13 @@ rule that fetches only when needed can cost less.
 |---|---|---|---|---|
 | the button | 27 % | 33 %, 47 min | 18, 19 | 23.3 % |
 | **the proposal** | 91 % | 93 %, 23 min | 25, 36 | 50.4 % |
+| the proposal, as built | 90 % | | 24 in all | 54.0 % |
 | 1 minute | 93 % | 97 %, 6 min | 29, 67 | 66.5 % |
 | by the answer time | 88 % | 84 %, 10 min | 23, 42 | 49.2 % |
 | knowing | 94 % | 97 %, 5 min | 18, 33 | 48.5 % |
+
+As built, on 4 km² of the ordinary day, the proposal reads 93 %, 57 % within a minute and
+78 % within 10 minutes, median wait 14 s, at 20 fetches a day and 30.0 % of a roof.
 
 In the walk world the knowing app reads 96 % of a trip's mail, median 8 minutes, at
 78.0 % of a roof, where the proposal takes 76.1 %; in the ride world 88 %, 20 minutes, at
@@ -210,16 +224,17 @@ In the walk world the knowing app reads 96 % of a trip's mail, median 8 minutes,
 - **The fetches are not wasted.** An app that knows fetches as often as the proposal
   does: at 23 texts a day, mail nearly always waits when a person arrives. What it gains
   is time, by not waiting ten minutes when it need not.
-- **The cost is each mail's.** A text read through a home cost, besides its way to the
-  home, 0.9 fetches, 0.9 summaries and 1.6 sendings of the item. The button takes a
+- **The cost is each mail's.** A text read through a home costs, besides its way to the
+  home, 1.39 fetches, 1.38 summaries and 1.55 sendings of the item, as built on 16 km²;
+  1.25, 1.24 and 1.41 on 4 km². The button takes a
   quarter of the channel only because it reads a quarter of the mail.
 - **The ordinary day is over the limit** with every method that reads the mail: 48 to
-  50 % of a roof's channel, where 43 % is usable. The texts alone take 16 to 18 % there,
+  54 % of a roof's channel, where 43 % is usable. The texts alone take 16 to 18 % there,
   the mail twice that.
 - **Following the answer time did not help** in this form: fewer read, as much spent.
-- **Why the app fetched**, a 4 km² cut of the ordinary day: a new address 55 %, no answer
-  to the last fetch within ten minutes 23 %, back in reach 15 %. A quarter of the fetches
-  repeat one that got no answer; why so many get none is not yet known.
+- **Why the app fetched**, as built, on 4 km² of the ordinary day: a new address 59 %, no
+  answer to the last fetch within ten minutes 31 %, back in reach 9 %. Nearly a third of
+  the fetches repeat one that got no answer; why so many get none is not yet known.
 
 **Open.** A cheaper round: no summary when items follow, fewer items sent twice, and the
 fetches that get no answer, of which O30 asks why (spec "Open items"). And whether the design rate of
@@ -494,3 +509,219 @@ change, and their new wording:
   fetch. ... take more of the channel than is usable." goes; in the list of what is
   built: "D315: mail comes by itself; with people moving it takes the dense city over
   its usable share (spec "Open items", O29)."
+
+### Step 4: the home's code
+
+Planned 2026-12-18 from a reading of `bark-app-layer/src/mailbox.rs`, `command.rs`,
+`seal.rs`, the firmware's `mailbox.rs`, `phones.rs`, `ble/node_side.rs`, `ble/state.rs`,
+`ble/serving.rs`, `ble/values.rs`, `ble/writes.rs`, and the simulator's `homes.rs` and
+`app.rs`.
+
+**Where the code differs from the specification** ("Mailbox"), and what is done:
+
+| the specification | the code today | done |
+|---|---|---|
+| items written during a round take the next places and go at once | wait for the next fetch | built |
+| the number of the item at each place kept in RAM | the round's newest and oldest numbers; places counted down through the marked items | built: a round keeps its places' numbers |
+| a fetch confirms the items kept at the places it names | counts places down from the round's newest item | built |
+| a link by a phone whose record holds the record's key forgets the rounds of every record with that key | nothing | built: `Mailbox::linked`, called by the firmware when a record's phone links |
+| a confirmation through Inbox forgets nothing | forgets the round | removed |
+| a fetch under a removed key sends nothing on | (nothing was sent on) | its round takes no places |
+| the ring's erasure: a place whose item was erased confirms nothing, and an item erased before its reply leaves its place empty | places did not move, as they counted from the newest | kept, now by number |
+| forgetting is listed: a reboot, a link, a change to the record | also every round at any flash op that failed, as a mark read again moved places | replaced: places no longer move with marks; an item whose write failed, and so is no item, leaves the places it held empty, as its number may be given again |
+| a summary given back goes again | sealed again from the round, whose counts a forgetting changes, and whose owner's bit follows the record | a summary once sealed goes again as it was, as its nonce is the round's and place 0: a second plaintext under one nonce would give away both. Its counts and owner's bit are kept from the first sealing, and a round forgotten after it says the items it no longer sends; the app's rule on a missing place then fetches. "A round forgotten before its summary went" is read as before it was first sealed |
+
+**The shape.** `Reply` and `rounds` become one `Round` for each record, kept until its
+record's next fetch or a forgetting:
+
+- the fetch's key, `sent`, address and recipient tag, the summary's counts and command as
+  today;
+- `places: [[u8; NUMBER_LEN]; MAX_REPLIES]`, the number at each place, 0 for an empty
+  place; `used`, the places given; `handed`, the places whose replies have been handed to
+  the core, in order; `open`, whether items written take places (not under a removed key,
+  not once forgotten);
+- `owner`, the summary's owner's bit once first sealed.
+
+`take` confirms the round named, then gives the batch places 1 to its count, newest
+first (`marked` returns their numbers); `arrive` gives an item written with a record's bit
+the next place of that record's open round while one is free; `next_of` sends the summary,
+then each place from `handed` + 1 to `used` whose item the ring still holds marked; a reply
+given back makes its place the next again (`handed` steps back; it is always the last
+handed, as the mailbox follows one reply at a time), so `again` goes. `confirm` clears the
+bits of the numbers at the named places, if the round named is the record's round and it
+is not forgotten. `forget` empties the places and closes the round; a summary not yet
+handed over goes alone, as today. `linked(i)` forgets the rounds of every record whose key,
+a home's or removed, is record `i`'s. `clear` (Inbox) no longer forgets. `op_done` with a
+failure no longer forgets every round: `failed` empties the places of an item that is no
+item.
+
+RAM: 32 × 3 bytes of places for each of the 8 records, 768 bytes, asserted in the crate;
+the round's newest and oldest numbers (64 bytes) and the place counter go. Built: the
+node image's static RAM grew by 544 bytes, 214 200 to 214 744, and its flash by 256 bytes,
+497 248 to 497 504, 33 blocks of the 40 budgeted.
+
+**The firmware.** `ble::phones_moved` already sees each change of the records whose phones
+are linked; it hands the mailbox each record whose phone has just linked
+(`Mailbox::linked`), outside the link's lock. A Home write that moves a link to the record
+that holds its key (`ble/writes.rs`) calls it too.
+
+**Tests** (`bark-app-layer/src/tests.rs`, `mod mailbox`): an item written in a round goes at
+the next place; one sent on and lost comes in the next round; one sent on is confirmed by
+the next fetch's places; a fetch that crosses items in flight; a stale or repeated fetch
+ends no round; 32 places used and more items waiting for the next fetch; the ring erasing
+an item whose place is kept; a reboot mid-round; a link by the record's phone, and by a
+second record with the same key, ending the round; a removed key sending nothing on; the
+owner's commands running with items sent on; a place sealed once a round, whatever is given
+back or forgotten. Tests that encoded the old rules (an item after a fetch waits; an Inbox
+confirmation forgets) are rewritten to the new ones.
+
+**The simulator.** `bark-sim/src/homes.rs` keeps running the real mailbox, which now sends
+on. Ported from the trial on `mail-sim`, as code to stay: the app's fetches by "When the app
+fetches" (the address rule with the 200 m relay tolerance, back in reach, a missing place, 24
+places, 6 hours, the retries, one fetch at a time), the live round and the latest fetch's
+round as the rounds the app keeps; a trip of several walks (`[movement] walks_per_trip`,
+with a short pause between); and summary lines for the mail read, its waits and the load at a roof.
+`[homes_of_people]` keeps `fetch_every_s` for a person's own fetches, 0 for none, and gains
+`app`, the app's own fetches, so that a run of the button alone, or with no mail, can still
+be made. `app` is off unless a file sets it, so that the scenarios in `scenarios/`, which
+say their people fetch ten times a day, run as they say; turning it on there is a choice
+for the owner. The simulated app looks at its node's status once a minute, a bound on the
+rules' delay beside their minutes; a reason met while a fetch waits is dropped, as the
+specification says, and each reason acts once for the event that makes it: places missing
+together call for one fetch.
+Not ported: the trial's switches and logs, the twin relay, hand-on, farewell, no summary,
+the 1-minute and on-the-move fetches, and the app that knows.
+
+A home node placed for people (`[homes_of_people] people_per_node`) stands up to 10 m from
+the person it is placed by in each direction (`home_node_off_m`), as the trial placed it:
+no two real nodes share coordinates to a position's resolution, and two relays at one
+position are a bench's making (Found on the way). Placed on the person's very spot, as the
+simulator did before, about 50 more people in the district's runs never had a reply: the
+relay at their node's position, not their anchor, owned the replies. The scenarios in
+`scenarios/` with home nodes, 14 of them, change by it; and every scenario with homes
+changes by the sending on, the app off: in `review-s4-small` the mail read through a fetch
+went from 16.2 % to 39.6 %.
+
+### Step 4: the app's code
+
+Planned 2026-12-18 from a reading of `bark-app/lib` and its tests; corrected below
+where building taught otherwise.
+
+**One class decides when to fetch**, `FetchRules` in `lib/fetch_rules.dart`: no
+timers, no widgets, no radio; two clocks passed in, a monotonic one for every wait
+and the wall clock only to date the latest fetch's `sent` at a start (one ahead of it
+counts as now). It is told:
+
+| event | from |
+|---|---|
+| `start(latest, to, answered, taken, live)`: the latest fetch's `sent`, the address it named, whether a reply came and its node took it, the live round kept | the app's load: `me.json`'s rounds, the fetch kept in `bark.json`, opened with the mailbox key to read its address, so nothing new is stored |
+| `uses(node)`: the node the phone uses, its ID, position or none, sleepy, `heard` above 0, whether it is the home and the link a paired one; or none | each Status while linked; between a guest's errands the errand node's last Status, while the search still counts it in use (`Links.guestHere`); none otherwise |
+| `fetched(round, to)` | every fetch to the home: by itself, Check now, an owner's command |
+| `taken(round)` | the node took it (`Sending`) |
+| `reply(round, place, items, fresh)` | a summary with its count, or an item with its place and whether it was new to the app (`Messenger`) |
+
+and answers `due()`, the reason to fetch now or none; `ignore()`, after a reason that
+came while a fetch waits untaken; `nextAt`, when an answer may next change;
+`silent`, 32 minutes since the first fetch of an unanswered run; `live`, the live
+round. It holds in RAM: the address the latest fetch named (none after a paired link
+to the home, so every address differs), where the mail should go at the start of the
+current rest and since when it has not changed (each change, by the rule's own
+"differs", starts the rest anew; a relay's drift is measured from the rest's start),
+the time out of reach (counted from the start when the first word after it is out of
+reach) since the phone was last in reach and the node it was
+on, the start's flag, the live round's places with when each became known to be used,
+whether an item of it was new, when anything last came from the home (the six hours
+count from it alone; a fetch, or an ignore of their call, at or after their end answers
+it), the take of the latest fetch and the count of the unanswered run. Each row of "When the app fetches"
+is one rule of `due()`, in the table's order, after "linked to the home: nothing" and
+"not in reach: nothing".
+
+**The mailbox drives it** (`lib/mailbox.dart`): it feeds the events, keeps one timer
+at `nextAt`, and on `due()` fetches from the node in use, or ignores the reason while
+a fetch waits untaken (`Sending`: queued, being written or given back to go again).
+Between a guest's errands the reason waits for the errand, which already calls the
+mailbox before it leaves (`sendFetch`, until now `sendQueuedFetch`). A home changed
+starts the rules afresh. Built so; the rules also take `ignore(why)` per reason, and
+`silent` wakes the timer so that Settings' line comes on time.
+
+**What else changes:**
+
+- `Me.fetched` keeps the latest fetch's round and the live round, or, when they are
+  one, the round before as now.
+- A fetch's news is the mailbox's, said only for Check now and the owner's commands:
+  "No new mail" when its summary says nothing is new, "No way found to your home"
+  when it is given back so. A fetch the app makes by itself says nothing; the mail
+  it brings notifies as any text. `Sending.fetchAnswered` only marks a fetch answered.
+- The fetches no kept round names leave the queue, as the app now makes several a
+  day and `bark.json` would keep each.
+- `Contact.toward(now)` replaces `towards` and `unasked`: there while under a minute
+  old, else the home, else there however old, else none. Reactions, cards and a home
+  given go by the same rule (corrected after review; first built to the home whenever
+  the card names one).
+- **Screens.** The fetch button leaves the first screen and the thread's bar. Its
+  telling of news stays, as `MailNews`, on those screens and on Settings. Settings'
+  Home node, away from the home: **Check now**, off with a line while a fetch waits
+  for a node, to be sent, or for its answer with the time left; "Your home did not
+  answer your last fetch." from `silent`. The thread's question where a text goes,
+  and its dialog for an old address, go.
+- **Removed**: `FetchButton`, the dialog and its strings (`threadSendTo`,
+  `threadLastSeenThere`, `threadWhereWas`, `threadThereHow`, `threadTheirHome`,
+  `threadHomeHow`), `commonFetch`, `commonFetchQueued`, `commonFetchFailed`,
+  `sessionMoreAtHome`, `mailboxNoHomeToFetch`, `mailboxHomeNoAnswer`, and the tests
+  of the button and the question. As built, `mailboxAtHome` and `mailboxStillWaiting`
+  stay, as Check now may still meet the home or an untaken fetch between a screen's
+  build and the press; `commonFetchToGo` and `commonFetchWaiting` are Settings' lines
+  under Check now, renamed `homeCheckToGo` and `homeCheckWaiting`; with no node, the
+  line is `mailboxFetchQueued`. After review, the lines that named "your fetch", which
+  the person never made, say "Waiting to ask your home" (`homeCheckToGo`, with
+  `homeCheckOtherToGo` for a fetch to a home tried or left) and "Your home has not
+  answered for half an hour." (`homeSilent`). `me.json`'s `fetchQueued` and `remaining` stay: Check
+  now with no node queues as the button did, and Debug shows the count.
+- As corrected after review (2026-12-18): the rules own the live round, which a
+  link to the home ends, and `Messenger.fetch` is given it; `Me.rounds.first` stays the
+  truth of the latest round across starts, and `Sending` keeps a take's wall-clock
+  time for the wait it shows, beside the rules' monotonic one. Check now goes through
+  `sendFetch`, the one path that fetches. A fetch awaiting its answer is no longer
+  in flight (`Session.inFlight`): it does not keep the phone off its home, and one
+  the node has not taken is dropped on the home's link (`Sending.fetchNeedless`).
+  Everything a person sends, texts, reactions, cards and a home given, goes by
+  `Contact.toward(now)`; a card's link time counts no later than its arrival.
+- On the phone the monotonic clock is CLOCK_BOOTTIME (`lib/boot_clock.dart`), as a
+  Stopwatch stops while the phone sleeps; no timer runs then either, so every event
+  from the link, and the app coming to the front, asks the rules and re-arms their
+  timer. On the owner's word an inexact alarm (`setAndAllowWhileIdle`,
+  `ELAPSED_REALTIME_WAKEUP`) at the rules' next time wakes the phone too, while the
+  service runs and a home away from it is set; `WakeReceiver.kt` calls the session,
+  which fetches if due, under a wake lock of at most 30 s. Corrected after a phone
+  away from its home, a guest of public nodes, fetched nothing by itself in 18 minutes
+  with the screen off (2026-12-18): each errand took the strongest public node, two in
+  reach took turns, and every change of node began the 10 minutes' rest anew; and a
+  wake with no link up fetched nothing, the search's timers not running while the
+  phone slept. Now an errand keeps to the public node of the last until two rounds in
+  a row have not heard it usable, as for the paired nodes (`chooseNode`,
+  `missesGuest`; on the phone, one scan that missed it just after an errand had moved
+  the phone again), a fetch due counts as something to send, and a wake
+  with one due and no link runs a round and waits for its errand
+  (`Links.roundNow`), under a wake lock of at most a minute (`WakeReceiver.kt`).
+  On the owner's word the same day, while the search runs with no link up, the one
+  alarm also comes for a round at most 10 minutes (`settle`) ahead while a public node
+  is in use, and by the retry's steps (10, 20, 40, 60 minutes) while none is, so that
+  mail left in the node's inbox is read and notified with the screen off
+  (`Mailbox._lookAt`).
+- Help and lines that said the person fetches (`homeHelp`, `connectionPairedHome`,
+  `receivedMailboxHelp`) say the mail comes by itself, about ten minutes after a stop.
+
+**Tests.** `test/fetch_rules_test.dart`, the rules on a fake clock, one group a row of
+the table and one each for the retries, the hold, the rounds kept, home and guest;
+`test/contacts_test.dart`, where a text goes at 59 and 61 s, with and without a home,
+a message without an address and mail fetched late; `test/screens_test.dart`, no
+fetch button on either bar, Check now away and not at home, its answers.
+
+**The home in Bluetooth reach.** Not linked, the search takes the home first among
+nodes heard at −85 dBm or above; linked to another paired node, it scans for the home
+once a minute and moves when it hears it so, unless something is in flight
+(`Session.inFlight`; as built after review, a fetch awaiting its answer is not among
+them). So a person with a pocket node at home is on the home, fetches nothing and
+reads through Inbox, unless the home is heard weakly; then the app is away, fetches,
+and the home sends each item over the air to the pocket node. No rule is added for
+it.

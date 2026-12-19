@@ -9,7 +9,6 @@ import 'package:sodium/sodium.dart';
 import 'app_layer.dart';
 import 'card.dart';
 import 'contacts.dart';
-import 'l10n.dart';
 import 'link.dart';
 import 'me.dart';
 import 'outgoing.dart';
@@ -45,7 +44,8 @@ class Messenger {
   /// D244), so the person is told, once. A text waits in its thread,
   /// which may not be the last of its conversation, so the notice says it
   /// unless that thread is on the screen; a reaction or the card the
-  /// person sends again by choosing it again; a fetch by fetching.
+  /// person sends again by choosing it again; a fetch is the mailbox's
+  /// ([fetchNoWay]).
   void _noWay(Outgoing o) {
     final name = switch (o) {
       ToContact(:final to) => contacts.byKey(to)?.name,
@@ -57,7 +57,7 @@ class Messenger {
       case OutText():
         return;
       case OutFetch():
-        if (isHome(o.dst.id)) session.sending.fetchNews = tr.mailboxFetchNoWay;
+        fetchNoWay?.call(o);
       case OutReaction(:final emoji) when name != null:
         session.tellIn((w) => w.sendReactionNoWay(emoji, name));
       case OutCard() when name != null:
@@ -68,6 +68,9 @@ class Messenger {
         return;
     }
   }
+
+  /// Told of a fetch given back for no way.
+  void Function(OutFetch)? fetchNoWay;
 
   /// Whether the node of `id` is the person's home: a home is known by its
   /// node ID, as its position may be corrected.
@@ -143,11 +146,10 @@ class Messenger {
   List<String> partsOf(Contact c, String text) =>
       splitText(text, _recordRoom(c) - 1);
 
-  /// Sends a text to `c`, to the address `toward` names, by default the
-  /// one the person need not choose; split into parts, queued in order,
-  /// if one message does not hold it.
-  Future<void> sendText(Contact c, String text, {Toward? toward}) async {
-    final t = toward ?? c.unasked(now());
+  /// Sends a text to `c`, where a text to them goes now ([Contact.toward]);
+  /// split into parts, queued in order, if one message does not hold it.
+  Future<void> sendText(Contact c, String text) async {
+    final t = c.toward(now());
     if (t == null) throw BadPayload.said((w) => w.sendNoAddress(c.name));
     for (final o in await _text(c, text, t, _checked(c, text))) {
       await session.sending.queue(o);
@@ -202,13 +204,15 @@ class Messenger {
   }
 
   /// Sends the text whose parts are `outs` again, on the person's word,
-  /// after its search found no way, to `c` at the address `toward` names:
+  /// after its search found no way, to `c` where a new text goes now:
   /// whole, as a new text with new `sent`, at the end of the thread, as
   /// the relays that searched keep their records of each part's ID (spec
   /// "Phone link", Given back). A receiver that had it shows both. The
   /// reaction on it stays; one they give the old text later names a
   /// `sent` the phone no longer has, and is dropped.
-  Future<void> sendAgain(Contact c, List<OutText> outs, Toward toward) async {
+  Future<void> sendAgain(Contact c, List<OutText> outs) async {
+    final toward = c.toward(now());
+    if (toward == null) throw BadPayload.said((w) => w.sendNoAddress(c.name));
     final text = outs.map((o) => o.body).join();
     final parts = _checked(c, text);
     final again = await session.sending.sendAgain(
@@ -233,7 +237,7 @@ class Messenger {
     final first = r.first;
     // A thread offers reactions only on a contact's texts.
     if (c == null || first == null) return;
-    final t = c.unasked(now());
+    final t = c.toward(now());
     if (t == null) throw BadPayload.said((w) => w.sendNoAddress(c.name));
     final dst = c.addressOf(t);
     final (p, sent) = await _seal(c, dst, [ReactionRecord(first, emoji)]);
@@ -260,12 +264,12 @@ class Messenger {
   /// Whether [sendCard] can send to `c` now: `c` has an address, and the
   /// person one to answer to, unless `c` holds their card ([_seal]).
   bool canSendCard(Contact c) =>
-      c.unasked(now()) != null &&
+      c.toward(now()) != null &&
       (c.hasMine || me.card.home != null || me.nodeAddress != null);
 
   /// Sends the person's card to `c`.
   Future<void> sendCard(Contact c) async {
-    final t = c.unasked(now());
+    final t = c.toward(now());
     if (t == null) return;
     final dst = c.addressOf(t);
     final (p, sent) = await _seal(c, dst, [CardRecord(me.card.encode())]);
@@ -276,7 +280,7 @@ class Messenger {
 
   /// Gives `c` the person's home `h`, with the key made for them there.
   Future<void> sendHome(Contact c, SharedHome h) async {
-    final t = c.unasked(now());
+    final t = c.toward(now());
     if (t == null) throw BadPayload.said((w) => w.sendNoAddress(c.name));
     final dst = c.addressOf(t);
     final (p, sent) = await _seal(c, dst, [HomeRecord(h.home, h.key)]);
@@ -297,17 +301,21 @@ class Messenger {
   }
 
   /// Asks the home node for the newest batch of the items it has not
-  /// sent, to be sent to `here`, with `command` if one is given, which may
-  /// be about the contact `about`. A home being tried, `to`, as one the
-  /// person names before it is theirs, takes the place of theirs.
-  Future<void> fetch(
+  /// sent, and those written after, to be sent to `here`, with `command`
+  /// if one is given, which may be about the contact `about`. A home being
+  /// tried, `to`, as one the person names before it is theirs, takes the
+  /// place of theirs. The `live` round, which the fetch rules own, is
+  /// kept beside it ([Me.fetched]). Returns the fetch's round. The
+  /// fetches whose rounds are no longer kept leave the queue.
+  Future<int?> fetch(
     Address here, {
     Command? command,
     String? about,
     Address? to,
+    int? live,
   }) async {
     final home = to ?? me.home;
-    if (home == null) return;
+    if (home == null) return null;
     final sent = await fetchFrom(
       home,
       me.mailboxKey,
@@ -315,7 +323,31 @@ class Messenger {
       command: command,
       about: about,
     );
-    await me.fetched(sent, home);
+    await me.fetched(sent, home, live: live);
+    final l = me.leaving;
+    final kept = {...me.rounds, ?l?.round, ?l?.leaveRound};
+    await session.sending.dropFetches((o) => kept.contains(o.sent));
+    return sent;
+  }
+
+  /// The newest round kept under which a reply has come: the live round
+  /// as the app starts, before the fetch rules learn of it.
+  int? get answeredRound {
+    final answered = {
+      for (final o in session.file.outbox.whereType<OutFetch>())
+        if (o.answered) o.sent,
+    };
+    return me.rounds.where(answered.contains).firstOrNull;
+  }
+
+  /// The address the fetch `o` to the home named, read from it with the
+  /// mailbox key; null if it does not open.
+  Address? fetchedTo(OutFetch o) {
+    try {
+      return Fetch.open(sodium, me.mailboxKey, o.dst.id, o.payload).address;
+    } on BadPayload {
+      return null;
+    }
   }
 
   /// Fetches from `home`, whose key is `key`, to `here`; the fetch's
@@ -360,8 +392,9 @@ class Messenger {
   /// marked answered.
   Future<void> Function(int round, RoundSummary s)? summarised;
 
-  /// Told of each item that opens, with its round.
-  void Function(int round)? itemCame;
+  /// Told of each item that opens, with its round and place, and whether
+  /// it was new to the app.
+  void Function(int round, int place, bool fresh)? itemCame;
 
   /// The rounds whose replies still open, each with its key: the person's
   /// latest fetches, and those of the home they are leaving.
@@ -414,21 +447,22 @@ class Messenger {
   /// Takes a boxed payload or an introduction, once: one taken already is
   /// dropped; one that opens for nobody here is kept to try again when a
   /// card comes ([_tryUnopened]). Its hash is kept only once what it
-  /// changed is saved ([MessageFile.take]).
-  Future<void> _take(
+  /// changed is saved ([MessageFile.take]). Whether it was new.
+  Future<bool> _take(
     InboxMessage m,
     List<int> p, {
     required bool mailbox,
   }) async {
     final file = session.file;
     final h = takenHash(sodium, p);
-    if (file.taken.contains(h)) return;
+    if (file.taken.contains(h)) return false;
     if (!await _open(m, p, mailbox: mailbox)) {
       await session.receiving.keepUnopened(
         Received(m.msgId, p, now(), mailbox: mailbox),
       );
     }
     await file.take(h);
+    return true;
   }
 
   /// Opens a boxed payload or an introduction and keeps what it says,
@@ -491,9 +525,7 @@ class Messenger {
 
   /// A round's summary, taken once as any payload is ([_take]), as one
   /// read again after its confirmation was lost would act again, such as
-  /// sending a contact a home a second time: the fetch is answered, and
-  /// the latest round's count of what stays at home is what the inbox
-  /// button shows.
+  /// sending a contact a home a second time: the fetch is answered.
   Future<bool> _summary(List<int> p) async {
     final file = session.file;
     final h = takenHash(sodium, p);
@@ -501,12 +533,7 @@ class Messenger {
     for (final (round, key) in [..._rounds]) {
       final o = openSummary(sodium, key, round, p);
       if (o == null) continue;
-      final latest = me.rounds.isNotEmpty && round == me.rounds.first;
-      await session.sending.fetchAnswered(
-        round,
-        nothingNew: o.nothingNew && o.outcome == null,
-        remaining: latest ? o.remaining : 0,
-      );
+      await session.sending.fetchAnswered(round);
       await me.gotSummary(round, o);
       await summarised?.call(round, o);
       await file.take(h);
@@ -524,10 +551,11 @@ class Messenger {
     for (final (round, key) in [..._rounds]) {
       final item = openItem(sodium, key, round, p);
       if (item == null) continue;
-      await _take(m, item, mailbox: true);
-      await me.took(round, placeOf(p)!);
-      await session.sending.fetchAnswered(round, nothingNew: false);
-      itemCame?.call(round);
+      final fresh = await _take(m, item, mailbox: true);
+      final place = placeOf(p)!;
+      await me.took(round, place);
+      await session.sending.fetchAnswered(round);
+      itemCame?.call(round, place, fresh);
       return true;
     }
     return false;
@@ -593,7 +621,7 @@ class Messenger {
     }
     await contacts.put(
       (known ?? Contact(card, '', cameByMessage: true))
-          .withCard(card)
+          .withCard(card, now())
           .heard(h.sent, h.address, now()),
     );
     await _records(m, card.key, h, rs.skip(1), mailbox, intro: true);
@@ -661,11 +689,11 @@ class Messenger {
     final c = contacts.byKey(card.key);
     if (c == null) {
       if (card.key != me.key) {
-        await contacts.put(Contact(card, '').withCard(card));
+        await contacts.put(Contact(card, '').withCard(card, now()));
       }
     } else if (card.time >= c.card.time) {
       // Of the same time, it may name the node they use now.
-      await contacts.put(c.withCard(card));
+      await contacts.put(c.withCard(card, now()));
     }
   }
 }
