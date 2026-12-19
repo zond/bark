@@ -3194,7 +3194,7 @@ mod tests {
                     .iter()
                     .find(|q| q.msg_id == m.id())
                     .expect("held");
-                assert_eq!((q.ask, q.message().ask()), (ask, ask), "{q:?}");
+                assert_eq!((q.ask(), q.message().ask()), (ask, ask), "{q:?}");
             }
         }
     }

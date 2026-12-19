@@ -351,7 +351,7 @@ impl Node {
                 msg_id: id,
                 reason: DropReason::QueueExpired,
             }));
-            self.begin_notice(id, NoticeKind::NotThere, q.ask, now, emit);
+            self.begin_notice(id, NoticeKind::NotThere, q.ask(), now, emit);
         }
     }
 

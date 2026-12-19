@@ -148,12 +148,46 @@ pub struct Message {
 }
 
 /// What a [`Message`] is, in one byte: a message that asks for notices or
-/// not, or a notice, which asks for none.
+/// not, or a notice of either kind, which asks for none. Without data, so
+/// that a zeroed table is a valid one, as the firmware builds its tables.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-enum Form {
+pub(crate) enum Form {
     Plain,
     Asks,
-    Notice(NoticeKind),
+    Arrived,
+    NotThere,
+}
+
+impl Form {
+    /// A message, asking for notices if `ask`.
+    pub(crate) const fn of(ask: bool) -> Form {
+        match ask {
+            true => Form::Asks,
+            false => Form::Plain,
+        }
+    }
+
+    /// A notice of `kind`.
+    pub(crate) const fn notice_of(kind: NoticeKind) -> Form {
+        match kind {
+            NoticeKind::Arrived => Form::Arrived,
+            NoticeKind::NotThere => Form::NotThere,
+        }
+    }
+
+    /// Whether it is a message that asks for notices.
+    pub(crate) fn ask(self) -> bool {
+        self == Form::Asks
+    }
+
+    /// The kind of notice it is, if it is one.
+    pub(crate) fn notice(self) -> Option<NoticeKind> {
+        match self {
+            Form::Arrived => Some(NoticeKind::Arrived),
+            Form::NotThere => Some(NoticeKind::NotThere),
+            Form::Plain | Form::Asks => None,
+        }
+    }
 }
 
 impl Message {
@@ -167,7 +201,7 @@ impl Message {
         let mut m = Message {
             dst_pos,
             dst_id,
-            form: if ask { Form::Asks } else { Form::Plain },
+            form: Form::of(ask),
             id: MsgId::of(dst_pos, dst_id, &payload[..len]),
             len: len as u8,
             payload: [0; MAX_PAYLOAD],
@@ -186,7 +220,7 @@ impl Message {
         Message {
             dst_pos: Position { lat: 0, lon: 0 },
             dst_id: NodeId::NONE,
-            form: Form::Notice(kind),
+            form: Form::notice_of(kind),
             id: of.notice(kind),
             len: 0,
             payload: [0; MAX_PAYLOAD],
@@ -195,10 +229,7 @@ impl Message {
 
     /// The kind of notice it is, if it is one.
     pub fn notice(&self) -> Option<NoticeKind> {
-        match self.form {
-            Form::Notice(kind) => Some(kind),
-            _ => None,
-        }
+        self.form.notice()
     }
 
     /// The message whose record it is routed by: a notice's, the message
@@ -224,7 +255,7 @@ impl Message {
 
     /// Whether it asks for notices (spec "Notices").
     pub fn ask(&self) -> bool {
-        self.form == Form::Asks
+        self.form.ask()
     }
 
     /// Its ID.

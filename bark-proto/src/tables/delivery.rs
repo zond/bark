@@ -19,7 +19,7 @@ use crate::position::Position;
 use crate::radio::Channel;
 use crate::tables::fixed::FixedVec;
 use crate::tables::heard::HEARD;
-use crate::tables::send_queue::Message;
+use crate::tables::send_queue::{Form, Message};
 use crate::time::{Duration, Instant};
 use crate::wire::{NoticeKind, MAX_PAYLOAD};
 
@@ -96,11 +96,10 @@ pub struct Queued {
     pub hops: crate::wire::Hops,
     /// The wrong-hop count, likewise.
     pub wrong: u8,
-    /// Whether it asks for notices (spec "Notices"), as it came.
-    pub ask: bool,
-    /// A notice of this kind, of the message whose ID `msg_id` is the
-    /// notice's own, in place of a message (spec "Notices").
-    pub notice: Option<NoticeKind>,
+    /// Whether it asks for notices (spec "Notices"), as it came; or a
+    /// notice, of the message whose ID `msg_id` is the notice's own, in
+    /// place of a message ([`Queued::ask`], [`Queued::notice`]).
+    form: Form,
     len: u8,
     payload: [u8; MAX_PAYLOAD],
 }
@@ -116,8 +115,7 @@ impl Queued {
         enqueued: Instant::ZERO,
         hops: 0,
         wrong: 0,
-        ask: false,
-        notice: None,
+        form: Form::Plain,
         len: 0,
         payload: [0; MAX_PAYLOAD],
     };
@@ -144,8 +142,7 @@ impl Queued {
             enqueued: now,
             hops: 0,
             wrong: 0,
-            ask,
-            notice: None,
+            form: Form::of(ask),
             len: payload.len() as u8,
             payload: [0; MAX_PAYLOAD],
         };
@@ -160,14 +157,24 @@ impl Queued {
             msg_id: of.notice(kind),
             node: parent,
             enqueued: now,
-            notice: Some(kind),
+            form: Form::notice_of(kind),
             ..Queued::UNUSED
         }
     }
 
+    /// Whether it is a message that asks for notices (spec "Notices").
+    pub fn ask(&self) -> bool {
+        self.form.ask()
+    }
+
+    /// The kind of notice it is, if it is one (spec "Notices").
+    pub fn notice(&self) -> Option<NoticeKind> {
+        self.form.notice()
+    }
+
     /// The message a notice tells of; a message's own ID otherwise.
     pub fn record_id(&self) -> MsgId {
-        self.notice.map_or(self.msg_id, |k| self.msg_id.notice(k))
+        self.notice().map_or(self.msg_id, |k| self.msg_id.notice(k))
     }
 
     /// The payload.
@@ -177,9 +184,9 @@ impl Queued {
 
     /// The message, or the notice.
     pub fn message(&self) -> Message {
-        match self.notice {
+        match self.notice() {
             Some(kind) => Message::notice_of(self.record_id(), kind),
-            None => Message::new(self.dst_pos, self.dst_id, self.payload(), self.ask),
+            None => Message::new(self.dst_pos, self.dst_id, self.payload(), self.ask()),
         }
     }
 
@@ -221,8 +228,7 @@ impl core::fmt::Debug for Queued {
             .field("node", &self.node)
             .field("dst_id", &self.dst_id)
             .field("holds", &self.holds)
-            .field("ask", &self.ask)
-            .field("notice", &self.notice)
+            .field("form", &self.form)
             .field("enqueued", &self.enqueued)
             .field("payload", &self.payload())
             .finish()
@@ -578,7 +584,7 @@ mod tests {
     fn a_held_notice_is_its_kind_and_its_message() {
         for kind in [NoticeKind::Arrived, NoticeKind::NotThere] {
             let q = Queued::notice_of(MsgId::test(7), kind, leaf(3), at(5));
-            assert!(q.for_parent() && !q.ask && q.payload().is_empty());
+            assert!(q.for_parent() && !q.ask() && q.payload().is_empty());
             assert_eq!(q.record_id(), MsgId::test(7));
             assert_eq!(q.msg_id, MsgId::test(7).notice(kind));
             let m = q.message();
@@ -594,7 +600,7 @@ mod tests {
     fn a_queued_message_keeps_its_ask() {
         let mut q = msg(7, 1, 0);
         let without = q.message();
-        q.ask = true;
+        q.form = Form::of(true);
         assert!(q.message().ask() && !without.ask());
         assert_eq!(
             q.message().id(),
