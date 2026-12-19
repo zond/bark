@@ -16,9 +16,9 @@ import 'l10n.dart';
 import 'link.dart';
 import 'words.dart';
 
-/// The format's version, a payload's first byte's high four bits: 2
-/// since the recipient tag.
-const int formatVersion = 2;
+/// The format's version, a payload's first byte's high four bits: 3
+/// since the attempt.
+const int formatVersion = 3;
 
 /// The version and the form reserved to say that the number follows in
 /// a byte of its own: nothing writes it, and a receiver drops it as
@@ -851,8 +851,16 @@ class Header {
   final bool greater;
   final int sent;
   final Address? address;
-  const Header(this.greater, this.sent, [this.address]);
+
+  /// How many times the text was sent before this, 0 to [maxAttempt]:
+  /// it makes a text sent again a new message for the network, which
+  /// keeps its records of the first (spec "The payload", Sent again).
+  final int attempt;
+  const Header(this.greater, this.sent, {this.address, this.attempt = 0});
 }
+
+/// The highest attempt a header holds, bits 2 to 4 of its flags.
+const int maxAttempt = 7;
 
 sealed class Record {
   const Record();
@@ -915,8 +923,11 @@ const int maxParts = 16;
 
 /// A plaintext: the header, then the records, a text or a reaction last.
 Uint8List writePlain(Header h, List<Record> records) {
+  if (h.attempt < 0 || h.attempt > maxAttempt) {
+    throw const BadPayload('no such attempt');
+  }
   final b = <int>[
-    (h.address != null ? 1 : 0) | (h.greater ? 2 : 0),
+    (h.address != null ? 1 : 0) | (h.greater ? 2 : 0) | h.attempt << 2,
     ...be(h.sent, 4),
     ...?h.address?.encode(),
   ];
@@ -953,7 +964,7 @@ Uint8List writePlain(Header h, List<Record> records) {
 
 /// The header and records of a plaintext; throws if it does not read.
 (Header, List<Record>) readPlain(List<int> p) {
-  if (p.length < 5 || p[0] & ~3 != 0) throw const BadPayload('no header');
+  if (p.length < 5 || p[0] & ~0x1f != 0) throw const BadPayload('no header');
   var at = 5;
   Address? a;
   if (p[0] & 1 != 0) {
@@ -1014,7 +1025,13 @@ Uint8List writePlain(Header h, List<Record> records) {
         throw const BadPayload('a record this app does not read');
     }
   }
-  return (Header(p[0] & 2 != 0, fromBe(p.sublist(1, 5)), a), records);
+  final header = Header(
+    p[0] & 2 != 0,
+    fromBe(p.sublist(1, 5)),
+    address: a,
+    attempt: p[0] >> 2 & 7,
+  );
+  return (header, records);
 }
 
 /// windows-1251's bytes 0x80 to 0xFF, 0 where it has none (0x98).

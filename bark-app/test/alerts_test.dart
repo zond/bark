@@ -142,7 +142,7 @@ void main() {
   InboxMessage fromFriend(AppModel app, int id, List<Record> rs) {
     final f = app.fakeNode!.friend;
     final pair = SivKeys.pair(sodium, app.me.identity, f.pair.secretKey);
-    final h = Header(greater(f.identity, app.me.identity), 1000 + id, null);
+    final h = Header(greater(f.identity, app.me.identity), 1000 + id);
     return InboxMessage(id, sealBox(pair, 0, writePlain(h, rs)));
   }
 
@@ -239,7 +239,7 @@ void main() {
       expect(a.reaction, '❤️');
       final card = app.fakeNode!.friendCard;
       app.messenger.receive(fromFriend(app, 2, [CardRecord(card.encode())]));
-      app.messenger.receive(InboxMessage(3, [0x20, 9, ...List.filled(30, 9)]));
+      app.messenger.receive(InboxMessage(3, [0x30, 9, ...List.filled(30, 9)]));
       async.flushMicrotasks();
       expect(app.session.file.received.last.from, isNull);
       expect(n.log, isEmpty);

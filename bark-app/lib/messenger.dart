@@ -111,7 +111,7 @@ class Messenger {
     final header = Header(
       greater(me.identity, c.card.identity),
       sent,
-      withAddress ? here : null,
+      address: withAddress ? here : null,
     );
     if (withAddress) {
       await contacts.put(c.copyWith(sentMine: here.toString()));

@@ -368,7 +368,11 @@ class FakeNode implements NodeLink {
   Header _header() {
     _friendSent = max(sentOf(now()), _friendSent + 1);
     _friendWrote++;
-    return Header(greater(friend.identity, app), _friendSent, friendAway);
+    return Header(
+      greater(friend.identity, app),
+      _friendSent,
+      address: friendAway,
+    );
   }
 
   InboxMessage _message(Uint8List p) => InboxMessage(msgId(_own, p), p);
@@ -436,7 +440,11 @@ class FakeNode implements NodeLink {
             _pair,
             _appTag,
             writePlain(
-              Header(greater(friend.identity, app), first + i, friendAway),
+              Header(
+                greater(friend.identity, app),
+                first + i,
+                address: friendAway,
+              ),
               [TextRecord(p, i + 1, n)],
             ),
           ),

@@ -247,10 +247,10 @@ void main() {
         sodium,
         b.me.identity,
         0,
-        writePlain(Header(greater(a.me.identity, b.me.identity), sent, at(9)), [
-          CardRecord(a.me.card.encode()),
-          r,
-        ]),
+        writePlain(
+          Header(greater(a.me.identity, b.me.identity), sent, address: at(9)),
+          [CardRecord(a.me.card.encode()), r],
+        ),
       );
       b.messenger.receive(
         InboxMessage(98, forged(1 << 30, ReactionRecord(mine.sent, '👍'))),

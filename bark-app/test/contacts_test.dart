@@ -5,11 +5,14 @@
 // go by the same rule; a card's link time counts no later than its
 // arrival.
 
+import 'dart:convert';
+
 import 'package:bark_app/app_layer.dart';
 import 'package:bark_app/card.dart';
 import 'package:bark_app/contacts.dart';
 import 'package:bark_app/link.dart';
 import 'package:bark_app/outgoing.dart';
+import 'package:bark_app/store.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 void main() {
@@ -141,5 +144,35 @@ void main() {
     final h = contact(home, at: node, linked: const Duration(hours: -2));
     expect(h.toward(now.add(const Duration(seconds: 59))), Toward.there);
     expect(h.toward(now.add(const Duration(seconds: 61))), Toward.home);
+  });
+
+  // "contacts.json 3 ... the migration marks every stored card as reading
+  // payload version 3" (spec "Phone link", Versions).
+  test('contacts.json 2 is read with every card reading version 3', () async {
+    final old = contact(home).copyWith(
+      card: PersonCard(List.filled(32, 5), home, 0, 'Olena', reads: 2),
+    );
+    final j = {
+      'version': 2,
+      'contacts': [old.toJson()],
+      'archived': <String>[],
+    };
+    final store = MemoryStore('contacts.json')..text = jsonEncode(j);
+    final c = Contacts(store);
+    await c.load();
+    expect(store.fault, isNull);
+    expect(c.list.single.card.reads, formatVersion);
+    expect(c.list.single.card.reads, 3);
+    // Saved, it is version 3, and a version 3 file keeps what it says.
+    await c.put(c.list.single.copyWith(name: 'O'));
+    expect(store.state!['version'], 3);
+    final kept = {
+      ...store.state!,
+      'contacts': [old.toJson()],
+    };
+    store.text = jsonEncode(kept);
+    final again = Contacts(store);
+    await again.load();
+    expect(again.list.single.card.reads, 2);
   });
 }

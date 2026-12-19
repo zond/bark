@@ -10,6 +10,13 @@ use crate::{be, Address, Error, Identity};
 
 const FLAG_ADDRESS: u8 = 1;
 const FLAG_GREATER: u8 = 2;
+/// The attempt, in bits 2 to 4.
+const ATTEMPT_SHIFT: u8 = 2;
+const ATTEMPT_MASK: u8 = 7 << ATTEMPT_SHIFT;
+
+/// The highest attempt the header holds: a text is sent again at most
+/// this many times (spec "The payload", Sent again).
+pub const MAX_ATTEMPT: u8 = 7;
 
 const TYPE_UTF8: u8 = 1;
 const TYPE_1251: u8 = 2;
@@ -75,6 +82,10 @@ pub struct Header {
     pub greater: bool,
     /// The sender's clock: orders, names a text, stops a replay.
     pub sent: u32,
+    /// How many times the text was sent before this: 0 when first sent,
+    /// up to [`MAX_ATTEMPT`]. It makes a text sent again a new message
+    /// for the network, which keeps its records of the first.
+    pub attempt: u8,
     /// The address of the node the sender writes from, when the receiver
     /// may not have it; not the card's, which may be a home's mailbox, so
     /// that a reply can go straight to where the sender is.
@@ -137,11 +148,15 @@ impl<'a> Writer<'a> {
             len: 0,
             ended: false,
         };
+        if header.attempt > MAX_ATTEMPT {
+            return Err(Error::Malformed);
+        }
         let flags = if header.address.is_some() {
             FLAG_ADDRESS
         } else {
             0
-        } | if header.greater { FLAG_GREATER } else { 0 };
+        } | if header.greater { FLAG_GREATER } else { 0 }
+            | header.attempt << ATTEMPT_SHIFT;
         w.put(&[flags])?;
         w.put(&header.sent.to_be_bytes())?;
         if let Some(a) = header.address {
@@ -217,7 +232,7 @@ impl<'a> Writer<'a> {
 /// Reads a plaintext's header; the records follow in the iterator.
 pub fn read(plain: &[u8]) -> Result<(Header, Records<'_>), Error> {
     let flags = *plain.first().ok_or(Error::Malformed)?;
-    if flags & !(FLAG_ADDRESS | FLAG_GREATER) != 0 || plain.len() < HEADER_LEN {
+    if flags & !(FLAG_ADDRESS | FLAG_GREATER | ATTEMPT_MASK) != 0 || plain.len() < HEADER_LEN {
         return Err(Error::Malformed);
     }
     let mut at = HEADER_LEN;
@@ -231,6 +246,7 @@ pub fn read(plain: &[u8]) -> Result<(Header, Records<'_>), Error> {
         Header {
             greater: flags & FLAG_GREATER != 0,
             sent: be(&plain[1..HEADER_LEN]),
+            attempt: (flags & ATTEMPT_MASK) >> ATTEMPT_SHIFT,
             address,
         },
         Records { rest: &plain[at..] },
