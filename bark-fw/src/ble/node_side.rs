@@ -191,8 +191,13 @@ pub fn notice(tag: u8, notice: bark_link::Notice) {
 }
 
 /// The node's side: raise the guests' bit `bit` (spec "Phone link", The
-/// guests' bits), which the advertising follows.
+/// guests' bits), which the advertising follows. Only a public node keeps
+/// the bits: one not public raises none, so that made public it does not
+/// advertise what came while it served no guest.
 pub fn raise(bit: u8) {
+    if !public() {
+        return;
+    }
     let now = embassy_time::Instant::now().as_micros();
     GUEST_BITS.lock(|b| b.borrow_mut().raise(bit, now));
     super::state::BITS_RAISED.signal(());
