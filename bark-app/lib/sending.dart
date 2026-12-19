@@ -1,7 +1,8 @@
 // The phone's queue, offered to the node one message at a time while it
 // is ready or the write asks for the turn (spec "Phone link", Sending),
-// and what the node gives back matched to the message it names (spec
-// "Phone link", Given back); and a fetch's wait for its home's answer.
+// what the node gives back and what Notices tells matched to the message
+// each names (spec "Phone link", Given back, Notices); and a fetch's wait
+// for its home's answer.
 
 import 'dart:async';
 
@@ -22,9 +23,10 @@ class Sending {
 
   Sending(this.session, this.file);
 
-  /// Told of each message given back for no way, once, before the
-  /// listeners: a text waits in its thread for the person, and what else
-  /// comes back so is said where the person looks for it.
+  /// Told of each message a no way names, once, before the listeners: a
+  /// text waits in its thread for the person, and what else finds no way
+  /// is said where the person looks for it. A text only when the no way
+  /// names its newest attempt and it has not arrived.
   void Function(Outgoing)? foundNoWay;
 
   /// Told of each text a not-there notice leaves not found, once: it
@@ -41,8 +43,9 @@ class Sending {
   /// The last value of Given back read or notified.
   GivenBack? givenBack;
 
-  /// Given back was read on this link; nothing is written before.
-  bool _givenBackRead = false;
+  /// Given back and Notices were read on this link; nothing is written
+  /// before.
+  bool _backRead = false;
 
   /// A Send is written and not yet answered.
   bool get writing => _writing;
@@ -73,14 +76,16 @@ class Sending {
     _fetchOverWhenDue();
   }
 
-  /// Reads Given back as `link` comes up, before anything is written: the
-  /// node empties it when it takes the next message, and a queued one may
-  /// be the one it names.
+  /// Reads Given back and Notices as `link` comes up, before anything is
+  /// written: the node empties Given back when it takes the next message,
+  /// and a queued message, whose write's answer was lost, may be the one
+  /// either names.
   Future<void> attached(NodeLink link) async {
     try {
       givenBackCame(await link.readGivenBack());
+      noticesCame(await link.readNotices());
     } finally {
-      if (session.link == link) _givenBackRead = true;
+      if (session.link == link) _backRead = true;
     }
   }
 
@@ -142,8 +147,6 @@ class Sending {
       case Why.noNeighbour:
         // Status may have said so before this came.
         if (session.status case final s?) _neighbourBack(s);
-      case Why.noWay:
-        foundNoWay?.call(o);
     }
     return o;
   }
@@ -258,7 +261,7 @@ class Sending {
   }
 
   /// The newest fetch while it waits for its answer: the node has not
-  /// refused it or given it back for no way, no reply of its round has
+  /// refused it nor a no way named it, no reply of its round has
   /// come, and it is yet to go, given back busy or with no neighbour or
   /// waiting for a node, or [fetchAnswerWait] has not passed since the
   /// node took it. Stored with the queue, so it is still waited for after
@@ -302,7 +305,7 @@ class Sending {
   static bool _untaken(OutFetch o) =>
       o.state == OutState.queued ||
       o.state == OutState.writing ||
-      o.state == OutState.givenBack && !o.noWay;
+      o.state == OutState.givenBack;
 
   /// Drops the fetches that `keep` does not keep, as none of their
   /// replies opens any more; one the node has not taken stays.
@@ -390,38 +393,54 @@ class Sending {
     return again;
   }
 
-  /// Takes the node's Notices: each attempt of a text it names is marked
-  /// as the notice says, an arrived one for good. Read at every link and
-  /// notified, so a value read twice changes nothing (spec "Phone link",
-  /// Sending, Notices).
+  /// Takes the node's Notices: each message it names is marked as the
+  /// entry says, a text's attempt by attempt, an arrived one for good.
+  /// The list is read whole at every link and notified, so an entry acts
+  /// only the first time its kind names that ID; on a guest's link it
+  /// holds every guest's, and those of other phones name nothing here.
+  /// An entry for the message being written waits for the write's answer
+  /// (spec "Phone link", Sending, Notices).
   void noticesCame(List<Notice> ns) {
-    final told = <OutText>{};
+    final told = <Outgoing>{};
     final lost = <OutText>{};
+    final noWay = <Outgoing>{};
     for (final n in ns.reversed) {
-      for (final o in file.outbox.whereType<OutText>()) {
-        for (final a in o.attempts.where((a) => a.id == n.msgId)) {
-          final news = switch (n.kind) {
-            NoticeKind.arrived => !a.arrived,
-            NoticeKind.notThere => !a.notThere,
-          };
-          if (!news) continue;
-          switch (n.kind) {
-            case NoticeKind.arrived:
-              a.arrived = true;
-            case NoticeKind.notThere:
-              a.notThere = true;
-              if (o.notFound) lost.add(o);
-          }
-          told.add(o);
-          session.note('Notice: ${msgIdHex(n.msgId)} ${n.kind.name}');
+      for (final o in file.outbox) {
+        final own = o.id == n.msgId;
+        if (own && o.state == OutState.writing) {
+          _heldNotices.add(n);
+          session.note(
+            'Notice: ${msgIdHex(n.msgId)} ${n.kind.name} held until its '
+            'write is answered',
+          );
+          continue;
         }
+        if (!o.named(n.msgId, n.kind)) continue;
+        // A write whose answer was lost was put back in the queue, and the
+        // entry proves the node took it.
+        if (own && o.state == OutState.queued) o.state = OutState.taken;
+        switch (n.kind) {
+          case NoticeKind.arrived:
+            break;
+          case NoticeKind.notThere:
+            if (o case final OutText t) lost.add(t);
+          case NoticeKind.noWay:
+            noWay.add(o);
+        }
+        told.add(o);
+        session.note('Notice: ${msgIdHex(n.msgId)} ${n.kind.name}');
       }
     }
     if (told.isEmpty) return;
     lost.where((o) => o.notFound).forEach((o) => notFound?.call(o));
+    noWay.where((o) => o.noWay).forEach((o) => foundNoWay?.call(o));
     session.changed();
     unawaited(file.save(out: told));
   }
+
+  /// Entries of Notices for the message being written, notified before
+  /// the write's answer, which [_pump] takes once the answer comes.
+  final List<Notice> _heldNotices = [];
 
   /// How long the app waits for Ready after asking for the turn before it
   /// asks again (spec "Phone link", Sending): a ban, 1.58 s, for each
@@ -437,7 +456,7 @@ class Sending {
   Future<void> _pump() async {
     final link = session.link;
     final n = session.node;
-    if (_writing || link == null || n == null || !_givenBackRead) return;
+    if (_writing || link == null || n == null || !_backRead) return;
     final o = file.outbox.where((o) => o.state == OutState.queued).firstOrNull;
     if (o == null) return;
     if (o is OutFetch && (fetchNeedless?.call(o) ?? false)) {
@@ -511,15 +530,19 @@ class Sending {
       file.nodes.of(nodeName(n.id)).givenBackSeen = held.msgId;
       _givenBack(held);
     }
+    final heldNotices = [..._heldNotices];
+    _heldNotices.clear();
     session.changed();
     await file.save(out: [o], state: seenCleared || held != null);
+    // Newest first, as Notices gives them.
+    if (heldNotices.isNotEmpty) noticesCame(heldNotices.reversed.toList());
     if (again) _pump();
   }
 
   /// The link ended: what was read of its Given back and its turn was its.
   void detached() {
     givenBack = null;
-    _givenBackRead = false;
+    _backRead = false;
     _askedAt = null;
     _askAgain?.cancel();
   }

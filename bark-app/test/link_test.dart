@@ -57,19 +57,23 @@ void main() {
   });
 
   // "msg_id(4) kind(1) for each of up to 48, newest first, kind 13
-  // arrived, 14 not there; empty when none" (spec "Phone link", The
-  // service).
+  // arrived, 14 not there, 0 no way; empty when none" (spec "Phone link",
+  // The service).
   test('Notices: entries of five bytes, newest first, at most 48', () {
     expect(Notice.decode([]), isEmpty);
-    final two = Notice.decode([
+    final three = Notice.decode([
       0x35, 0x7b, 0x60, 0x10, 13, //
       0, 0, 0, 7, 14,
+      0, 0, 0, 9, 0,
     ]);
-    expect(two.map((n) => (n.msgId, n.kind)), [
+    expect(three.map((n) => (n.msgId, n.kind)), [
       (0x357b6010, NoticeKind.arrived),
       (7, NoticeKind.notThere),
+      (9, NoticeKind.noWay),
     ]);
-    expect(Notice.encode(two), [0x35, 0x7b, 0x60, 0x10, 13, 0, 0, 0, 7, 14]);
+    expect(Notice.encode(three), [
+      0x35, 0x7b, 0x60, 0x10, 13, 0, 0, 0, 7, 14, 0, 0, 0, 9, 0, //
+    ]);
     expect(Notice.most, 48);
     // 4 at the default MTU: 20 bytes.
     expect((defaultAttMtu - 3) ~/ Notice.len, 4);
@@ -77,6 +81,7 @@ void main() {
     expect(Notice.decode(Notice.encode(full)).length, 48);
     for (final bad in [
       [0, 0, 0, 1],
+      [0, 0, 0, 1, 1],
       [0, 0, 0, 1, 12],
       [0, 0, 0, 1, 15],
       Notice.encode([...full, const Notice(1, NoticeKind.arrived)]),
@@ -244,7 +249,11 @@ void main() {
     final g = GivenBack.decode([0x35, 0x7b, 0x60, 0x10, 0, 200, 0])!;
     expect([g.msgId, g.waitS, g.why], [0x357b6010, 200, Why.busy]);
     expect(GivenBack.decode([0, 0, 0, 1, 0, 0, 1])!.why, Why.noNeighbour);
-    expect(GivenBack.decode([0, 0, 0, 1, 0, 0, 2])!.why, Why.noWay);
+    // No way is told in Notices: why 2 is malformed.
+    expect(
+      () => GivenBack.decode([0, 0, 0, 1, 0, 0, 2]),
+      throwsA(isA<Malformed>()),
+    );
     expect(GivenBack.decode([]), isNull);
     // The 6 bytes it was before the node said why are not whole.
     expect(
@@ -253,8 +262,11 @@ void main() {
     );
     expect(() => GivenBack.decode([1, 2, 3]), throwsA(isA<Malformed>()));
     // What a later version appends is not read.
-    final later = GivenBack.decode([0x35, 0x7b, 0x60, 0x10, 0, 200, 2, 0xaa])!;
-    expect([later.msgId, later.waitS, later.why], [0x357b6010, 200, Why.noWay]);
+    final later = GivenBack.decode([0x35, 0x7b, 0x60, 0x10, 0, 200, 1, 0xaa])!;
+    expect(
+      [later.msgId, later.waitS, later.why],
+      [0x357b6010, 200, Why.noNeighbour],
+    );
     expect(
       () => GivenBack.decode([0x35, 0x7b, 0x60, 0x10, 0, 0, 3]),
       throwsA(isA<Malformed>()),

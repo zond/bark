@@ -550,17 +550,16 @@ class InboxMessage {
 /// (spec "Phone link", Receiving).
 Uint8List encodeConfirm(int msgId) => Uint8List.fromList(_be32(msgId));
 
-/// Why the node gave a message back (spec "Addresses"), by its number on
-/// the link.
+/// Why the node gave a message back, by its number on the link: the two
+/// reasons that say it did not leave and may go again as it is (spec
+/// "Phone link", Given back). The third, no way, comes in Notices
+/// ([NoticeKind.noWay]).
 enum Why {
   /// Refused for now; the wait says until when.
   busy,
 
   /// The node has no live neighbour left.
   noNeighbour,
-
-  /// Its search came back with nowhere left to go.
-  noWay,
 }
 
 /// Given back, read and notify: null when empty.
@@ -583,15 +582,20 @@ class GivenBack {
   }
 }
 
-/// What a notice tells of a message, by its kind on the air (spec
-/// "Notices").
+/// What an entry of Notices tells of a message: the kind of a notice on
+/// the air (spec "Notices"), or 0, which none has, for no way (spec
+/// "Phone link", Sending, Notices).
 enum NoticeKind {
   /// The node it is addressed to took it.
   arrived(13),
 
   /// The relay that held it for its node dropped it after the delivery
   /// TTL, ten minutes, in which the node did not take it.
-  notThere(14);
+  notThere(14),
+
+  /// Its search came back with nowhere left to go, and the node gave it
+  /// back to its application (spec "Addresses").
+  noWay(0);
 
   final int code;
   const NoticeKind(this.code);

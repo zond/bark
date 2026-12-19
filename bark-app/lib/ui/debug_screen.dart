@@ -176,6 +176,7 @@ class DebugScreen extends StatelessWidget {
   String _wait(Session s, Outgoing o) => switch ((o.state, o.why)) {
     (OutState.givenBack, Why.busy) => ' busy, ${s.sending.waitLeftS(o)} s left',
     (OutState.givenBack, final Why w) => ' ${w.name}',
+    _ when o.noWay => ' noWay',
     _ => '',
   };
 

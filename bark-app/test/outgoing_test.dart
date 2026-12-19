@@ -32,7 +32,7 @@ void main() {
   /// The stored attempt of `dst` and `payload`.
   String own(int attempt, String toward) =>
       '{"attempt":$attempt,"id":${msgId(dst, payload)},"toward":"$toward",'
-      '"arrived":false,"notThere":false}';
+      '"arrived":false,"notThere":false,"noWay":false}';
 
   test('a text part sent again, with its reaction and its attempts', () {
     final o = OutText(
@@ -56,7 +56,8 @@ void main() {
       '{$head,"kind":"text","to":"ab","sent":9,"body":"hello",'
       '"toward":"home","part":2,"of":3,"answered":false,"reaction":"👍",'
       '"reactionSent":4,"state":"queued",$tail,"attempts":['
-      '{"attempt":0,"id":5,"toward":"there","arrived":false,"notThere":true},'
+      '{"attempt":0,"id":5,"toward":"there","arrived":false,"notThere":true,'
+      '"noWay":false},'
       '${own(2, 'home')}]}',
     );
     // Stored, the last attempt is the message's own.

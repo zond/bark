@@ -42,7 +42,7 @@ class Messenger {
   /// the screen now.
   bool Function(String key) onScreen = (_) => false;
 
-  /// A message given back for no way: nothing sends it again by itself,
+  /// A message a no way named: nothing sends it again by itself,
   /// as a search of every relay in reach costs each airtime (roadmap
   /// D244), so the person is told, once. A text waits in its thread,
   /// which may not be the last of its conversation, so the notice says it
@@ -81,7 +81,7 @@ class Messenger {
     }
   }
 
-  /// Told of a fetch given back for no way.
+  /// Told of a fetch a no way named.
   void Function(OutFetch)? fetchNoWay;
 
   /// Whether the node of `id` is the person's home: a home is known by its
