@@ -24,7 +24,7 @@ const MAGIC: [u8; 4] = *b"tabl";
 
 /// The tables' layout: tables of another are not taken, so an image that
 /// changes an entry's layout or the header's raises it.
-const VERSION: u8 = 4;
+const VERSION: u8 = 5;
 
 /// Where the header's fields lie: the magic, the layout, the neighbour and
 /// record counts, the µs to the header's write, the check, then the phones'
@@ -453,6 +453,8 @@ mod tests {
         assert!(read(&b).is_none(), "a header from before the clock chip");
         b[VERSION_AT] = 3;
         assert!(read(&b).is_none(), "a header from before the role byte");
+        b[VERSION_AT] = 4;
+        assert!(read(&b).is_none(), "a header from before a record's notice");
         assert!(Header::of_another_layout(
             &b[..HEADER_LEN].try_into().unwrap()
         ));
