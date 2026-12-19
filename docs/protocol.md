@@ -2161,8 +2161,8 @@ the regular room, with the bucket holding the reply reserve, the frame,
 its ACK and everything queued, as for a packet to send on
 ([send queue](#send-queue)), never a hop place and not by the gate; for a
 sleepy parent, a place in the delivery queue that a return held there
-would take; either the place of a notice waiting there (Giving its place).
-Without one it refuses for want of room ([bans](#bans)). Any
+would take; in either, the place a notice waiting there gives (Giving its
+place). Without one it refuses for want of room ([bans](#bans)). Any
 other notice it takes, and the notice goes no further:
 
 - at the origin, whose record names which of its application's senders
