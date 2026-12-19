@@ -1218,6 +1218,9 @@ mod mailbox {
         let mut out = [0u8; MAX_PAYLOAD];
         assert_eq!((m.unread_count(0), m.unread(0, &mut out)), (0, None));
         assert_eq!(find(&m, Search::new(3, 0, None)), Some(1));
+        // The item's recipient tag, which raises its guests' bit.
+        assert_eq!(m.tag_of(1), Some(3));
+        assert_eq!(m.tag_of(2), None);
     }
 
     /// A fetch sealed for one node is refused at another that holds the
