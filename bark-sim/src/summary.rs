@@ -1271,7 +1271,7 @@ impl Summary {
             let r = h.roof_load.map(|g| 100.0 * g);
             let _ = writeln!(
                 s,
-                "fetches after the settle time: {:.1} a homed person a day; asked {}, a new address {}, back in reach {}, a missing place {}, the places' count {}, quiet {}, no reply {}; heard load at a roof {:.1}%: texts and the rest {:.1}%, fetches {:.1}%, replies {:.1}% (heartbeats and beats not counted)",
+                "fetches after the settle time: {:.1} a homed person a day; asked {}, a new address {}, back in reach {}, a missing place {}, the places' count {}, quiet {}, no reply {}; heard load at a roof {:.1}%: texts and the rest {:.1}%, fetches {:.1}%, replies {:.1}%, notices {:.1}% (heartbeats and beats not counted)",
                 h.fetches_a_day,
                 person,
                 address,
@@ -1283,7 +1283,8 @@ impl Summary {
                 r.iter().sum::<f64>(),
                 r[0],
                 r[1],
-                r[2]
+                r[2],
+                r[3]
             );
         }
         if a.unreachable > 0 {

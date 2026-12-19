@@ -245,7 +245,7 @@ pub(crate) struct Homes {
     /// After the settle time, the airtime of the DATA and ACK frames of
     /// texts and of all else but mail, of fetches and of replies, each
     /// weighted by its sender's heard area at a roof, µs·km².
-    roof: [f64; 3],
+    roof: [f64; 4],
     /// The area the nodes stand in, km².
     area_km2: f64,
 }
@@ -308,8 +308,9 @@ pub struct HomesSummary {
     pub fetches_a_day: f64,
     /// The heard load at a roof after the settle time, as a share of a
     /// channel's time, of texts and all other DATA and ACK frames, of
-    /// fetches and of replies (`docs/capacity-2026-12-13.md`, Heard load).
-    pub roof_load: [f64; 3],
+    /// fetches, of replies, and of notices and their ACKs
+    /// (`docs/capacity-2026-12-13.md`, Heard load).
+    pub roof_load: [f64; 4],
 }
 
 /// The mail read of the texts [`HomesSummary::mail`] counts.
@@ -439,7 +440,7 @@ impl Sim {
             sent: [0; 2],
             fetches: [0; Reason::ALL.len()],
             settled_fetches: [0; Reason::ALL.len()],
-            roof: [0.0; 3],
+            roof: [0.0; 4],
             area_km2: ((hi.0 - lo.0) * (hi.1 - lo.1) / 1e6).max(f64::MIN_POSITIVE),
         }));
         Ok(())
@@ -687,15 +688,23 @@ impl Sim {
         }
     }
 
-    /// A frame of `src`'s, DATA by its ID or an ACK by the ID alone, went
-    /// on the air for `air_us`: counted as a fetch's or a reply's, and
-    /// after the settle time at a roof, as all others are.
+    /// A frame of `src`'s, DATA by its ID, or an ACK or a notice by the ID
+    /// alone, went on the air for `air_us`: counted as a fetch's or a
+    /// reply's, and after the settle time at a roof, as all others are, a
+    /// notice and the ACK of one apart.
     pub(crate) fn mail_frame(&mut self, src: u32, msg: Option<MsgId>, wire: WireId, air_us: u64) {
         let roof = air_us as f64 * roof_heard_km2(self.site(src));
         let settled = self.now >= self.settle;
+        let notice = msg.is_none() && self.is_notice(wire);
         let Some(homes) = self.homes.as_mut() else {
             return;
         };
+        if notice {
+            if settled {
+                homes.roof[3] += roof;
+            }
+            return;
+        }
         let fetch = match msg {
             Some(id) => homes.ids.get(&id).map(|&(f, _)| f),
             None => homes.wires.get(&wire).copied(),
@@ -1052,7 +1061,7 @@ mod tests {
         assert!(m.texts > 50, "{m:?}");
         assert!(m.read * 10 > m.texts * 8, "{m:?}");
         assert!(m.within_10_min * 10 > m.texts * 6, "{m:?}");
-        assert!(h.roof_load[2] > 0.0, "{h:?}");
+        assert!(h.roof_load[2] > 0.0 && h.roof_load[3] > 0.0, "{h:?}");
         assert!(sim.summary().table().contains("mail read"));
     }
 }

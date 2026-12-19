@@ -103,6 +103,12 @@ impl Sim {
         }
     }
 
+    /// Whether `wire` is the ID of a text's notice, as its frame's own ID
+    /// gives it and its ACK carries it.
+    pub(crate) fn is_notice(&self, wire: WireId) -> bool {
+        self.notices.wires.contains(&wire)
+    }
+
     /// Count a trace of a notice.
     pub(crate) fn notices_trace(&mut self, t: &Trace) {
         let n = &mut self.notices;
