@@ -2,7 +2,7 @@
 
 One page, kept current: what is decided, what is running, what waits, and where each
 thing is written down. Updated whenever something lands or a decision is taken.
-Last updated 2026-12-18.
+Last updated 2026-12-19.
 
 ## The order of work
 
@@ -87,11 +87,13 @@ it names.
   - [>] mail that comes by itself (roadmap D315, `docs/mail-by-itself-2026-12-17.md`):
         the home sends new mail on to where its person is, and the app fetches by
         itself away from home, with Check now under Home node in Settings; a text to
-        someone not heard from for a minute goes to their home. Built on the branch
-        `mail` and measured in the simulator as built. Shown on a bench phone: the app
-        fetching by itself as a guest, the home sending mail on, and the phone keeping
-        to one public node. Not yet shown: a phone off the charger, in Android's deep
-        sleep, woken to fetch
+        someone not heard from for a minute goes to their home. Merged, and measured
+        in the simulator as built. Shown on a bench phone: the app fetching by itself
+        as a guest, the home sending mail on, and the phone keeping to one public
+        node; and on 2026-12-19, off the charger, the ten-minute check as a guest and
+        mail sent on, 12 of 12 texts read with the phone asleep and unplugged. Not yet
+        shown: the alarm's wake while paired and away from home, and the app's process
+        killed
   - [ ] the first-deployment checklist and the solar unit
 
 ## Decided by the user since 2026-12-08
@@ -111,6 +113,7 @@ Each is now in the specification, the code, the scenarios or the notes named.
 | 2026-12-15 | The release goes to neighbours in Sweden first. From the next tag the version rules of `AGENTS.md` count. |
 | 2026-12-18 | Mail comes by itself: the home sends new mail on, the app fetches by itself, and Fetch my mail goes (D315). |
 | 2026-12-18 | The rate of texting is what the city simulation carries, not a target: about 40 a user a day sent straight, 13 to 16 with 70 % of users homed and people moving (spec "Capacity and sizing"). |
+| 2026-12-19 | A node set at a map point stands up to 4.8 m off it on each axis, drawn from its ID, so that nodes set at one spot are told apart (D317). |
 | 2026-12-16 | A node whose memory chip fails ends taking messages at its first failed write; the inbox's messages after it are lost at a reset other than an install's, and its neighbours' offers are not bounded until such a node is measured in the field (`docs/inbox-keeps-2026-12-15.md`, Decisions). |
 
 ## Open questions for the user
@@ -180,8 +183,11 @@ Each row is open; what is open comes first.
   before staging again and the spaced tries are tested on the host only
   (two rail soaks of 200 rounds and three installs of a 599 888 B image passed,
   2026-12-16).
-- D315: a phone off the charger, in Android's deep sleep, woken by its alarm to fetch
-  or to look at a public node.
+- D315: the alarm's wake while paired and away from home, and the app's process
+  killed; the rest is shown on a bench phone off the charger, 2026-12-19.
+- D316: arrival notices: built, reviewed and simulated; not yet shown on boards or a
+  phone.
+- D317: the map point's offset: built and tested on the host only.
 - D311: the app's word on a memory chip that fails while the node runs; the fault at
   boot is shown (D309).
 - D310: a write not taken in time answered 0x0E and a Send written again; no record
@@ -192,10 +198,7 @@ Each row is open; what is open comes first.
 | branch | holds | state |
 |---|---|---|
 | `main` | the released line | green |
-| `last-trial` | the bench scenarios of the last trial, `d306-held` and `d307-no-chip` | running on boards |
 | `bridge` | a build of 52 that serves a later release in 52's form, for the roof unit | in rehearsal |
-| `mail` | D315, mail that comes by itself: the home, the app, the simulator, the pages | trials on boards and a phone |
-| `bridge-note` | `docs/bridge-2026-12-16.md`: the bridge, its risks, the rehearsal, the day | not merged |
 | `trusted-neighbours` | a change to the specification: a neighbour that has not answered is demoted after one failed hand-over | not taken (2026-12-12); kept for its text |
 
 ## Boards
@@ -203,4 +206,4 @@ Each row is open; what is open comes first.
 | board | runs | for |
 |---|---|---|
 | the desk's boards | the last trial's builds | the bench scenarios before the tag |
-| the roof unit and its gateway f4f5 | release 52 | the solar test; not to be disturbed until the bridge |
+| the roof unit and its gateway f4f5 | release 54, since 2026-12-17 | the solar test |
