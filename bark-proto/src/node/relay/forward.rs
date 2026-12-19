@@ -763,13 +763,18 @@ impl Node {
         }
     }
 
-    /// The oldest notice waiting in the regular room whose hand-over is not
-    /// under way: its place is the one a packet that finds no other takes
-    /// (spec "Notices", Giving its place).
+    /// The oldest notice waiting in the regular room to be passed on whose
+    /// hand-over is not under way: its place is the one a packet that finds
+    /// no other takes (spec "Notices", Giving its place). A delivery of one
+    /// held for a sleepy parent is not such: the notice waits in the
+    /// delivery queue, and gives its place there.
     fn notice_place(&self) -> Option<usize> {
         let under_way = self.in_flight().map(Outgoing::msg_id);
         self.queue.iter().position(|o| {
-            o.place == 0 && o.message.notice().is_some() && Some(o.msg_id()) != under_way
+            o.place == 0
+                && !o.kind.delivers()
+                && o.message.notice().is_some()
+                && Some(o.msg_id()) != under_way
         })
     }
 

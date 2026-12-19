@@ -644,3 +644,45 @@ fn a_place_given_for_a_packet_taken_is_not_taken_twice() {
     let notice = of.notice(NoticeKind::Arrived);
     assert_eq!(dropped(&traces, notice), Some(DropReason::NoticeGavePlace));
 }
+
+/// A notice held for a sleepy parent, its delivery's copy in the regular
+/// room of the send queue, gives no place there: it waits in the delivery
+/// queue, and only a notice waiting in the regular room as one to send on
+/// gives its place in that room (spec "Notices", Giving its place).
+#[test]
+fn a_held_notice_s_delivery_gives_no_place_in_the_regular_room() {
+    use crate::tables::budget::ACK_AIRTIME;
+    use crate::tables::send_queue::{Kind, Message, Outgoing, SEND_QUEUE};
+    let (mut r, of, s, now) = holding_for_parent();
+    begin(&mut r, of, NoticeKind::Arrived, now);
+    assert_eq!(held(&r, s), [NoticeKind::Arrived]);
+    let notice = of.notice(NoticeKind::Arrived);
+    if !r.queue.iter().any(|o| o.msg_id() == notice) {
+        let q = r.delivery.iter().find(|q| q.msg_id == notice).unwrap();
+        let out = Outgoing::new(q.message(), 0, s, r.home, 8, Kind::Deliver);
+        r.queue.push(out).unwrap();
+    }
+    let copy = r.queue.iter().find(|o| o.msg_id() == notice).unwrap();
+    assert!(copy.kind.delivers() && copy.place == 0);
+    let mut k = 10u8;
+    while r.queue.regular() < SEND_QUEUE {
+        let m = Message::new(Default::default(), NodeId([3; 6]), &[k], false);
+        let out = Outgoing::new(m, 1, NodeId::NONE, r.home, 8, Kind::Forward);
+        r.queue.push(Outgoing { place: 0, ..out }).unwrap();
+        k += 1;
+    }
+    let air = crate::radio::time_on_air(40, MIN_PREAMBLE_SYMBOLS);
+    let fresh = r.admit(air, Taking::Offered(ACK_AIRTIME), 0, false, now);
+    assert_eq!(fresh, Err(Refused::SendQueueFull));
+    let mut traces = Vec::new();
+    r.give_notice_place(&mut |a| {
+        if let Action::Trace(t) = a {
+            traces.push(t)
+        }
+    });
+    assert!(traces.is_empty(), "{traces:?}");
+    assert!(
+        r.queue.iter().any(|o| o.msg_id() == notice),
+        "its copy stays"
+    );
+}

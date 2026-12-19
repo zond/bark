@@ -1206,8 +1206,9 @@ node's own app's, takes no hop place ([addresses](#addresses)).
 
 A packet that finds the regular room full and no hop place it may take,
 a delivery ([delivery queue](#delivery-queue)) or a notice among them,
-takes the place of the oldest notice waiting in the regular room, but
-one whose hand-over is under way, the bucket judged as if that notice's
+takes the place of the oldest notice waiting in the regular room to be
+passed on, not a delivery of one held for a sleepy parent and not one
+whose hand-over is under way, the bucket judged as if that notice's
 frame were not queued; the notice is lost as the packet is taken, before
 the packet's ACK goes ([the ACK](#the-ack)), so that nothing starts it
 meanwhile ([notices](#notices), Giving its place).
