@@ -348,41 +348,72 @@ class Sending {
     await file.save(dropped: [o]);
   }
 
-  /// Sends the text whose parts are `old`, one given back for no way, again
-  /// as a new text, the parts `make` seals given the IDs it replaces: the
-  /// old parts leave the queue at once, before anything waits, so none of
-  /// them is offered to the node again and a second ask finds nothing;
-  /// they come back if `make` fails. Whether it was sent again.
-  Future<bool> sendAgain(
-    List<OutText> old,
-    Future<List<OutText>> Function(List<int> replaced) make,
+  /// Sends the text whose parts are `parts` again, when it waits for the
+  /// person and may be sent again ([mayResend]): the parts not arrived,
+  /// each replaced by the one `make` seals for it, in its place in the
+  /// queue. The old parts leave the queue at once, before anything waits,
+  /// so none of them is offered to the node again and a second ask finds
+  /// nothing; they come back if `make` fails. The parts sent, none if it
+  /// was not sent again.
+  Future<List<OutText>> sendAgain(
+    List<OutText> parts,
+    Future<List<OutText>> Function(List<OutText> old) make,
   ) async {
-    if (!old.any((o) => o.noWay) ||
-        old.any((o) => o.state == OutState.writing) ||
-        !old.every(file.outbox.contains)) {
-      return false;
-    }
-    final places = [for (final o in old) file.outbox.indexOf(o)]..sort();
-    final kept = [for (final i in places) file.outbox[i]];
+    if (!mayResend(parts) || !parts.every(file.outbox.contains)) return [];
+    final old = [
+      for (final o in file.outbox)
+        if (o is OutText && parts.contains(o) && !o.arrived) o,
+    ];
+    final places = [for (final o in old) file.outbox.indexOf(o)];
     file.outbox.removeWhere(old.contains);
     session.changed();
-    final List<OutText> parts;
+    final List<OutText> again;
     try {
-      parts = await make([
-        for (final o in old) ...[o.id, ...o.replaced],
-      ]);
+      again = await make(old);
     } catch (_) {
       for (final (i, at) in places.indexed) {
-        file.outbox.insert(at, kept[i]);
+        file.outbox.insert(at, old[i]);
       }
       session.changed();
       rethrow;
     }
-    file.outbox.addAll(parts);
+    for (final (i, at) in places.indexed) {
+      file.outbox.insert(at, again[i]);
+    }
     session.changed();
-    await file.save(dropped: old, out: parts);
+    await file.save(dropped: old, out: again);
     _pump();
-    return true;
+    return again;
+  }
+
+  /// Takes the node's Notices: each attempt of a text it names is marked
+  /// as the notice says, an arrived one for good. Read at every link and
+  /// notified, so a value read twice changes nothing (spec "Phone link",
+  /// Sending, Notices).
+  void noticesCame(List<Notice> ns) {
+    final told = <OutText>{};
+    for (final n in ns.reversed) {
+      for (final o in file.outbox.whereType<OutText>()) {
+        for (final a in o.attempts.where((a) => a.id == n.msgId)) {
+          final news = switch (n.kind) {
+            NoticeKind.arrived => !a.arrived,
+            NoticeKind.notThere => !a.notThere,
+          };
+          if (!news) continue;
+          switch (n.kind) {
+            case NoticeKind.arrived:
+              a.arrived = true;
+            case NoticeKind.notThere:
+              a.notThere = true;
+          }
+          told.add(o);
+          session.note('Notice: ${msgIdHex(n.msgId)} ${n.kind.name}');
+        }
+      }
+    }
+    if (told.isEmpty) return;
+    session.changed();
+    unawaited(file.save(out: told));
   }
 
   /// How long the app waits for Ready after asking for the turn before it
@@ -421,7 +452,7 @@ class Sending {
     var again = true;
     var seenCleared = false;
     try {
-      await link.send(encodeSend(o.dst, o.payload));
+      await link.send(encodeSend(o.dst, o.payload, ask: o.asks));
       _askedAt = null;
       o.state = OutState.taken;
       if (o is OutFetch) {

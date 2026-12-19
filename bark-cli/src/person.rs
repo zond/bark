@@ -352,6 +352,7 @@ pub fn seal_text(
         let header = Header {
             greater: plain::greater(&keys.identity, &c.identity()),
             sent,
+            attempt: 0,
             address,
         };
         let mut buf = [0u8; MAX_PAYLOAD];
@@ -726,6 +727,7 @@ mod tests {
         let header = Header {
             greater: plain::greater(&friend.keys().identity, &me.keys().identity),
             sent: 50,
+            attempt: 0,
             address: Some(Address {
                 position: Position::from_degrees(1.0, 1.0),
                 node: NodeId::from_u64(0xdead),
@@ -766,6 +768,7 @@ mod tests {
         let header = Header {
             greater: plain::greater(&me.keys().identity, &friend.keys().identity),
             sent: 50,
+            attempt: 0,
             address: None,
         };
         let card = other.card();
@@ -794,6 +797,7 @@ mod tests {
         let header = Header {
             greater: plain::greater(&keys.identity, &me.keys().identity),
             sent: 7,
+            attempt: 0,
             address: None,
         };
         let mut buf = [0u8; MAX_PAYLOAD];

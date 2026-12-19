@@ -314,11 +314,12 @@ can do with it. What the other marks mean is a tap further, under
 <ul>
 <li>a clock: waiting on the phone for a node;</li>
 <li>two arrows: being handed to the node;</li>
-<li>a check: sent into the network.</li>
+<li>a check: sent into the network;</li>
+<li>two checks: it reached their node, or their home.</li>
 </ul>
-<p>The check does not mean it has arrived: a message can still be lost on
-the way. The network sends no news of arrival; you know it came only when
-the person answers or reacts to it.</p>
+<p>Two checks come when their node, or their home, has taken it, often a
+few minutes later. One check most often means it arrived too: the news of
+arrival is sometimes lost.</p>
 <p>While a message waits, on the clock or given back as below, tap it and
 choose <strong>Cancel sending</strong> to remove it.</p>
 <p>If the network is busy it gives the message back, and the app says "The
@@ -332,7 +333,10 @@ Their node may be off, their address old, or the nodes near you cut off
 from the rest. A message to your own node comes back so when its memory
 chip is not working. The app does not
 try again by itself: tap <strong>Send again</strong> to send it once
-more, as a new message, or <strong>Cancel</strong> to remove it.</p>
+more, or <strong>Cancel</strong> to remove it. If the first did arrive,
+they see it once.</p>
+<p>If their node does not take a message within ten minutes, it is marked
+"Not picked up". Tap <strong>Send again</strong> to try once more.</p>
 <p><strong>Long messages.</strong> A single message holds about 200 letters, fewer in
 alphabets that take more room for each letter. A longer message is sent in
 parts, up to 16, and shown as one message. The app says how many parts
@@ -349,8 +353,10 @@ their home, or, if they have none, to where they last were.</p>
 </figure>
 <h2 id="your-home-node">Your home node</h2>
 <p>Without a home, messages for you go to the node you last used and wait
-there. That works for someone who always uses the same node. If you
-move around, set a home.</p>
+there. That works for someone who always uses the same node. Without a
+home, a message sent while your node is out of reach for more than ten
+minutes is not kept: the sender is told and can send again. If you move
+around, set a home.</p>
 <p><strong>A home must be a relay: in one place, plugged in, and knowing its place.</strong>
 A node plugged in in your window is the usual choice.</p>
 <figure class="anim">
@@ -492,8 +498,9 @@ disturb the nodes around them can.</li>
 <li><strong>It shares the radio fairly.</strong> The law limits how much of the time
 each node may send, so the network carries short texts and refuses more when it is
 full, telling the app when to try again.</li>
-<li><strong>Arrival is not promised.</strong> A message can be lost on the way, and only
-an answer tells you it came
+<li><strong>Arrival is not promised.</strong> A message can be lost on the way. Two
+checks show it reached their node; one check most often means it arrived
+too, as the news of arrival is sometimes lost
 (<a href="#writing-and-reading-messages">Writing and reading messages</a>).</li>
 <li><strong>Android only</strong>, for now.</li>
 </ul>
@@ -541,6 +548,10 @@ an answer tells you it came
 <tr>
 <td>"Found no way there" under a sent message</td>
 <td>Their node is off or has moved, or the nodes near you are cut off from the rest. To your own node: its memory chip is not working. Tap <strong>Send again</strong> later, or ask them for their new card.</td>
+</tr>
+<tr>
+<td>"Not picked up" under a sent message</td>
+<td>Their node was off, full or elsewhere for ten minutes. Tap <strong>Send again</strong> later.</td>
 </tr>
 <tr>
 <td>"Your home has not answered for half an hour"</td>

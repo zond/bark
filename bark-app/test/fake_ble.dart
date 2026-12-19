@@ -249,6 +249,7 @@ class FakeNodes extends UniversalBlePlatform {
       Uuids.givenBack,
       (g) => g?.encode() ?? Uint8List(0),
     );
+    notify(link.noticesNotified, Uuids.notices, Notice.encode);
     notify(link.answerNotified, Uuids.ask, (a) => a?.encode() ?? Uint8List(0));
     // A link the node ends, as a guest's at its 30 s or for another
     // guest, or at its reboot, ends for Android too.
@@ -328,6 +329,7 @@ class FakeNodes extends UniversalBlePlatform {
       Uuids.node => (await n.readNode()).encode(),
       Uuids.status => (await n.readStatus()).encode(),
       Uuids.givenBack => (await n.readGivenBack())?.encode() ?? Uint8List(0),
+      Uuids.notices => Notice.encode(await n.readNotices()),
       Uuids.inbox => (await n.readInbox())?.encode() ?? Uint8List(0),
       Uuids.clock => (await n.readClock()).encode(),
       Uuids.home => (await n.readHome()).encode(),

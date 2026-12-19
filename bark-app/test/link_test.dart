@@ -37,16 +37,49 @@ void main() {
 
   test('send and its message ID', () {
     final dst = Address(kyiv, to);
-    expect(encodeSend(dst, hello), [
-      0x47, 0xc0, 0x49, 0x0a, 0xd9, 0xff, 0x80, 1, 2, 3, 4, 5, 6, //
+    // "ask(1) dst_pos(7) dst_id(6) payload(0–224)": the ask first, 1
+    // asks for notices, 0 not (spec "Phone link", The service).
+    expect(encodeSend(dst, hello, ask: true), [
+      1, 0x47, 0xc0, 0x49, 0x0a, 0xd9, 0xff, 0x80, 1, 2, 3, 4, 5, 6, //
       ...hello,
     ]);
+    expect(encodeSend(dst, hello, ask: false)[0], 0);
+    // The ask is not hashed: the message ID is the same either way.
     expect(msgId(dst, hello), 0x357b6010);
     expect(
-      () => encodeSend(dst, List.filled(maxPayload + 1, 0)),
+      () => encodeSend(dst, List.filled(maxPayload + 1, 0), ask: true),
       throwsA(isA<Malformed>()),
     );
-    expect(encodeSend(dst, List.filled(maxPayload, 0)).length, 237);
+    expect(encodeSend(dst, List.filled(maxPayload, 0), ask: false).length, 238);
+  });
+
+  // "msg_id(4) kind(1) for each of up to 48, newest first, kind 13
+  // arrived, 14 not there; empty when none" (spec "Phone link", The
+  // service).
+  test('Notices: entries of five bytes, newest first, at most 48', () {
+    expect(Notice.decode([]), isEmpty);
+    final two = Notice.decode([
+      0x35, 0x7b, 0x60, 0x10, 13, //
+      0, 0, 0, 7, 14,
+    ]);
+    expect(two.map((n) => (n.msgId, n.kind)), [
+      (0x357b6010, NoticeKind.arrived),
+      (7, NoticeKind.notThere),
+    ]);
+    expect(Notice.encode(two), [0x35, 0x7b, 0x60, 0x10, 13, 0, 0, 0, 7, 14]);
+    expect(Notice.most, 48);
+    // 4 at the default MTU: 20 bytes.
+    expect((defaultAttMtu - 3) ~/ Notice.len, 4);
+    final full = List.generate(48, (i) => Notice(i, NoticeKind.arrived));
+    expect(Notice.decode(Notice.encode(full)).length, 48);
+    for (final bad in [
+      [0, 0, 0, 1],
+      [0, 0, 0, 1, 12],
+      [0, 0, 0, 1, 15],
+      Notice.encode([...full, const Notice(1, NoticeKind.arrived)]),
+    ]) {
+      expect(() => Notice.decode(bad), throwsA(isA<Malformed>()));
+    }
   });
 
   test('FNV-1a as published', () {

@@ -243,6 +243,11 @@ class AppLocalizationsUk extends AppLocalizations {
   }
 
   @override
+  String sentPartsArrived(int arrived, int total) {
+    return 'дійшло $arrived з $total';
+  }
+
+  @override
   String sentPartProblem(int part, String state) {
     return 'частина $part: $state';
   }
@@ -256,7 +261,21 @@ class AppLocalizationsUk extends AppLocalizations {
 
   @override
   String get sentTakenHelp =>
-      'Вузол отримав його й передає далі. Мережа не каже, чи воно дійде: якщо вузол одержувача вимкнено або перенесено, воно може не дійти ніколи. Воно повернеться, якщо шляху туди не знайдено.';
+      'Вузол отримав його й передає далі. Дві галочки означають, що воно дійшло до вузла одержувача. Одна галочка не означає, що воно загубилося: ця звістка повертається не завжди. Воно повернеться, якщо шляху туди не знайдено.';
+
+  @override
+  String get sentArrived => 'дійшло до вузла одержувача';
+
+  @override
+  String get sentArrivedHome => 'дійшло до дому одержувача';
+
+  @override
+  String get sentArrivedHelp =>
+      'Вузол одержувача його прийняв; телефон одержувача отримає його, коли під\'єднається.';
+
+  @override
+  String get sentArrivedHomeHelp =>
+      'Дім одержувача його прийняв; одержувач отримає його, коли наступного разу забере пошту.';
 
   @override
   String get sentBusy => 'Мережа зайнята';
@@ -271,7 +290,14 @@ class AppLocalizationsUk extends AppLocalizations {
 
   @override
   String get sentNoWayHelp =>
-      'Мережа не знайшла шляху до адреси: можливо, вузол одержувача вимкнено, адреса застаріла або вузли поруч із вами відрізані від решти мережі. «Надіслати знову» пробує ще раз, як нове повідомлення; «Скасувати» видаляє його.';
+      'Мережа не знайшла шляху до адреси: можливо, вузол одержувача вимкнено, адреса застаріла або вузли поруч із вами відрізані від решти мережі. «Надіслати знову» пробує ще раз; якщо перше дійшло, одержувач побачить його лише раз. «Скасувати» видаляє його.';
+
+  @override
+  String get sentNotPickedUp => 'не забрано';
+
+  @override
+  String get sentNotPickedUpHelp =>
+      'Ретранслятор тримав його десять хвилин, але вузол одержувача його не взяв. Можливо, вузол вимкнено, він заповнений або деінде, а іноді повідомлення доходить іншим шляхом. «Надіслати знову» пробує ще раз.';
 
   @override
   String get sentRefusedHelp =>
@@ -793,6 +819,10 @@ class AppLocalizationsUk extends AppLocalizations {
   }
 
   @override
+  String get threadTheirAppOld =>
+      'Їхній застосунок надто старий, щоб читати ваші повідомлення. Ви зможете писати, коли його оновлять.';
+
+  @override
   String get name => 'Ім\'я';
 
   @override
@@ -856,8 +886,7 @@ class AppLocalizationsUk extends AppLocalizations {
   String get threadSendAgain => 'Надіслати знову';
 
   @override
-  String get threadTakenMark =>
-      'Надіслано в мережу; вона не каже, чи воно дійде';
+  String get threadTakenMark => 'Надіслано в мережу';
 
   @override
   String threadReactionSeen(String name) {
@@ -904,6 +933,10 @@ class AppLocalizationsUk extends AppLocalizations {
   String sendNoAddress(String name) {
     return 'у контакту $name ще немає адреси';
   }
+
+  @override
+  String get sendTheirAppOld =>
+      'їхній застосунок надто старий, щоб його прочитати';
 
   @override
   String sendTooLong(int count, int max) {

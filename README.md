@@ -56,8 +56,9 @@ not as a replacement for your usual messenger.
 
 - **Text only, and slow.** Messages are short and can take a while
   when the network is busy. There are no pictures, calls or groups.
-- **No delivery receipts.** The app shows when your message is sent
-  into the network, not when it arrives.
+- **No promise of arrival.** The app shows two checks once their node
+  has taken your message. One check does not mean it is lost: that news
+  does not always come back.
 - **Open, not built to resist attack.** Messages are encrypted, but
   the network itself is open: anyone with a radio nearby can see which
   nodes are where, and can disturb the nodes around them.

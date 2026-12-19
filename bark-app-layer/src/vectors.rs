@@ -207,6 +207,7 @@ pub fn json() -> String {
     let header = Header {
         greater: plain::greater(&f.alice.identity, &f.bob.identity),
         sent: 1_000_000,
+        attempt: 0,
         address: Some(f.away),
     };
     let p = plaintext(&header, &[text_record(words, &mut tb)]);
@@ -242,6 +243,7 @@ pub fn json() -> String {
     let header = Header {
         greater: plain::greater(&f.bob.identity, &f.alice.identity),
         sent: 1_000_060,
+        attempt: 0,
         address: None,
     };
     let p = plaintext(&header, &[text_record(words, &mut tb)]);
@@ -256,12 +258,32 @@ pub fn json() -> String {
         ],
     ));
 
+    // The same text sent again for the third time: the same `sent` and
+    // words, the attempt in the flags, so other bytes and another ID.
+    let header = Header {
+        attempt: 3,
+        ..header
+    };
+    let p = plaintext(&header, &[text_record(words, &mut tb)]);
+    parts.push(entry(
+        "box_attempt",
+        &[
+            ("text", q(words)),
+            ("sent", format!("{}", header.sent)),
+            ("attempt", format!("{}", header.attempt)),
+            ("greater", format!("{}", header.greater)),
+            ("plaintext", h(&p)),
+            ("payload", h(&boxed(&f.bob, &f.alice, f.away.node, &p))),
+        ],
+    ));
+
     // A home given, Bob to Alice: his home node, and the mailbox key it
     // took for her, with which she may make it her home.
     let given: [u8; 32] = core::array::from_fn(|i| 0x80 + i as u8);
     let header = Header {
         greater: plain::greater(&f.bob.identity, &f.alice.identity),
         sent: 1_000_090,
+        attempt: 0,
         address: None,
     };
     let p = plaintext(
@@ -293,6 +315,7 @@ pub fn json() -> String {
         let header = Header {
             greater: plain::greater(&f.bob.identity, &f.alice.identity),
             sent,
+            attempt: 0,
             address: None,
         };
         let p = plaintext(
@@ -331,6 +354,7 @@ pub fn json() -> String {
         let header = Header {
             greater: plain::greater(&f.alice.identity, &f.bob.identity),
             sent: 1_000_200 + i as u32,
+            attempt: 0,
             address: None,
         };
         let (encoding, n) = text::encode(piece, &mut tb).unwrap();
@@ -363,6 +387,7 @@ pub fn json() -> String {
     let header = Header {
         greater: plain::greater(&f.alice.identity, &f.bob.identity),
         sent: 999_000,
+        attempt: 0,
         address: None,
     };
     let p = plaintext(
@@ -467,6 +492,7 @@ pub fn json() -> String {
     let header = Header {
         greater: plain::greater(&f.bob.identity, &f.alice.identity),
         sent: 1_000_400,
+        attempt: 0,
         address: None,
     };
     let p = plaintext(&header, &[text_record("Waiting at home.", &mut tb)]);

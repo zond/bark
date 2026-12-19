@@ -470,6 +470,11 @@ class BleLink implements NodeLink {
       Uuids.service,
       Uuids.givenBack,
     );
+    await UniversalBle.subscribeNotifications(
+      deviceId,
+      Uuids.service,
+      Uuids.notices,
+    );
   }
 
   @override
@@ -478,6 +483,10 @@ class BleLink implements NodeLink {
   @override
   Future<GivenBack?> readGivenBack() async =>
       GivenBack.decode(await _read(Uuids.givenBack));
+
+  @override
+  Future<List<Notice>> readNotices() async =>
+      Notice.decode(await _read(Uuids.notices));
 
   @override
   Future<InboxMessage?> readInbox() async =>
@@ -594,6 +603,10 @@ class BleLink implements NodeLink {
   @override
   Stream<GivenBack?> get givenBackNotified =>
       _notified(Uuids.givenBack).map(GivenBack.decode);
+
+  @override
+  Stream<List<Notice>> get noticesNotified =>
+      _notified(Uuids.notices).map(Notice.decode);
 
   @override
   Stream<Answer?> get answerNotified => _notified(Uuids.ask).map(Answer.decode);

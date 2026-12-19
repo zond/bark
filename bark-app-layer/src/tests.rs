@@ -136,6 +136,7 @@ fn boxed_text(from: &Keys, to: &Keys, s: &str) -> Vec<u8> {
         &Header {
             greater: plain::greater(&from.identity, &to.identity),
             sent: 7,
+            attempt: 0,
             address: None,
         },
     )
@@ -190,6 +191,7 @@ fn a_header_names_where_its_sender_writes_from_not_their_cards_home() {
     let h = Header {
         greater: false,
         sent: 9,
+        attempt: 0,
         address: Some(f.away),
     };
     let w = Writer::new(&mut b, &h).unwrap();
@@ -201,6 +203,37 @@ fn a_header_names_where_its_sender_writes_from_not_their_cards_home() {
     // The vectors' text is written from away from the home on the card.
     let v = vectors::json();
     assert!(v.contains(&format!("\"address\": \"{}\"", hex(&f.away.encode()))));
+}
+
+// "bits 2 to 4: the attempt, `(flags >> 2) & 7`, 0 to 7, 0 when first
+// sent; the others zero" (spec "The payload", Plaintext).
+#[test]
+fn the_attempt_is_bits_2_to_4_of_the_flags() {
+    let mut b = [0u8; MAX_PAYLOAD];
+    for attempt in 0..=plain::MAX_ATTEMPT {
+        let h = Header {
+            greater: true,
+            sent: 9,
+            attempt,
+            address: None,
+        };
+        let n = Writer::new(&mut b, &h).unwrap().finish();
+        assert_eq!(b[0], 2 | attempt << 2);
+        assert_eq!(plain::read(&b[..n]).unwrap().0, h);
+    }
+    let h = Header {
+        greater: false,
+        sent: 9,
+        attempt: plain::MAX_ATTEMPT + 1,
+        address: None,
+    };
+    assert_eq!(Writer::new(&mut b, &h).err(), Some(Error::Malformed));
+    // Bits 5 to 7 stay zero: a reader drops a header with any set.
+    for bit in 5..8 {
+        let mut p = [0u8; plain::HEADER_LEN];
+        p[0] = 1 << bit;
+        assert_eq!(plain::read(&p).err(), Some(Error::Malformed));
+    }
 }
 
 #[test]
@@ -628,7 +661,7 @@ fn a_card_reads_back_as_bytes_and_as_text() {
     let n = c.encode(&mut b).unwrap();
     assert_eq!(n, 51 + 7);
     // The flags' high four bits: the newest payload version Alice reads.
-    assert_eq!(&b[..2], &[3, 0x21]);
+    assert_eq!(&b[..2], &[3, 0x31]);
     assert_eq!(Card::decode(&b[..n]), Ok(c));
     let later = Card { reads: 14, ..c };
     let m = later.encode(&mut b).unwrap();
@@ -651,7 +684,7 @@ fn a_card_reads_back_as_bytes_and_as_text() {
     };
     let n = both.encode(&mut b).unwrap();
     assert_eq!(n, 68 + 7);
-    assert_eq!(b[1], 0x23);
+    assert_eq!(b[1], 0x33);
     assert_eq!(&b[51..64], &f.away.encode());
     assert_eq!(&b[64..68], &[1, 2, 3, 4]);
     assert_eq!(Card::decode(&b[..n]), Ok(both));
@@ -667,12 +700,12 @@ fn a_card_reads_back_as_bytes_and_as_text() {
         Card::decode(&b[..card::FIXED_LEN + 15]),
         Err(Error::Malformed)
     );
-    assert_eq!(b[1], 0x22);
+    assert_eq!(b[1], 0x32);
     assert_eq!(Card::decode(&b[..n]), Ok(temporary));
     let homeless = Card { home: None, ..c };
     let n = homeless.encode(&mut b).unwrap();
     assert_eq!(n, 38 + 7);
-    assert_eq!(b[1], 0x20);
+    assert_eq!(b[1], 0x30);
     assert_eq!(Card::decode(&b[..n]), Ok(homeless));
     let mut t = [0u8; card::MAX_TEXT_LEN];
     let tn = c.to_text(&mut t).unwrap();
@@ -760,6 +793,7 @@ fn records_read_back_in_order() {
     let h = Header {
         greater: true,
         sent: 0xdead_beef,
+        attempt: 0,
         address: Some(f.home),
     };
     let mut w = Writer::new(&mut b, &h).unwrap();
@@ -804,6 +838,7 @@ fn a_reaction_is_the_text_it_answers_and_one_emoji() {
     let h = Header {
         greater: false,
         sent: 7,
+        attempt: 0,
         address: None,
     };
     let kiss = "🧑🏻\u{200d}❤️\u{200d}💋\u{200d}🧑🏿";
@@ -859,6 +894,7 @@ fn a_text_part_carries_its_number_and_count_in_one_byte() {
     let h = Header {
         greater: false,
         sent: 7,
+        attempt: 0,
         address: None,
     };
     for (number, of, byte) in [(1, 2, 0x01), (2, 3, 0x12), (16, 16, 0xff), (1, 16, 0x0f)] {
@@ -894,6 +930,7 @@ fn a_part_out_of_its_count_is_refused() {
     let h = Header {
         greater: false,
         sent: 7,
+        attempt: 0,
         address: None,
     };
     for (number, of) in [(1, 1), (0, 2), (3, 2), (1, 17)] {
@@ -922,6 +959,7 @@ fn the_longest_parts_fill_a_box() {
     let h = Header {
         greater: true,
         sent: 1,
+        attempt: 0,
         address: None,
     };
     let part = seal::MAX_BOX_PLAIN - plain::HEADER_LEN - 2;
@@ -1920,7 +1958,7 @@ mod mailbox {
         long[seal::RECIPIENT_AT] = ITEM_TAG;
         let summary = super::summary_of(&fixture().alice.mailbox, ITEM_TAG, 5, 1, 0);
         let mut other = item(4);
-        other[0] = 0x30;
+        other[0] = 0x20;
         for (n, p) in [(2, &long[..]), (3, &summary[..]), (4, &other[..])] {
             assert!(!seal::forwardable(p));
             assert_eq!(m.arrive(WireId(n), p), Arrival::Kept(n));

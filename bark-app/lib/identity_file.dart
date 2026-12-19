@@ -198,12 +198,16 @@ class IdentityFile {
   /// does not read.
   static IdentityFile fromJson(Map<String, dynamic> j) {
     final c = j['contacts'] as Map<String, dynamic>;
-    if (c['version'] != Contacts.version) throw const OtherLayout();
+    if (c['version'] != Contacts.version &&
+        !Contacts.older.contains(c['version'])) {
+      throw const OtherLayout();
+    }
     final m = j['messages'] as Map<String, dynamic>?;
     if (m != null && m['version'] != MessageFile.version) {
       throw const OtherLayout();
     }
     final h = j['home'] as Map<String, dynamic>?;
+    final (contacts, archived) = Contacts.parse(c);
     return IdentityFile(
       seed: _bytes(j['seed']),
       name: j['name'] as String,
@@ -218,11 +222,8 @@ class IdentityFile {
       backedUp: j['backedUp'] as bool,
       remaining: j['remaining'] as int,
       rounds: (j['rounds'] as List).cast<int>().toList(),
-      contacts: [
-        for (final e in c['contacts'] as List)
-          Contact.fromJson(e as Map<String, dynamic>),
-      ],
-      archived: {for (final k in c['archived'] as List) k as String},
+      contacts: contacts,
+      archived: {...archived},
       nodes: [
         for (final e in j['nodes'] as List)
           (

@@ -163,7 +163,7 @@ void main() {
     friendPair(p, node),
     0,
     writePlain(
-      Header(greater(node.friend.identity, p.me.identity), sent, from),
+      Header(greater(node.friend.identity, p.me.identity), sent, address: from),
       rs,
     ),
   );

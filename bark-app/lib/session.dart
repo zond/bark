@@ -234,6 +234,9 @@ class Session extends ChangeNotifier implements OnLink {
           onError: _badValue,
         ),
       )
+      ..add(
+        link.noticesNotified.listen(sending.noticesCame, onError: _badValue),
+      )
       ..add(link.answerNotified.listen(around.answered, onError: _badValue));
     unawaited(link.closed.then((_) => _detach(link)));
     final tagged = await _setRecipient(link, n);
@@ -244,6 +247,7 @@ class Session extends ChangeNotifier implements OnLink {
       statusRead(await link.readStatus());
       // Changed before the subscription, it was not notified.
       sending.givenBackCame(await link.readGivenBack());
+      sending.noticesCame(await link.readNotices());
     } catch (e) {
       tellIn((w) => w.sessionReadFailed(said(e, w)));
     }

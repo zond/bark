@@ -104,7 +104,8 @@ and its motion. A relay, a node on USB or another supply, forwards a
 message to the neighbour closest to the destination's position,
 backtracks around gaps, and expects an acknowledgement from every hop.
 Overload is refused back toward the sender's app with a time to try
-again; nothing the network has taken is dropped for its age. A sleepy node, on battery,
+again; nothing the network has taken is dropped for its age, except a message a sleepy
+node has not taken within ten minutes, whose sender is told. A sleepy node, on battery,
 heartbeats rarely to the relay it has chosen, which holds its messages
 until it listens. The protocol core has no external routing dependency (roadmap D1).
 

@@ -183,9 +183,11 @@ ended, says "Still busy with the last tap. Wait a moment."
   pin, to where they were; an hourglass, to the node on a temporary
   card; a mailbox, from your mailbox. A sent text's states: a clock,
   waiting for a node, on this phone; two arrows, being handed to the node; a
-  check, sent into the network, whose tooltip says the network does not
-  say when it arrives, as it sends no such news; it only gives back
-  what it cannot send (spec "Addresses"). A
+  check, sent into the network; two checks, arrived at their node or
+  their home, once an arrived notice names it; "Not picked up", with
+  Send again, once a not-there notice names its newest attempt (spec
+  "Phone link", Sending, Notices). A text without a mark has most often
+  arrived too. A
   text the node gives back shows why, with Cancel under it (spec
   "Phone link", Given back): busy, an hourglass and "The network is
   busy, sending again in m:ss", sent again by itself once the wait is
@@ -204,12 +206,13 @@ ended, says "Still busy with the last tap. Wait a moment."
   read from each node and acts on a value once: one for a text
   cancelled or sent again changes nothing, and a message it never sent
   is told once.
-  Send again sends the whole text as a new one, with new `sent` and so
-  new IDs, as the relays that searched keep their record of the first;
-  a receiver that did get the first shows both. The old parts leave the
-  queue at once, whatever their state, and the new text goes at the end
-  of the thread, with the reaction the old one had, to where a new text
-  would go now, asking where as a new text does. Nothing offers
+  Send again sends the parts not known to have arrived, with the same
+  `sent`, the attempt one higher, so new IDs, as the relays that searched
+  keep their record of the first; a receiver that did get the first
+  shows it once (spec "The payload"). It is offered seven times. The old
+  parts leave the queue at once, whatever their state, and the new ones
+  take their places, in the thread too, with the reaction the text had,
+  to where a new text would go now, asking where as a new text does. Nothing offers
   to send a busy or no-neighbour text sooner: the node decides when. A
   card, a reaction or a home given back for no way is not sent again
   by itself either: a notice says it found no way to the contact, and
@@ -2176,8 +2179,9 @@ calls it; one whose earlier step failed is skipped.
 3. **send**: the second node's address from the node's neighbour table;
    a contact, **Bench friend**, made by the app's own code from a fixed
    identity, whose home it is; a text typed in its thread, until the node
-   has taken it. The network says nothing of arrival (Screens), so the
-   script looks for the text's message ID in the second node's log.
+   has taken it. The script looks for the text's message ID in the
+   second node's log; the arrived notice that comes back is in the app's
+   log as `Notice: <ID> arrived` (Screens).
 4. **receive**: Bench friend's first message to the person, sealed by the
    app's code to the person's card, which the script has a board send to
    the node; until it is read and opened.

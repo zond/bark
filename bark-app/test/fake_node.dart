@@ -368,7 +368,11 @@ class FakeNode implements NodeLink {
   Header _header() {
     _friendSent = max(sentOf(now()), _friendSent + 1);
     _friendWrote++;
-    return Header(greater(friend.identity, app), _friendSent, friendAway);
+    return Header(
+      greater(friend.identity, app),
+      _friendSent,
+      address: friendAway,
+    );
   }
 
   InboxMessage _message(Uint8List p) => InboxMessage(msgId(_own, p), p);
@@ -436,7 +440,11 @@ class FakeNode implements NodeLink {
             _pair,
             _appTag,
             writePlain(
-              Header(greater(friend.identity, app), first + i, friendAway),
+              Header(
+                greater(friend.identity, app),
+                first + i,
+                address: friendAway,
+              ),
               [TextRecord(p, i + 1, n)],
             ),
           ),
@@ -727,6 +735,28 @@ class FakeNode implements NodeLink {
   Future<GivenBack?> readGivenBack() => _answer(_givenBackNow);
 
   @override
+  Future<List<Notice>> readNotices() =>
+      _answer(() => [..._pairedPhone.notices]);
+
+  /// Tells the paired phone, by Notices, what became of its message `id`
+  /// (spec "Phone link", Sending, Notices).
+  void notice(int id, NoticeKind kind) => _notice(_pairedPhone, id, kind);
+
+  /// Tells the guest `g` what became of its message `id`.
+  void noticeTo(FakeGuest g, int id, NoticeKind kind) =>
+      _notice(g._phone, id, kind);
+
+  void _notice(_Phone phone, int id, NoticeKind kind) {
+    phone.notices.insert(0, Notice(id, kind));
+    if (phone.notices.length > Notice.most) phone.notices.removeLast();
+    if (phone.connected) phone.told.add([...phone.notices]);
+  }
+
+  /// Whether each message ID taken asked for notices, as its Send's first
+  /// byte said.
+  final Map<int, bool> asks = {};
+
+  @override
   Future<InboxMessage?> readInbox() =>
       _answer(() => _pairedItems.firstOrNull?.message);
 
@@ -829,9 +859,13 @@ class FakeNode implements NodeLink {
   /// A Send from the phone `p`, this fake for the paired phone or a guest;
   /// the ID of the message taken.
   int _send(Object p, Uint8List value) {
-    if (value.length < Address.len || value.length > Address.len + maxPayload) {
+    if (value.length < 1 + Address.len ||
+        value.length > 1 + Address.len + maxPayload) {
       throw const AttException(AttError.invalidLength);
     }
+    if (value[0] > 1) throw const AttException(AttError.valueNotAllowed);
+    final ask = value[0] == 1;
+    value = value.sublist(1);
     // On a public node the turn is Ready: a Send out of turn asks for it,
     // and is answered not ready, as when the node takes none, unless the
     // turn passes to it at once.
@@ -850,6 +884,7 @@ class FakeNode implements NodeLink {
     final payload = value.sublist(Address.len);
     final id = msgId(dst, payload);
     writesOf[id] = (writesOf[id] ?? 0) + 1;
+    asks[id] = ask;
     if (lateSends > 0) {
       lateSends--;
       throw const AttException(AttError.unlikelyError);
@@ -1723,6 +1758,9 @@ class FakeNode implements NodeLink {
   Stream<GivenBack?> get givenBackNotified => _pairedPhone.given.stream;
 
   @override
+  Stream<List<Notice>> get noticesNotified => _pairedPhone.told.stream;
+
+  @override
   Stream<Answer?> get answerNotified => _pairedPhone.answer.stream;
 
   /// Whether it serves phones that have not paired, as a node does
@@ -1912,6 +1950,11 @@ class _Phone {
   final status = StreamController<Status>.broadcast();
   final given = StreamController<GivenBack?>.broadcast();
   final answer = StreamController<Answer?>.broadcast();
+
+  /// Notices, newest first: in RAM across a pairing's links, a guest's
+  /// for its link.
+  final List<Notice> notices = [];
+  final told = StreamController<List<Notice>>.broadcast();
 }
 
 /// A guest's link to a public [FakeNode]: Node, Status, Send, Inbox, Given
@@ -1957,6 +2000,9 @@ class FakeGuest implements NodeLink {
 
   @override
   Future<GivenBack?> readGivenBack() => _open(() => node._givenBackNow(_phone));
+
+  @override
+  Future<List<Notice>> readNotices() => _open(() => [..._phone.notices]);
 
   @override
   Future<InboxMessage?> readInbox() => _open(() {
@@ -2051,6 +2097,9 @@ class FakeGuest implements NodeLink {
 
   @override
   Stream<GivenBack?> get givenBackNotified => _phone.given.stream;
+
+  @override
+  Stream<List<Notice>> get noticesNotified => _phone.told.stream;
 
   @override
   Stream<Answer?> get answerNotified => _phone.answer.stream;

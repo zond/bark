@@ -135,6 +135,11 @@
     "description": "How many of a long text's parts the node has taken.",
     "placeholders": {"taken": {"type": "int"}, "total": {"type": "int"}}
   },
+  "sentPartsArrived": "{arrived} of {total} arrived",
+  "@sentPartsArrived": {
+    "description": "How many of a long text's parts have reached their node.",
+    "placeholders": {"arrived": {"type": "int"}, "total": {"type": "int"}}
+  },
   "sentPartProblem": "part {part}: {state}",
   "@sentPartProblem": {
     "description": "The state of one part of a long text, such as 'refused by the node'.",
@@ -142,13 +147,25 @@
   },
   "sentQueuedHelp": "On this phone, until a node is linked and ready for it.",
   "sentWritingHelp": "The phone is giving it to the node.",
-  "sentTakenHelp": "The node has it and passes it on. The network does not say whether it arrives: if their node is off or has moved, it may never. It comes back if no way there is found.",
+  "sentTakenHelp": "The node has it and passes it on. Two checks show it reached their node. One check does not mean it is lost: that news does not always come back. It comes back if no way there is found.",
+  "sentArrived": "arrived at their node",
+  "@sentArrived": {
+    "description": "The mark of a sent text, two checks, once the node it is addressed to took it; lower case, as it may follow other words."
+  },
+  "sentArrivedHome": "arrived at their home",
+  "sentArrivedHelp": "Their node took it; their phone gets it when it connects.",
+  "sentArrivedHomeHelp": "Their home took it; they get it when they next get their mail.",
   "sentBusy": "The network is busy",
   "sentBusyHelp": "The network gave it back for now. The app sends it again by itself once the wait is over.",
   "sentNoNeighbourHelp": "The node hears no other node now. The app sends it again by itself once it does.",
-  "sentNoWayHelp": "The network found no way to their address: their node may be off, their address old, or the nodes near you cut off from the rest. Send again tries once more, as a new message; Cancel removes it.",
+  "sentNoWayHelp": "The network found no way to their address: their node may be off, their address old, or the nodes near you cut off from the rest. Send again tries once more; if the first arrived, they see it once. Cancel removes it.",
   "@sentNoWayHelp": {
     "description": "Send again and Cancel are the buttons under the text."
+  },
+  "sentNotPickedUp": "not picked up",
+  "sentNotPickedUpHelp": "A relay kept it ten minutes and their node did not take it. It may be off, full or elsewhere, and now and then the message reached them another way. Send again tries once more.",
+  "@sentNotPickedUpHelp": {
+    "description": "Send again is the button under the text."
   },
   "sentRefusedHelp": "The node will not take it as it is, a fault of the app or the node. Cancel removes it; Debug shows the reason.",
   "@sentRefusedHelp": {
@@ -522,6 +539,7 @@
   "@threadNoNode": {
     "placeholders": {"name": {"type": "String"}}
   },
+  "threadTheirAppOld": "Their app is too old to read your messages. You can write once they update.",
   "name": "Name",
   "@name": {
     "description": "A contact's name: the title of the dialog that renames one, and the label of the field in Add contact."
@@ -575,7 +593,7 @@
   "@threadSendAgain": {
     "description": "The button under a sent text whose search found no way: it sends the text once more."
   },
-  "threadTakenMark": "Sent into the network, which does not say whether it arrives",
+  "threadTakenMark": "Sent into the network",
   "@threadTakenMark": {
     "description": "The mark on a sent text the node has taken."
   },
@@ -610,6 +628,10 @@
   "@sendNoAddress": {
     "description": "Why a text was not sent; follows other words, such as threadNotSent's.",
     "placeholders": {"name": {"type": "String"}}
+  },
+  "sendTheirAppOld": "their app is too old to read it",
+  "@sendTheirAppOld": {
+    "description": "Why a text was not sent; lower case, as it follows other words, such as threadNotSent's."
   },
   "sendTooLong": "{count, plural, one{too long: {count} part, {max} at most} other{too long: {count} parts, {max} at most}}",
   "@sendTooLong": {

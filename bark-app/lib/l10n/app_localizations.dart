@@ -478,6 +478,12 @@ abstract class AppLocalizations {
   /// **'{taken} of {total} sent'**
   String sentPartsSent(int taken, int total);
 
+  /// How many of a long text's parts have reached their node.
+  ///
+  /// In en, this message translates to:
+  /// **'{arrived} of {total} arrived'**
+  String sentPartsArrived(int arrived, int total);
+
   /// The state of one part of a long text, such as 'refused by the node'.
   ///
   /// In en, this message translates to:
@@ -499,8 +505,32 @@ abstract class AppLocalizations {
   /// No description provided for @sentTakenHelp.
   ///
   /// In en, this message translates to:
-  /// **'The node has it and passes it on. The network does not say whether it arrives: if their node is off or has moved, it may never. It comes back if no way there is found.'**
+  /// **'The node has it and passes it on. Two checks show it reached their node. One check does not mean it is lost: that news does not always come back. It comes back if no way there is found.'**
   String get sentTakenHelp;
+
+  /// The mark of a sent text, two checks, once the node it is addressed to took it; lower case, as it may follow other words.
+  ///
+  /// In en, this message translates to:
+  /// **'arrived at their node'**
+  String get sentArrived;
+
+  /// No description provided for @sentArrivedHome.
+  ///
+  /// In en, this message translates to:
+  /// **'arrived at their home'**
+  String get sentArrivedHome;
+
+  /// No description provided for @sentArrivedHelp.
+  ///
+  /// In en, this message translates to:
+  /// **'Their node took it; their phone gets it when it connects.'**
+  String get sentArrivedHelp;
+
+  /// No description provided for @sentArrivedHomeHelp.
+  ///
+  /// In en, this message translates to:
+  /// **'Their home took it; they get it when they next get their mail.'**
+  String get sentArrivedHomeHelp;
 
   /// No description provided for @sentBusy.
   ///
@@ -523,8 +553,20 @@ abstract class AppLocalizations {
   /// Send again and Cancel are the buttons under the text.
   ///
   /// In en, this message translates to:
-  /// **'The network found no way to their address: their node may be off, their address old, or the nodes near you cut off from the rest. Send again tries once more, as a new message; Cancel removes it.'**
+  /// **'The network found no way to their address: their node may be off, their address old, or the nodes near you cut off from the rest. Send again tries once more; if the first arrived, they see it once. Cancel removes it.'**
   String get sentNoWayHelp;
+
+  /// No description provided for @sentNotPickedUp.
+  ///
+  /// In en, this message translates to:
+  /// **'not picked up'**
+  String get sentNotPickedUp;
+
+  /// Send again is the button under the text.
+  ///
+  /// In en, this message translates to:
+  /// **'A relay kept it ten minutes and their node did not take it. It may be off, full or elsewhere, and now and then the message reached them another way. Send again tries once more.'**
+  String get sentNotPickedUpHelp;
 
   /// Cancel is the button under the text; Debug is the screen of the app's log.
   ///
@@ -1300,6 +1342,12 @@ abstract class AppLocalizations {
   /// **'{name}\'s card names no node yet: ask them for a new one.'**
   String threadNoNode(String name);
 
+  /// No description provided for @threadTheirAppOld.
+  ///
+  /// In en, this message translates to:
+  /// **'Their app is too old to read your messages. You can write once they update.'**
+  String get threadTheirAppOld;
+
   /// A contact's name: the title of the dialog that renames one, and the label of the field in Add contact.
   ///
   /// In en, this message translates to:
@@ -1381,7 +1429,7 @@ abstract class AppLocalizations {
   /// The mark on a sent text the node has taken.
   ///
   /// In en, this message translates to:
-  /// **'Sent into the network, which does not say whether it arrives'**
+  /// **'Sent into the network'**
   String get threadTakenMark;
 
   /// No description provided for @threadReactionSeen.
@@ -1467,6 +1515,12 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'{name} has no address yet'**
   String sendNoAddress(String name);
+
+  /// Why a text was not sent; lower case, as it follows other words, such as threadNotSent's.
+  ///
+  /// In en, this message translates to:
+  /// **'their app is too old to read it'**
+  String get sendTheirAppOld;
 
   /// Why a text was not sent; lower case, as it follows other words.
   ///

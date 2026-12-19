@@ -1,7 +1,8 @@
 // What the node gives back, and why (spec "Phone link", Given back): busy
 // and no neighbour go again by themselves, no way waits for the person,
-// who may send it again, whole, as a new text, or cancel it; and a value
-// the node keeps is acted on once, however often it is read.
+// who may send it again, its parts not arrived with the same `sent` and
+// the attempt raised (spec "The payload", Sent again), or cancel it; and a
+// value the node keeps is acted on once, however often it is read.
 
 import 'dart:typed_data';
 
@@ -161,8 +162,8 @@ void main() {
     });
   });
 
-  test('no way: marked, never sent again by itself; Send again is a new '
-      'text, which arrives', () {
+  test('no way: marked, never sent again by itself; Send again keeps its '
+      '`sent` and words, raises the attempt, and arrives', () {
     run((async, p, node, now) {
       final s = p.session;
       final f = friendOf(p, node);
@@ -183,10 +184,11 @@ void main() {
       async.elapse(settle);
       final again = texts(s).single;
       expect(again.id, isNot(o.id));
-      expect(again.sent, greaterThan(o.sent));
+      expect((again.sent, again.at, again.attempt), (o.sent, o.at, 1));
       expect(again.body, 'lost');
       expect(again.state, OutState.taken);
-      expect(again.replaced, [o.id]);
+      expect(again.attempts.map((a) => a.id), [o.id, again.id]);
+      expect(node.asks[again.id], isTrue);
       async.elapse(FakeNode.echoAfter * 2);
       expect(echoes(s), ['Echo: lost']);
     });
@@ -210,7 +212,7 @@ void main() {
     });
   });
 
-  test('sent again twice: three messages, each with its own ID, the last '
+  test('sent again twice: three attempts, each with its own ID, the last '
       'to the home past the minute', () {
     run((async, p, node, now) {
       final s = p.session;
@@ -233,14 +235,19 @@ void main() {
         ids.add(texts(s).single.id);
       }
       expect(ids.toSet(), hasLength(3));
-      expect(texts(s).single.replaced, [ids[1], ids[0]]);
+      expect(texts(s).single.attempts.map((a) => (a.number, a.id)), [
+        (0, ids[0]),
+        (1, ids[1]),
+        (2, ids[2]),
+      ]);
       expect(texts(s).single.dst.toString(), theirHome.toString());
       expect(texts(s).single.toward, Toward.home);
     });
   });
 
   test('a long text with one part given back for no way: marked; Send again '
-      'sends the whole text anew and nothing of the old one', () {
+      'sends the parts not arrived, each with its `sent`, at one attempt '
+      'above the highest, in their places, and nothing of the old ones', () {
     run((async, p, node, now) {
       final s = p.session;
       final f = friendOf(p, node);
@@ -251,27 +258,32 @@ void main() {
       expect(old.map((o) => o.part), [1, 2, 3]);
       expect(old[1].noWay, isTrue);
       expect(textLabel(s, old), '2 of 3 sent, part 2: found no way there');
-      // Part 3 as when its answer was lost: back in the queue.
+      // Part 1 reached their node; part 3 as when its answer was lost: back
+      // in the queue.
+      node.notice(old[0].id, NoticeKind.arrived);
+      async.flushMicrotasks();
+      expect(textLabel(s, old), '1 of 3 arrived, part 2: found no way there');
       old[2].state = OutState.queued;
       final writes = {for (final o in old) o.id: node.writesOf[o.id]};
       node.noWayFor = (_, _) => false;
       p.messenger.sendAgain(f, old);
-      expect(texts(s).where(old.contains), isEmpty);
+      expect(texts(s).where(old.contains), [old[0]]);
       async.elapse(settle);
       for (final o in old) {
         expect(node.writesOf[o.id], writes[o.id], reason: 'part ${o.part}');
       }
-      expect(texts(s).map((o) => o.part), [1, 2, 3]);
-      expect(texts(s).every((o) => o.sent > old.last.sent), isTrue);
-      expect(texts(s).first.replaced, [for (final o in old) o.id]);
-      expect(texts(s).every((o) => o.state == OutState.taken), isTrue);
+      final now3 = texts(s);
+      expect(now3.map((o) => o.part), [1, 2, 3]);
+      expect(now3.map((o) => o.sent), old.map((o) => o.sent));
+      expect(now3.map((o) => o.attempt), [0, 1, 1]);
+      expect(now3[1].attempts.map((a) => a.id), [old[1].id, now3[1].id]);
+      expect(now3.every((o) => o.state == OutState.taken), isTrue);
       async.elapse(FakeNode.echoAfter * 3);
       expect(echoes(s), ['Echo: $long']);
-      // A late no way for a part that had gone is no stranger's.
-      node.giveBack(old.first.id, Why.noWay);
+      // A late no way for an attempt sent again changes nothing.
+      node.giveBack(old[1].id, Why.noWay);
       async.flushMicrotasks();
-      expect(s.notice?.text, isNot(contains('did not send')));
-      expect(texts(s).every((o) => o.state == OutState.taken), isTrue);
+      expect(now3.every((o) => o.state == OutState.taken), isTrue);
     });
   });
 
@@ -528,7 +540,7 @@ void main() {
   });
 
   test('the stored outbox keeps why, which a message given back cannot '
-      'lack, and what a text replaced, written only when any', () {
+      'lack, and a text\'s attempts', () {
     final o = OutText(
       theirHome,
       Uint8List.fromList([0x20, 1, 2, 3]),
@@ -539,21 +551,17 @@ void main() {
       body: 'x',
       state: OutState.givenBack,
       why: Why.noWay,
-      replaced: const [5, 6],
+      attempt: 1,
+      earlier: [Attempt(0, 5, Toward.home, arrived: true)],
     );
     final j = o.toJson();
     expect(j['why'], 'noWay');
     final back = Outgoing.fromJson(j) as OutText;
-    expect(
-      [back.state, back.why, back.replaced],
-      [
-        OutState.givenBack,
-        Why.noWay,
-        [5, 6],
-      ],
-    );
-    final none = Map<String, dynamic>.of(j)..remove('replaced');
-    expect((Outgoing.fromJson(none) as OutText).replaced, isEmpty);
+    expect([back.state, back.why], [OutState.givenBack, Why.noWay]);
+    expect(back.attempts.map((a) => (a.number, a.id, a.toward, a.arrived)), [
+      (0, 5, Toward.home, true),
+      (1, o.id, Toward.there, false),
+    ]);
     final noWhy = Map<String, dynamic>.of(j)..remove('why');
     expect(() => Outgoing.fromJson(noWhy), throwsA(isA<TypeError>()));
     expect(Outgoing.fromJson({...noWhy, 'state': 'taken'}).why, isNull);
