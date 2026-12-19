@@ -390,7 +390,7 @@ is answered 0x13, a field the node does not take
   has.
 - **What it keeps.** For each part of a text: its attempt, the message ID
   of each attempt sent, and which kinds have named each (`bark.json`,
-  version 7).
+  version 8).
 
 ### Receiving
 
