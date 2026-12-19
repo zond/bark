@@ -498,12 +498,14 @@ the pieces carry no bytes and a block decodes when its count of distinct pieces 
   way, at most 72 ms from the close, so that a message it confirms is not placed
   twice. DATA the node answers as at any time throughout.
   `held(now)` is every message the node then holds, each once, as `Held { dst_pos, dst_id,
-  payload, ask, hops, wrong, at }`: the same message after the reboot, as its long ID,
+  payload, ask, notice, hops, wrong, at }`: the same message after the reboot, as its long ID,
   `Held::msg_id()`, is `MsgId::of` the three, its ask, the counts it goes on from, and in `at` where it was, the application's own,
   a forward with its parent and its place in the send queue, or a message in the delivery
   queue or the inbox with its age, a return held for a sleepy parent with that parent
   (spec "Return to parent"); a notice queued or held for a sleepy parent is a `Held` too,
-  with its kind and its parent (spec "Notices"). `remembered(now)` is the neighbour table and the
+  `notice` its kind and the message it tells of, its other fields empty, `Held::msg_id()`
+  the notice's own ID; one queued is routed by that message's kept record, one held names
+  its parent in `at` (spec "Notices"). `remembered(now)` is the neighbour table and the
   message records as `Kept` entries in the core's own encoding, and `kept_slot(now)` a relay's
   first slot strictly after `now` as `KeptSlot { after, channel }`, `after` the time from
   `now` to it, rounded up, a slot still pending at `now`, held by the close or late on a

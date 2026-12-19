@@ -68,7 +68,7 @@ impl core::fmt::Debug for MsgId {
 impl MsgId {
     /// Bytes of a long ID as a kept record stores it and a notice carries
     /// it ([`MsgId::to_bytes`]).
-    pub(crate) const LEN: usize = 6;
+    pub const LEN: usize = 6;
 
     /// The long ID of a message to `(dst_pos, dst_id)` carrying `payload`,
     /// over the three in wire bytes, concatenated. FNV-1a because the
@@ -93,14 +93,14 @@ impl MsgId {
 
     /// Its bytes, big-endian, as a record kept across a reset stores them
     /// and a notice carries them: the ID, then the top 16 bits.
-    pub(crate) fn to_bytes(self) -> [u8; MsgId::LEN] {
+    pub fn to_bytes(self) -> [u8; MsgId::LEN] {
         let [a, b, c, d] = self.id.to_be_bytes();
         let [e, f] = self.top.to_be_bytes();
         [a, b, c, d, e, f]
     }
 
     /// The long ID [`MsgId::to_bytes`] gave.
-    pub(crate) fn from_bytes(b: [u8; MsgId::LEN]) -> MsgId {
+    pub fn from_bytes(b: [u8; MsgId::LEN]) -> MsgId {
         MsgId {
             id: u32::from_be_bytes([b[0], b[1], b[2], b[3]]),
             top: u16::from_be_bytes([b[4], b[5]]),

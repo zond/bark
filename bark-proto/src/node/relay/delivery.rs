@@ -20,9 +20,9 @@ use crate::radio::{time_on_air, Channel, MIN_PREAMBLE_SYMBOLS};
 use crate::sniff::LONG_PREAMBLE_SYMBOLS;
 use crate::tables::budget::REPLY_RESERVE;
 use crate::tables::delivery::{Holds, Queued};
-use crate::tables::send_queue::{Kind, Outgoing};
+use crate::tables::send_queue::{Kind, Message, Outgoing};
 use crate::time::{earlier, Duration, Instant};
-use crate::wire::{data_header_len, Hops, MAX_HOPS};
+use crate::wire::{data_header_len, Hops, NoticeKind, MAX_HOPS};
 
 /// How often a delivery is tried again under `sleepy_listens`, besides the
 /// retry on each beat; for that research switch only.
@@ -68,8 +68,8 @@ impl Node {
         }
         let home = n.home;
         // Outside its window, and not known to be out of reach, its oldest
-        // but a return, which never goes so and keeps nothing newer
-        // waiting (spec "Return to parent").
+        // but a return or a notice, which never goes so and keeps nothing
+        // newer waiting (spec "Return to parent").
         let early = !listens && !self.config.switches.sleepy_listens && !n.missed();
         if !listens && !early {
             return Ok(());
@@ -77,7 +77,7 @@ impl Node {
         let Some(q) = self
             .delivery
             .iter()
-            .find(|q| q.node == node && !q.waits() && !(early && q.returns()))
+            .find(|q| q.node == node && !q.waits() && !(early && q.for_parent()))
         else {
             return Ok(());
         };
@@ -184,19 +184,23 @@ impl Node {
         }
     }
 
-    /// `node` ACKed `msg_id`: it listens one hand-over for the next.
+    /// `node`, the node `m` is addressed to, ACKed it: it listens one
+    /// hand-over for the next, and an arrived notice begins here if `m`
+    /// asks (spec "Notices").
     pub(super) fn delivered_to(
         &mut self,
-        msg_id: MsgId,
+        m: &Message,
         node: NodeId,
         by: Delivery,
         now: Instant,
         emit: &mut dyn FnMut(Action),
     ) {
+        let msg_id = m.id();
         self.delivery.remove(msg_id);
         self.delivered.insert(msg_id, now);
         self.heard.took(node, now);
         emit(Action::Trace(Trace::Delivered { msg_id, node, by }));
+        self.begin_notice(msg_id, NoticeKind::Arrived, m.ask(), now, emit);
         self.deliver_now(node, now);
     }
 
@@ -291,24 +295,90 @@ impl Node {
         self.forwarding.feed_due |= any;
     }
 
-    /// Make a place in the full delivery queue for a message arriving at
-    /// `now`, if a stale one or a held return can give it up
-    /// (spec "Delivery queue").
-    pub(super) fn make_room(&mut self, now: Instant, emit: &mut dyn FnMut(Action)) {
-        let Some(q) = self.delivery.make_room(now) else {
-            return;
-        };
-        // A hand-over of it not yet on its way goes with it.
-        let id = q.msg_id;
+    /// The message whose delivery is under way, from the delivery queue to
+    /// its node: it waits for its hand-over's end (spec "Delivery queue").
+    pub(super) fn delivery_under_way(&self) -> Option<MsgId> {
+        self.in_flight()
+            .filter(|o| o.kind.delivers())
+            .map(Outgoing::msg_id)
+    }
+
+    /// `id` leaves the delivery queue: a hand-over of it not yet on its way
+    /// goes with it.
+    fn unqueue(&mut self, id: MsgId) -> Option<Queued> {
+        let q = self.delivery.remove(id)?;
         let active = !self.handover_idle();
         self.queue
             .retain(|current, o| (current && active) || !o.kind.delivers() || o.msg_id() != id);
         self.forwarding.feed_due = true;
-        let reason = match q.returns() {
-            true => DropReason::ReturnEvicted,
-            false => DropReason::QueueExpired,
+        Some(q)
+    }
+
+    /// Make a place in the full delivery queue for a message for a node,
+    /// if a return or a notice held for a sleepy parent can give it up
+    /// (spec "Delivery queue"). Nobody is told.
+    pub(super) fn give_place(&mut self, emit: &mut dyn FnMut(Action)) {
+        let Some(q) = self.delivery.give_place() else {
+            return;
         };
-        emit(Action::Trace(Trace::Dropped { msg_id: id, reason }));
+        self.unqueue(q.msg_id);
+        emit(Action::Trace(Trace::Dropped {
+            msg_id: q.msg_id,
+            reason: DropReason::ReturnEvicted,
+        }));
+    }
+
+    /// When a message for a node in the delivery queue has waited the
+    /// delivery TTL, but the one whose hand-over is under way, which waits
+    /// for its end (spec "Delivery queue").
+    pub(super) fn age_at(&self) -> Option<Instant> {
+        self.delivery.expires_at(self.delivery_under_way())
+    }
+
+    /// Drop each message for a node that has waited the delivery TTL,
+    /// undelivered, with a not-there notice where it asks (spec "Delivery
+    /// queue", "Notices").
+    pub(super) fn expire(&mut self, now: Instant, emit: &mut dyn FnMut(Action)) {
+        let under_way = self.delivery_under_way();
+        loop {
+            let Some(id) = self.delivery.expired(now, under_way).map(|q| q.msg_id) else {
+                return;
+            };
+            let Some(q) = self.unqueue(id) else {
+                return;
+            };
+            emit(Action::Trace(Trace::Dropped {
+                msg_id: id,
+                reason: DropReason::QueueExpired,
+            }));
+            self.begin_notice(id, NoticeKind::NotThere, q.ask, now, emit);
+        }
+    }
+
+    /// The heard table drops the sleepy nodes not heard for their time,
+    /// and each return or notice held for one of them is dropped, nobody
+    /// told, but one whose hand-over is under way (spec "Delivery queue").
+    pub(super) fn heard_expired(&mut self, now: Instant, emit: &mut dyn FnMut(Action)) {
+        self.heard.expire(now);
+        let under_way = self.delivery_under_way();
+        loop {
+            let heard = &self.heard;
+            let Some(id) = self
+                .delivery
+                .iter()
+                .find(|q| {
+                    q.for_parent() && heard.get(q.node).is_none() && Some(q.msg_id) != under_way
+                })
+                .map(|q| q.msg_id)
+            else {
+                return;
+            };
+            self.unqueue(id);
+            emit(Action::Trace(Trace::Dropped {
+                msg_id: id,
+                reason: DropReason::ReturnUnheard,
+            }));
+        }
     }
 
     /// When the first neighbour a queued message waits for expires

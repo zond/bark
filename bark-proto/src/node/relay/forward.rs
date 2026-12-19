@@ -44,7 +44,9 @@ use crate::tables::neighbours::{Neighbour, Neighbours};
 use crate::tables::records::{Record, HELD};
 use crate::tables::send_queue::{Kind, Message, Outgoing, State, ENTRIES, HOP_WAIT, SEND_QUEUE};
 use crate::time::{earlier, Duration, Instant, Mark};
-use crate::wire::{data_header_len, Ack, Data, Hops, Outcome, Packet, MAX_HOPS, MAX_PAYLOAD};
+use crate::wire::{
+    data_header_len, Ack, Data, Hops, NoticeKind, Outcome, Packet, MAX_HOPS, MAX_PAYLOAD,
+};
 
 /// What a received DATA packet is (spec "Receiving DATA").
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -93,6 +95,16 @@ pub(super) enum Taking {
     Taken,
 }
 
+/// A frame addressed to this node that its ACK answers (spec "The ACK"):
+/// what it is of, its sender and the sender's home channel, where the ACK
+/// goes.
+#[derive(Clone, Copy, Debug)]
+pub(super) struct Offer {
+    pub(super) id: MsgId,
+    pub(super) from: NodeId,
+    pub(super) home: Channel,
+}
+
 /// Where a packet taken goes.
 #[derive(Clone, Copy, Debug, Default)]
 struct Room {
@@ -118,7 +130,7 @@ struct Verdict {
 
 /// What the gate finds on a message's way on (spec "Send queue").
 #[derive(Clone, Copy, Debug)]
-struct Gate {
+pub(super) struct Gate {
     /// How long the messages queued here for the way take to go: the
     /// message's wait here before its hand-over.
     queue: Duration,
@@ -169,16 +181,20 @@ enum Refusal {
     GivenBack,
     /// A forward or a return, which goes round its refuser.
     GoesRound,
+    /// A notice, whose one candidate is its parent: it waits.
+    WaitsForParent,
     /// A delivery, which has no other receiver: it waits.
     Waits,
 }
 
 /// What a refusal makes of an entry of `kind`: `waits_for_refuser`, its
 /// refuser is leaving the air where it may end and the delivery queue
-/// has a place; `sleepy_own`, a sleepy node's own message.
-fn refusal(kind: Kind, waits_for_refuser: bool, sleepy_own: bool) -> Refusal {
+/// has a place; `sleepy_own`, a sleepy node's own message; `notice`, a
+/// notice.
+fn refusal(kind: Kind, waits_for_refuser: bool, sleepy_own: bool, notice: bool) -> Refusal {
     match kind {
         Kind::Deliver | Kind::Direct => Refusal::Waits,
+        _ if notice => Refusal::WaitsForParent,
         _ if waits_for_refuser => Refusal::WaitsForRefuser,
         Kind::Forward if sleepy_own => Refusal::GivenBack,
         Kind::Forward | Kind::Return => Refusal::GoesRound,
@@ -425,7 +441,7 @@ impl Node {
     /// A place is told rounded up, so its sender does not come back before
     /// it to cost a frame and a refusal.
     #[allow(clippy::too_many_arguments)]
-    fn refusal_wait(
+    pub(super) fn refusal_wait(
         &mut self,
         reason: Refused,
         airtime: Duration,
@@ -503,18 +519,27 @@ impl Node {
             return Some((n.id, n.banned_until));
         }
         let (parent, _) = record.parent()?;
-        let ban = self
-            .neighbours
-            .get(parent)
-            .map_or(Instant::ZERO, |n| n.banned_until);
-        Some((parent, ban))
+        Some((parent, self.ban_of(parent)))
+    }
+
+    /// When the ban on neighbour `id` ends; long past if it is not in the
+    /// table.
+    pub(super) fn ban_of(&self, id: NodeId) -> Instant {
+        self.neighbours
+            .get(id)
+            .map_or(Instant::ZERO, |n| n.banned_until)
     }
 
     /// Where queued forward `o` goes if routed now, when that one's ban
     /// ends, and where its record is: `None` if this relay owns its
     /// destination now, or it has no record.
     fn heading(&self, w: &Ways, o: &Outgoing) -> Option<(NodeId, Instant, u16)> {
-        let (at, record) = self.records.find(o.msg_id(), o.record)?;
+        let (at, record) = self.records.find(o.message.record_id(), o.record)?;
+        if o.message.notice().is_some() {
+            // Its parent is its only candidate (spec "Notices").
+            let (parent, _) = record.parent()?;
+            return Some((parent, self.ban_of(parent), at));
+        }
         let dst = (o.message.dst_id(), o.message.dst_pos());
         if self.ends_here(w, dst, Some(record), o.passed, None) {
             return None;
@@ -659,7 +684,7 @@ impl Node {
 
     /// Neighbour `to` as [`Outgoing::toward`] says it: its slot plus one,
     /// 0 if it is not in the table.
-    fn toward(&self, to: NodeId) -> u8 {
+    pub(super) fn toward(&self, to: NodeId) -> u8 {
         self.neighbours.slot_of(to).map_or(0, |s| s as u8 + 1)
     }
 
@@ -747,7 +772,12 @@ impl Node {
             .would_allow_keeping(airtime, HEARTBEAT_RESERVE, now)
     }
 
-    fn drop_msg(&mut self, msg_id: MsgId, reason: DropReason, emit: &mut dyn FnMut(Action)) {
+    pub(super) fn drop_msg(
+        &mut self,
+        msg_id: MsgId,
+        reason: DropReason,
+        emit: &mut dyn FnMut(Action),
+    ) {
         if self.own.id == Some(msg_id) {
             self.own.id = None;
         }
@@ -1031,7 +1061,6 @@ impl Node {
         // that it took it, and ends that hand-over.
         let completes = !repeat && self.handing(id, d.src_hop);
         let v = self.verdict(&d, completes, now);
-        let deadline = now + self.config.numbers.ack_timeout;
         let air = self.data_airtime(d.payload.len(), d.hops.saturating_add(1));
         if let Some(g) = v.gate {
             emit(Action::Trace(Trace::WayWait {
@@ -1047,13 +1076,53 @@ impl Node {
             None if v.arrival.case == Case::Seen => Outcome::Seen,
             None => Outcome::Taken,
         };
+        let offer = Offer {
+            id,
+            from: d.src_hop,
+            home: d.sender_home,
+        };
+        // A sleepy node listens on once it has answered, for the next
+        // (spec "Delivery"): a message for it, or its own come back
+        // (spec "Return to parent").
+        let renews = d.dst_id == self.id || v.arrival.returned;
+        // A packet with work waits for its reply to go out
+        // (spec "The ACK"); one with none is acted on now: nothing is lost
+        // if its ACK never goes.
+        let later = v.arrival.acts();
+        let takes = later.then(|| Take::of(&d, completes));
+        if !self.answer(offer, outcome, v.refusal, (renews, takes), now, emit) {
+            return;
+        }
+        if completes {
+            self.handover_done(now, emit);
+        }
+        if !later {
+            self.act_on(&d, v.arrival, Room::default(), now, emit);
+        }
+    }
+
+    /// Owe the ACK `outcome` to `offer`, refused for `refusal` if it is,
+    /// else taking it or seen, and noting `renews` and `takes` for when the
+    /// ACK has gone (spec "The ACK"). Whether it is owed and does not
+    /// refuse: the frame is then this node's to act on.
+    pub(super) fn answer(
+        &mut self,
+        offer: Offer,
+        outcome: Outcome,
+        refusal: Option<Refused>,
+        (renews, takes): (bool, Option<Take>),
+        now: Instant,
+        emit: &mut dyn FnMut(Action),
+    ) -> bool {
+        let Offer { id, from, home } = offer;
+        let deadline = now + self.config.numbers.ack_timeout;
         let reply = Ack {
             msg_id: id.wire(),
             from: self.id,
-            to: d.src_hop,
+            to: from,
             outcome,
         };
-        if !self.radio.can_owe(reply, id, d.sender_home, now) {
+        if !self.radio.can_owe(reply, id, home, now) {
             // Unanswered, its sender's retry brings it again
             // (spec "The ACK").
             emit(Action::Trace(Trace::Silent {
@@ -1061,15 +1130,14 @@ impl Node {
                 owed: true,
             }));
             self.note_untaken(emit);
-            return;
+            return false;
         }
         // The late replies the question gave up.
         self.note_untaken(emit);
-        if let Some(reason) = v.refusal {
+        if let Some(reason) = refusal {
             emit(Action::Trace(Trace::Refused { msg_id: id, reason }));
             if self.can_reply(ACK_AIRTIME, now) {
-                self.radio
-                    .owe(reply, id, d.sender_home, deadline, false, None, now);
+                self.radio.owe(reply, id, home, deadline, false, None, now);
                 self.note_untaken(emit);
             } else {
                 emit(Action::Trace(Trace::Silent {
@@ -1077,7 +1145,7 @@ impl Node {
                     owed: false,
                 }));
             }
-            return;
+            return false;
         }
         if !self.can_reply(ACK_AIRTIME, now) {
             emit(Action::Trace(Trace::Refused {
@@ -1088,26 +1156,12 @@ impl Node {
                 msg_id: id,
                 owed: false,
             }));
-            return;
+            return false;
         }
-        // A sleepy node listens on once it has answered, for the next
-        // (spec "Delivery"): a message for it, or its own come back
-        // (spec "Return to parent").
-        let renews = d.dst_id == self.id || v.arrival.returned;
-        // A packet with work waits for its reply to go out
-        // (spec "The ACK"); one with none is acted on now: nothing is lost
-        // if its ACK never goes.
-        let later = v.arrival.acts();
-        let takes = later.then(|| Take::of(&d, completes));
         self.radio
-            .owe(reply, id, d.sender_home, deadline, renews, takes, now);
+            .owe(reply, id, home, deadline, renews, takes, now);
         self.note_untaken(emit);
-        if completes {
-            self.handover_done(now, emit);
-        }
-        if !later {
-            self.act_on(&d, v.arrival, Room::default(), now, emit);
-        }
+        true
     }
 
     /// Whether `d`, just arrived, is taken or refused, and what it is (spec
@@ -1241,7 +1295,7 @@ impl Node {
             // message set aside waits for, which it would otherwise fill
             // once the ACK had gone (spec "Delivery queue").
             let set_aside = offered && self.set_aside_for(d.dst_id);
-            if self.places_for(d.dst_id, now) <= usize::from(set_aside) {
+            if self.places_for(d.dst_id) <= usize::from(set_aside) {
                 return Err(Refused::DeliveryFull);
             }
             if matches!(taking, Taking::Offered(spend) if !self.affordable(spend, now)) {
@@ -1337,6 +1391,9 @@ impl Node {
     /// now (spec "The ACK"). Should no place be left to keep it after all,
     /// the copy ends here, since its sender is done with it.
     pub(super) fn taken(&mut self, take: Take, now: Instant, emit: &mut dyn FnMut(Action)) {
+        if let Some(kind) = take.message.notice() {
+            return self.notice_taken(take.message.record_id(), kind, now, emit);
+        }
         let d = take.data(self.id);
         match self.when_taken(&d, take.returned, now) {
             Ok((a, room)) => self.act_on(&d, a, room, now, emit),
@@ -1346,7 +1403,7 @@ impl Node {
 
     /// Report a DATA that a reply given up left untaken: refused, for its
     /// sender retries it (spec "The ACK").
-    fn note_untaken(&mut self, emit: &mut dyn FnMut(Action)) {
+    pub(super) fn note_untaken(&mut self, emit: &mut dyn FnMut(Action)) {
         if let Some(msg_id) = self.radio.replies.untaken() {
             emit(Action::Trace(Trace::Refused {
                 msg_id,
@@ -1414,7 +1471,7 @@ impl Node {
         if self.records.is_full() {
             // Each put in order as it comes, for the search below: a sort's
             // code would cost 2.7 KB of the node's flash.
-            for id in self.queue.iter().map(Outgoing::msg_id) {
+            for id in self.queue.iter().map(|o| o.message.record_id()) {
                 let at = held[..n].partition_point(|h| *h < id);
                 held.copy_within(at..n, at + 1);
                 held[at] = id;
@@ -1474,14 +1531,16 @@ impl Node {
             return;
         }
         if !self.delivery.iter().any(|e| e.msg_id == id) {
-            self.make_room(now, emit);
+            self.give_place(emit);
         }
         match self.delivery.push(q) {
             Pushed::Duplicate => return,
             Pushed::Full => {
                 // Only when ownership is found at the hand-over, too late
-                // to refuse.
+                // to refuse: its owner drops it undelivered (spec
+                // "Notices").
                 self.drop_msg(id, DropReason::DeliveryFull, emit);
+                self.begin_notice(id, NoticeKind::NotThere, d.ask, now, emit);
                 return;
             }
             Pushed::Queued => self.forwarding.feed_due = true,
@@ -1501,7 +1560,7 @@ impl Node {
             return None;
         }
         let q = self.delivery.iter().next()?;
-        if q.returns() || q.hops == MAX_HOPS || self.queue.free_place(q.hops, None).is_some() {
+        if q.for_parent() || q.hops == MAX_HOPS || self.queue.free_place(q.hops, None).is_some() {
             return Some(Instant::ZERO);
         }
         if self.regular() >= SEND_QUEUE {
@@ -1516,8 +1575,8 @@ impl Node {
 
     /// A node that turned sleepy holds mail for nobody: its delivery queue
     /// goes into its send queue as forwards from here, but for the returns
-    /// it held for sleepy parents that the flush did not deliver, which it
-    /// drops (spec "Sleepy nodes", "Return to parent").
+    /// and notices it held for sleepy parents that the flush did not
+    /// deliver, which it drops (spec "Sleepy nodes", "Return to parent").
     /// Each starts a search here, with no parent and no application to go
     /// back to, so that a copy that comes back is searched on and not taken
     /// for delivered.
@@ -1527,9 +1586,10 @@ impl Node {
                 return;
             };
             let (id, hops) = (q.msg_id, q.hops);
-            if q.returns() {
+            if q.for_parent() {
                 // The flush gave it its one chance; its parent's window is
-                // no longer this node's to serve (spec "Return to parent").
+                // no longer this node's to serve (spec "Return to parent",
+                // "Notices").
                 self.delivery.remove(id);
                 self.drop_msg(id, DropReason::ReturnNotFlushed, emit);
                 continue;
@@ -1568,8 +1628,8 @@ impl Node {
     /// delivery queue: `by` is leaving the air and the message may end
     /// there ([`Self::ends_at`]); sent round it, it would only wander to
     /// the hop cap (spec "Delivery queue").
-    fn waits_for_refuser(&self, out: &Outgoing, by: NodeId, now: Instant) -> bool {
-        if self.sleepy() || self.leaving() {
+    fn waits_for_refuser(&self, out: &Outgoing, by: NodeId) -> bool {
+        if self.sleepy() || self.leaving() || out.message.notice().is_some() {
             return false;
         }
         let m = &out.message;
@@ -1578,7 +1638,7 @@ impl Node {
             .get(by)
             .is_some_and(|n| n.leaving() && self.ends_at(n, (m.dst_id(), m.dst_pos())));
         let id = m.id();
-        ends && (self.delivery.has_room(now) || self.delivery.iter().any(|q| q.msg_id == id))
+        ends && (self.delivery.has_room() || self.delivery.iter().any(|q| q.msg_id == id))
     }
 
     /// The current forward `out` leaves the send queue to wait for `by`
@@ -1595,7 +1655,7 @@ impl Node {
         q.hops = record.map_or(out.hops.saturating_sub(1), Record::highest_hops);
         q.wrong = record.map_or(out.wrong, Record::highest_wrong);
         q.holds = Holds::For(by);
-        self.make_room(now, emit);
+        self.give_place(emit);
         let pushed = self.delivery.push(q);
         debug_assert!(pushed != Pushed::Full, "a place was found for it");
         self.cancel_handover();
@@ -1834,7 +1894,7 @@ impl Node {
         let room = self
             .queue
             .get(i)
-            .is_none_or(|h| self.has_room_for(h.message.dst_id(), now));
+            .is_none_or(|h| self.has_room_for(h.message.dst_id()));
         if !room {
             return;
         }
@@ -1844,18 +1904,18 @@ impl Node {
         self.arrive(h.msg_id(), &h.data(self.id, self.home), now, emit);
     }
 
-    /// Whether a message for `node` that ends here at `now` finds a place
+    /// Whether a message for `node` that ends here finds a place
     /// (spec "Delivery queue").
-    pub(super) fn has_room_for(&self, node: NodeId, now: Instant) -> bool {
-        self.places_for(node, now) > 0
+    pub(super) fn has_room_for(&self, node: NodeId) -> bool {
+        self.places_for(node) > 0
     }
 
-    /// How many messages for `node` that end here at `now` find a place,
+    /// How many messages for `node` that end here find a place,
     /// one after another (spec "Delivery queue").
-    fn places_for(&self, node: NodeId, now: Instant) -> usize {
+    fn places_for(&self, node: NodeId) -> usize {
         match node == self.id {
             true => self.inbox.free(),
-            false => self.delivery.places(now),
+            false => self.delivery.places(),
         }
     }
 
@@ -1906,16 +1966,17 @@ impl Node {
     }
 
     /// When a message for `node` that ends here finds a place: in the
-    /// delivery queue by [`DeliveryQueue::room_at`]; in the inbox at once
-    /// while it has one free, else only once the application confirms a
-    /// message, never by time (spec "Delivery queue").
+    /// delivery queue by [`DeliveryQueue::room_at`], once a message there
+    /// is dropped for its age; in the inbox at once while it has one free,
+    /// else only once the application confirms a message, never by time
+    /// (spec "Delivery queue").
     ///
     /// [`DeliveryQueue::room_at`]: crate::tables::delivery::DeliveryQueue::room_at
     pub(super) fn room_for(&self, node: NodeId) -> Option<Instant> {
         if node == self.id {
             (!self.inbox.is_full()).then_some(Instant::ZERO)
         } else {
-            Some(self.delivery.room_at())
+            self.delivery.room_at(self.delivery_under_way())
         }
     }
 
@@ -1971,7 +2032,7 @@ impl Node {
             let mut record = Record::own(id, tag, now);
             record.set_done();
             self.records.put(at, record);
-            if !self.has_room_for(dst_id, now) {
+            if !self.has_room_for(dst_id) {
                 // Set aside until the delivery queue or the inbox has a
                 // place (spec "Delivery queue"); admission left it a
                 // send-queue place.
@@ -2146,6 +2207,9 @@ impl Node {
         now: Instant,
         emit: &mut dyn FnMut(Action),
     ) -> Routed {
+        if out.message.notice().is_some() {
+            return self.route_notice(out, now, emit);
+        }
         let id = out.msg_id();
         let dst = (out.message.dst_id(), out.message.dst_pos());
         // One held for delivery may have outlived its record, which only
@@ -2170,13 +2234,9 @@ impl Node {
         let next = self
             .next_hop(&w, &record, out.passed, out.avoid, dst)
             .map(|(_, n)| (n, n.banned_until));
-        let parent = record.parent().map(|(p, stored)| {
-            let ban = self
-                .neighbours
-                .get(p)
-                .map_or(Instant::ZERO, |n| n.banned_until);
-            ((p, stored), ban)
-        });
+        let parent = record
+            .parent()
+            .map(|(p, stored)| ((p, stored), self.ban_of(p)));
         let ends_here = self.ends_here(&w, dst, Some(&record), out.passed, None);
         let heads = next.map(|(n, _)| n.id).or(parent.map(|((p, _), _)| p));
         let toward = heads.filter(|_| !ends_here).map_or(0, |to| self.toward(to));
@@ -2187,7 +2247,7 @@ impl Node {
         }
         let found = way(
             ends_here,
-            self.own.id != Some(id) || self.has_room_for(out.message.dst_id(), now),
+            self.own.id != Some(id) || self.has_room_for(out.message.dst_id()),
             next,
             self.waits_alone(&record, now),
             parent,
@@ -2272,7 +2332,7 @@ impl Node {
     /// holder's window: `parent` handed it over as a sleepy node's own and
     /// is not known now as a relay or a node in anchorless mode
     /// (spec "Return to parent").
-    fn needs_window(&self, record: &Record, parent: NodeId) -> bool {
+    pub(super) fn needs_window(&self, record: &Record, parent: NodeId) -> bool {
         record.from_sleepy()
             && self
                 .neighbours
@@ -2285,7 +2345,7 @@ impl Node {
     /// (spec "Return to parent"). Not if the neighbour table has it now as
     /// a relay or a node in anchorless mode, nor at a node that holds no
     /// mail, being sleepy or carried.
-    fn holds_for(&self, id: NodeId) -> bool {
+    pub(super) fn holds_for(&self, id: NodeId) -> bool {
         !self.sleepy()
             && !self.motion.carried()
             && self.heard.get(id).is_some()
@@ -2357,7 +2417,7 @@ impl Node {
     }
 
     /// The home channel of neighbour `id`, as last heard.
-    fn home_of(&self, id: NodeId) -> Option<Channel> {
+    pub(super) fn home_of(&self, id: NodeId) -> Option<Channel> {
         self.neighbours
             .by_id(id)
             .map(|(_, n)| n.home)
@@ -2367,7 +2427,7 @@ impl Node {
     /// The preamble of a DATA to `id`.
     /// One not in the table, from an anchorless node, gets the long one:
     /// its neighbours receive duty-cycled (spec "Return to parent").
-    fn preamble_to(&self, id: NodeId) -> u16 {
+    pub(super) fn preamble_to(&self, id: NodeId) -> u16 {
         self.neighbours
             .get(id)
             .map_or(self.forward_preamble(), preamble)
@@ -2548,7 +2608,8 @@ impl Node {
     /// received or sent. The cap passed, if one is: the wrong-hop cap not
     /// for an owner's delivery, whose search has ended (roadmap D256).
     fn count(&self, id: MsgId, out: &Outgoing) -> Result<(Hops, u8), DropReason> {
-        if out.transmitted() {
+        // A notice carries no counts (spec "Notices").
+        if out.transmitted() || out.message.notice().is_some() {
             return Ok((out.hops, out.wrong));
         }
         // One held for delivery may have outlived its record, which only
@@ -2760,9 +2821,10 @@ impl Node {
             self.neighbours.refused(by, now + wait);
             self.neighbours.told(by, wait);
         }
-        let waits = !out.kind.delivers() && self.waits_for_refuser(&out, by, now);
+        let waits = !out.kind.delivers() && self.waits_for_refuser(&out, by);
         let own = self.own.id == Some(msg_id);
-        match refusal(out.kind, waits, self.sleepy() && own) {
+        let notice = out.message.notice().is_some();
+        match refusal(out.kind, waits, self.sleepy() && own, notice) {
             // Leaves for the delivery queue, to wait for the refuser.
             Refusal::WaitsForRefuser => self.wait_for(&out, by, now, emit),
             // Back to its application, which may offer it again after the
@@ -2775,6 +2837,17 @@ impl Node {
                 debug_assert!(tag.is_some(), "the application's own keeps its tag");
                 let tag = tag.unwrap_or(0);
                 self.give_back(msg_id, tag, Why::Busy, self.own.retry_at, emit);
+            }
+            // Its parent is its only candidate: it goes to it again after
+            // the wait told, its parent in the table or not (spec
+            // "Notices").
+            Refusal::WaitsForParent => {
+                self.cancel_handover();
+                if let Some(current) = self.queue.current_mut() {
+                    current.kind = Kind::Forward;
+                    current.tries = 0;
+                    current.wait(now + wait);
+                }
             }
             // Routed again round the refuser for the wait it told: its
             // queue that way is full, and a neighbour with room may sit
@@ -2806,6 +2879,9 @@ impl Node {
         };
         self.forwarding.feed_due = true;
         let (id, to) = (out.msg_id(), out.to);
+        if let Some(kind) = out.message.notice() {
+            return self.notice_passed(&out, kind, now, emit);
+        }
         if out.kind.delivers() && out.message.dst_id() != to {
             return self.returned_held(&out, now, emit);
         }
@@ -2818,7 +2894,7 @@ impl Node {
                 (_, true) => Delivery::Long,
                 (_, false) => Delivery::Window,
             };
-            return self.delivered_to(id, to, by, now, emit);
+            return self.delivered_to(&out.message, to, by, now, emit);
         }
         self.neighbours.took(to, out.since, now);
         self.tried(id, to, (out.hops, out.wrong), now, emit);
@@ -2827,6 +2903,7 @@ impl Node {
             if let Some(r) = self.records.get_mut(id) {
                 r.set_done();
             }
+            self.begin_notice(id, NoticeKind::Arrived, out.message.ask(), now, emit);
         }
         let trace = match out.kind {
             Kind::Forward => {
@@ -2874,8 +2951,10 @@ impl Node {
         // Only a hand-over to the anchor the node has now: one that went
         // elsewhere, or whose anchor changed meanwhile, fails as any
         // forward does.
-        let own_at_anchor =
-            self.sleepy() && out.hops == 0 && self.anchor().is_some_and(|a| a.id == to);
+        let own_at_anchor = self.sleepy()
+            && out.hops == 0
+            && out.message.notice().is_none()
+            && self.anchor().is_some_and(|a| a.id == to);
         let mut gone = false;
         if !out.kind.delivers() {
             if out.preamble >= LONG_PREAMBLE_SYMBOLS && to == out.message.dst_id() {
@@ -3092,6 +3171,34 @@ mod tests {
     use super::*;
     use crate::wire::HeartbeatRole;
 
+    /// spec "Notices": a copy that waits in the delivery queue, for a
+    /// refuser or as a return for a sleepy parent, keeps the ask, and its
+    /// DATA carries it when it goes on.
+    #[test]
+    fn a_copy_held_in_the_delivery_queue_keeps_its_ask() {
+        let now = Instant::ZERO;
+        let (by, parent) = (NodeId([4; 6]), NodeId([6; 6]));
+        for ask in [false, true] {
+            let mut r = Node::new(crate::Config::default(), 1);
+            let message =
+                |text: &[u8]| Message::new(Position::default(), NodeId([3; 6]), text, ask);
+            let (waits, returns) = (message(b"waits"), message(b"returns"));
+            let out = Outgoing::new(waits, 2, by, r.home, 8, Kind::Forward);
+            r.wait_for(&out, by, now, &mut |_| {});
+            let out = Outgoing::new(returns, 2, by, r.home, 8, Kind::Return);
+            let record = Record::new(returns.id(), None, (0, 0), now);
+            r.return_held(&out, &record, parent, now, &mut |_| {});
+            for m in [waits, returns] {
+                let q = r
+                    .delivery
+                    .iter()
+                    .find(|q| q.msg_id == m.id())
+                    .expect("held");
+                assert_eq!((q.ask, q.message().ask()), (ask, ask), "{q:?}");
+            }
+        }
+    }
+
     #[test]
     fn a_failed_hand_over() {
         use Failure::*;
@@ -3227,8 +3334,15 @@ mod tests {
             ("spec \"Bans\": a direct delivery too", X, true, true, Waits),
         ];
         for (rule, kind, leaving, sleepy_own, then) in rows {
-            assert_eq!(refusal(kind, leaving, sleepy_own), then, "{rule}");
+            assert_eq!(refusal(kind, leaving, sleepy_own, false), then, "{rule}");
         }
+        // spec "Notices": refused, it waits the told wait and goes to its
+        // parent again, never round it; held for a sleepy parent, it waits
+        // as a delivery does.
+        for kind in [F, R] {
+            assert_eq!(refusal(kind, false, false, true), WaitsForParent);
+        }
+        assert_eq!(refusal(D, false, false, true), Waits);
     }
 
     #[test]

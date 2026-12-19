@@ -263,13 +263,18 @@ pub enum UpdateStore {
     Dropped(Image),
 }
 
-/// Why a node ended a message it held (spec "Forwarding"), for logs and
-/// metrics through [`Trace::Dropped`]; the network sends no failure notices.
+/// Why a node ended a message or a notice it held (spec "Forwarding",
+/// "Notices"), for logs and metrics through [`Trace::Dropped`]. Of these
+/// only a message for a node dropped at its owner, [`DropReason::QueueExpired`]
+/// and [`DropReason::DeliveryFull`], begins a not-there notice, where the
+/// message asks for one.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum DropReason {
     /// A message with no application to go back to, handed on when its
     /// node turned sleepy, has no neighbour left to try at the node that
-    /// handed it on (spec "Sleepy nodes", "Return to parent").
+    /// handed it on (spec "Sleepy nodes", "Return to parent"); a notice of
+    /// a message whose record holds neither a parent nor a sender (spec
+    /// "Notices").
     NoRoute,
     /// Sending it on would need a count above the largest
     /// (spec "Hop count").
@@ -278,7 +283,8 @@ pub enum DropReason {
     /// ([`crate::Numbers::wrong_hop_cap`], spec "Hop count").
     WrongHopCap,
     /// No place for its record (spec "Message records"); the table
-    /// outnumbers the send queue's places, so this does not happen.
+    /// outnumbers the send queue's places, so this does not happen. For a
+    /// notice, no record of its message is left (spec "Notices").
     NoRecord,
     /// The send queue had no place (spec "Send queue").
     SendQueueFull,
@@ -289,18 +295,20 @@ pub enum DropReason {
     /// A return to a sleepy parent found no place in the delivery queue
     /// (spec "Return to parent").
     ReturnNoPlace,
-    /// A return's sleepy parent, which needs a holder's window, is not
-    /// heard here, or this node holds no mail, being sleepy or carried
-    /// (spec "Return to parent").
+    /// A return's or a notice's sleepy parent, which needs a holder's
+    /// window, is not heard here, or this node holds no mail, being sleepy
+    /// or carried, or a held one's parent left the heard table (spec
+    /// "Return to parent").
     ReturnUnheard,
-    /// A return held for a sleepy parent gave its place in the delivery
-    /// queue up to a message for a node (spec "Delivery queue").
+    /// A return or a notice held for a sleepy parent gave its place in the
+    /// delivery queue up to a message for a node (spec "Delivery queue").
     ReturnEvicted,
-    /// A return held for a sleepy parent that the flush of a relay turning
-    /// sleepy did not deliver (spec "Return to parent", "Sleepy nodes").
+    /// A return or a notice held for a sleepy parent that the flush of a
+    /// relay turning sleepy did not deliver (spec "Return to parent",
+    /// "Sleepy nodes").
     ReturnNotFlushed,
-    /// The node it is for did not take it within the delivery TTL (spec
-    /// "Delivery queue").
+    /// The node it is for did not take it within the delivery TTL, or by
+    /// the end of its hand-over under way then (spec "Delivery queue").
     QueueExpired,
     /// The delivery queue, or for this node's application the inbox, had
     /// no room for it (spec "Delivery queue").
@@ -750,6 +758,19 @@ pub enum Trace {
         of: MsgId,
         /// What it tells.
         kind: crate::wire::NoticeKind,
+    },
+    /// The parent took a notice from this node (spec "Notices"); a notice
+    /// lost is [`Trace::Dropped`] with the notice's own ID
+    /// ([`MsgId::notice`]).
+    NoticePassed {
+        /// The message it tells of.
+        of: MsgId,
+        /// What it tells.
+        kind: crate::wire::NoticeKind,
+        /// The parent.
+        to: NodeId,
+        /// A sleepy parent, which took it from the delivery queue.
+        sleepy: bool,
     },
     /// The parent acknowledged a returned message (spec "Return to parent").
     ReturnedToParent {

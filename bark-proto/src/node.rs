@@ -86,8 +86,9 @@ pub struct Numbers {
     /// Unit of the random wait before a retry after a missing ACK: retry
     /// `k` waits up to `2^k` units (spec "Retry wait").
     pub retry_backoff: Duration,
-    /// The delivery queue's stale age and the least the network keeps a
-    /// node's mail (spec "Sleepy nodes").
+    /// How long an owner keeps a message for a node in its delivery
+    /// queue, and so the least the network keeps a node's mail (spec
+    /// "Delivery queue", "Sleepy nodes").
     pub delivery_ttl: Duration,
     /// Interval between 13-channel RSSI sweeps (spec "Busy estimate").
     pub sweep_interval: Duration,
