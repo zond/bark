@@ -209,7 +209,8 @@ class LinkService : Service() {
                     .setServiceData(ParcelUuid(w.uuid), w.bit, w.bit)
                     // Not known to match a node's random static address
                     // on every phone; SignalReceiver checks it again.
-                    .setDeviceAddress(w.device)
+                    // Android takes the address in capitals only.
+                    .setDeviceAddress(w.device.uppercase())
                     .build()
                 val settings = ScanSettings.Builder()
                     .setScanMode(ScanSettings.SCAN_MODE_LOW_POWER)
