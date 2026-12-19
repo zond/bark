@@ -10,12 +10,12 @@
 
 use bark_proto::status::ReadingAge;
 use bark_proto::wire::MAX_PAYLOAD;
-use bark_proto::{Instant, MsgId, NodeId, Position, Why, WireId};
+use bark_proto::{Instant, MsgId, NodeId, NoticeKind, Position, Why, WireId};
 
 /// The link version this crate speaks, in [`Node::version`]. Every change
 /// to the attribute table takes a new one: the node tells a bonded phone of
 /// a change by the version it last saw (spec "Versions").
-pub const VERSION: u8 = 4;
+pub const VERSION: u8 = 5;
 
 /// The oldest link version whose apps this node serves, in
 /// [`Node::oldest`] (spec "Versions").
@@ -89,6 +89,9 @@ pub mod uuid {
     /// Phones: list the node's records, and remove one with a code drawn
     /// on the screen ([`crate::phones`]).
     pub const PHONES: u128 = 0x28bc0011_a1b8_4893_9537_2ee3559d7644;
+    /// Notices: read, notify what became of the phone's messages that
+    /// asked ([`crate::Notices`]).
+    pub const NOTICES: u128 = 0x28bc0012_a1b8_4893_9537_2ee3559d7644;
     /// What a public node advertises in place of [`SERVICE`]; no attribute
     /// has it (spec "Public nodes").
     pub const PUBLIC_NODE: u128 = 0x28bc1001_a1b8_4893_9537_2ee3559d7644;
@@ -427,6 +430,9 @@ impl Status {
 /// Written while ready is not set, it asks for the turn ([`turn`]).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Send<'a> {
+    /// Whether the message asks for notices ([`Notices`]; spec "Notices"):
+    /// the value's first byte, 1 for yes, 0 for no.
+    pub ask: bool,
     /// The destination's position (spec "Addresses").
     pub dst_pos: Position,
     /// The destination node.
@@ -437,12 +443,12 @@ pub struct Send<'a> {
 
 impl<'a> Send<'a> {
     /// Bytes before the payload.
-    pub const HEADER: usize = POS + ID;
+    pub const HEADER: usize = 1 + POS + ID;
     /// Bytes in the longest value.
     pub const MAX_LEN: usize = Self::HEADER + MAX_PAYLOAD;
 
-    /// The message's ID, by which [`GivenBack`] names it
-    /// (spec "Packet formats").
+    /// The message's ID, by which [`GivenBack`] and [`Notices`] name it;
+    /// the ask is not hashed (spec "Packet formats").
     pub fn msg_id(&self) -> WireId {
         MsgId::of(self.dst_pos, self.dst_id, self.payload).wire()
     }
@@ -451,20 +457,27 @@ impl<'a> Send<'a> {
     pub fn encode(&self, b: &mut [u8; Send::<'static>::MAX_LEN]) -> usize {
         let len = Self::HEADER + self.payload.len();
         assert!(self.payload.len() <= MAX_PAYLOAD, "payload too long");
-        b[..POS].copy_from_slice(&self.dst_pos.encode());
-        b[POS..Self::HEADER].copy_from_slice(&self.dst_id.0);
+        b[0] = u8::from(self.ask);
+        b[1..1 + POS].copy_from_slice(&self.dst_pos.encode());
+        b[1 + POS..Self::HEADER].copy_from_slice(&self.dst_id.0);
         b[Self::HEADER..len].copy_from_slice(self.payload);
         len
     }
 
-    /// Take a written value whole.
+    /// Take a written value whole; an ask other than 0 or 1 is not taken.
     pub fn decode(b: &'a [u8]) -> Result<Send<'a>, Malformed> {
         if !(Self::HEADER..=Self::MAX_LEN).contains(&b.len()) {
             return Err(Malformed::Length);
         }
+        let ask = match b[0] {
+            0 => false,
+            1 => true,
+            _ => return Err(Malformed::Value),
+        };
         Ok(Send {
-            dst_pos: position(b),
-            dst_id: node_id(&b[POS..]),
+            ask,
+            dst_pos: position(&b[1..]),
+            dst_id: node_id(&b[1 + POS..]),
             payload: &b[Self::HEADER..],
         })
     }
@@ -571,6 +584,109 @@ impl GivenBack {
                 why: Why::from_code(b[MSG_ID + 2]).ok_or(Malformed::Value)?,
             })),
         }
+    }
+}
+
+/// One entry of [`Notices`]: a message of the phone's and what a notice
+/// told of it (spec "Notices").
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Notice {
+    /// The message's ID ([`Send::msg_id`]).
+    pub msg_id: WireId,
+    /// What became of it, by its code on the air.
+    pub kind: NoticeKind,
+}
+
+impl Notice {
+    /// Bytes in an entry.
+    pub const LEN: usize = MSG_ID + 1;
+
+    fn encode(&self) -> [u8; Self::LEN] {
+        let mut b = [0u8; Self::LEN];
+        b[..MSG_ID].copy_from_slice(&self.msg_id.0.to_be_bytes());
+        b[MSG_ID] = self.kind.code();
+        b
+    }
+
+    fn decode(b: &[u8; Self::LEN]) -> Result<Notice, Malformed> {
+        Ok(Notice {
+            msg_id: msg_id(b),
+            kind: NoticeKind::of(b[MSG_ID]).ok_or(Malformed::Value)?,
+        })
+    }
+}
+
+/// Notices, read and notify: what the notices told of the phone's
+/// messages, newest first; empty when none (spec "Sending", Notices). As
+/// many as one notification carries at the MTU the node offers; a
+/// notification at a smaller MTU carries the newest that fit
+/// ([`Notices::encode`]).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Notices {
+    /// The entries' bytes, newest first.
+    bytes: [u8; Self::MAX_LEN],
+    /// Entries held.
+    len: u8,
+}
+
+impl Default for Notices {
+    fn default() -> Self {
+        Self::EMPTY
+    }
+}
+
+impl Notices {
+    /// The most entries: those one notification carries at [`ATT_MTU`].
+    pub const MAX: usize = value_room(ATT_MTU) / Notice::LEN;
+    /// Bytes in the longest value.
+    pub const MAX_LEN: usize = Self::MAX * Notice::LEN;
+    /// None.
+    pub const EMPTY: Notices = Notices {
+        bytes: [0; Self::MAX_LEN],
+        len: 0,
+    };
+
+    /// Put `n` first; past [`Notices::MAX`], the oldest goes.
+    pub fn told(&mut self, n: Notice) {
+        let kept = usize::from(self.len).min(Self::MAX - 1) * Notice::LEN;
+        self.bytes.copy_within(..kept, Notice::LEN);
+        self.bytes[..Notice::LEN].copy_from_slice(&n.encode());
+        self.len = (usize::from(self.len) + 1).min(Self::MAX) as u8;
+    }
+
+    /// Whether it holds none.
+    pub fn is_empty(&self) -> bool {
+        self.len == 0
+    }
+
+    /// The entries, newest first.
+    pub fn iter(&self) -> impl Iterator<Item = Notice> + '_ {
+        self.bytes[..usize::from(self.len) * Notice::LEN]
+            .as_chunks::<{ Notice::LEN }>()
+            .0
+            .iter()
+            .map(|e| Notice::decode(e).expect("only whole entries are held"))
+    }
+
+    /// The value as `room` bytes carry it: the newest whole entries that
+    /// fit, all of them in [`value_room`] of [`ATT_MTU`].
+    pub fn encode(&self, room: usize) -> &[u8] {
+        let n = usize::from(self.len).min(room / Notice::LEN);
+        &self.bytes[..n * Notice::LEN]
+    }
+
+    /// Read a value: whole entries, each of a kind there is.
+    pub fn decode(b: &[u8]) -> Result<Notices, Malformed> {
+        if b.len() > Self::MAX_LEN || !b.len().is_multiple_of(Notice::LEN) {
+            return Err(Malformed::Length);
+        }
+        for e in b.as_chunks::<{ Notice::LEN }>().0 {
+            Notice::decode(e)?;
+        }
+        let mut n = Self::EMPTY;
+        n.bytes[..b.len()].copy_from_slice(b);
+        n.len = (b.len() / Notice::LEN) as u8;
+        Ok(n)
     }
 }
 
@@ -927,15 +1043,18 @@ const STATUS: usize = bark_proto::wire::STATUS_LEN;
 const STATUS_UNGATHERED: usize = 11;
 
 // Every value fits one ATT PDU at the MTU the node offers; Status and
-// Given back fit one at the default MTU, and Ask's answer all but the
-// gathered image and the address.
+// Given back fit one at the default MTU, Ask's answer all but the
+// gathered image and the address, and Notices its newest four.
 const _: () = assert!(Send::MAX_LEN <= value_room(ATT_MTU));
 const _: () = assert!(Message::MAX_LEN <= value_room(ATT_MTU));
 const _: () = assert!(Status::LEN <= value_room(DEFAULT_ATT_MTU));
 const _: () = assert!(GivenBack::LEN <= value_room(DEFAULT_ATT_MTU));
 const _: () = assert!(Answer::LEN <= value_room(ATT_MTU));
+const _: () = assert!(Notices::MAX_LEN <= value_room(ATT_MTU));
+const _: () = assert!(value_room(DEFAULT_ATT_MTU) / Notice::LEN == 4);
 const _: () = assert!(ID + STATUS_UNGATHERED <= value_room(DEFAULT_ATT_MTU));
-const _: () = assert!(Send::MAX_LEN == 237);
+const _: () = assert!(Send::MAX_LEN == 238);
+const _: () = assert!(Notices::MAX == 48 && Notices::MAX_LEN == 240);
 const _: () = assert!(neighbours::MAX_LEN <= value_room(ATT_MTU));
 const _: () = assert!(update::Piece::MAX_LEN == value_room(ATT_MTU));
 const _: () = assert!(update::Progress::LEN <= value_room(ATT_MTU));

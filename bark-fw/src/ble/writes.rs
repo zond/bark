@@ -105,6 +105,7 @@ pub(super) async fn write_send(
         let mut payload = [0; MAX_PAYLOAD];
         payload[..s.payload.len()].copy_from_slice(s.payload);
         Ok(Request::Send {
+            ask: s.ask,
             dst_pos: s.dst_pos,
             dst_id: s.dst_id,
             len: s.payload.len() as u8,

@@ -27,11 +27,12 @@ pub enum Char {
     Public,
     Ask,
     Phones,
+    Notices,
 }
 
 impl Char {
     /// Every characteristic.
-    pub const ALL: [Char; 15] = [
+    pub const ALL: [Char; 16] = [
         Char::Node,
         Char::Status,
         Char::Send,
@@ -47,6 +48,7 @@ impl Char {
         Char::Public,
         Char::Ask,
         Char::Phones,
+        Char::Notices,
     ];
 
     pub fn uuid(self) -> u128 {
@@ -66,6 +68,7 @@ impl Char {
             Char::Public => uuid::PUBLIC,
             Char::Ask => uuid::ASK,
             Char::Phones => uuid::PHONES,
+            Char::Notices => uuid::NOTICES,
         }
     }
 }

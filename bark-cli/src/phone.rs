@@ -759,12 +759,14 @@ pub fn connect<T: Transport>(
     Ok((n, l))
 }
 
-/// Hands the node a message for `dst` (spec "Sending"): written while the
-/// node takes one; answered not ready, the tool waits for ready, which
-/// Status notifies, and asks again if it has not come within
-/// [`READY_WAIT`]. Its ID, by which a message given back is named.
-pub fn send<L: Link>(l: &mut L, dst: Address, payload: &[u8]) -> Result<WireId> {
+/// Hands the node a message for `dst` (spec "Sending"), asking for
+/// notices if `ask`: written while the node takes one; answered not ready,
+/// the tool waits for ready, which Status notifies, and asks again if it
+/// has not come within [`READY_WAIT`]. Its ID, by which a message given
+/// back and a notice are named.
+pub fn send<L: Link>(l: &mut L, dst: Address, payload: &[u8], ask: bool) -> Result<WireId> {
     let s = bark_link::Send {
+        ask,
         dst_pos: dst.position,
         dst_id: dst.node,
         payload,
@@ -814,6 +816,13 @@ fn not_taken<L: Link>(l: &mut L) -> Error {
 pub fn given_back<L: Link>(l: &mut L) -> Result<Option<bark_link::GivenBack>> {
     bark_link::GivenBack::decode(&l.read(Char::GivenBack)?)
         .map_err(|_| Error::Other("the node's Given back value is malformed".into()))
+}
+
+/// What the notices told of this phone's messages, newest first (spec
+/// "Sending", Notices).
+pub fn notices<L: Link>(l: &mut L) -> Result<bark_link::Notices> {
+    bark_link::Notices::decode(&l.read(Char::Notices)?)
+        .map_err(|_| Error::Other("the node's Notices value is malformed".into()))
 }
 
 /// The ring's items, as many as it holds at most: a bound on a loop of

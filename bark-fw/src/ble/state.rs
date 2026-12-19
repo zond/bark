@@ -9,6 +9,7 @@ use bark_fw_logic::abandoned::Abandoned;
 use bark_fw_logic::ask::Mark;
 use bark_fw_logic::given_back::GivenBacks;
 use bark_fw_logic::link::Answer;
+use bark_fw_logic::notices::Notices;
 use bark_link::phones::RECORDS;
 use bark_link::turn::Turn;
 use bark_link::{neighbours, Message, Status};
@@ -30,6 +31,8 @@ use super::LINKS;
 pub enum Request {
     /// A message to send (spec "Phone link", Sending).
     Send {
+        /// Whether it asks for notices (spec "Notices").
+        ask: bool,
         dst_pos: Position,
         dst_id: NodeId,
         len: u8,
@@ -263,6 +266,12 @@ pub fn init() {
     });
 }
 
+/// What the notices told each phone, apart from [`LINK`] so that its
+/// 2 KB start as zero bytes rather than be built at [`init`]
+/// (`bark_fw_logic::notices`).
+pub(super) static NOTICES: Mutex<CriticalSectionRawMutex, RefCell<Notices>> =
+    Mutex::new(RefCell::new(Notices::new()));
+
 /// The phone's request of the node, and the node's answer: taken, or
 /// not.
 pub(super) static REQUEST: crate::turn::Ask<(From, Request), Answer> = crate::turn::Ask::new();
@@ -275,8 +284,8 @@ type Queue = crate::turn::Queue<LINKS>;
 
 /// One request at a time goes to the node, from whichever link.
 pub(super) static ASKING: Queue = Queue::new();
-/// Raised for each link when its phone is to be notified: the status or a
-/// message given back.
+/// Raised for each link when its phone is to be notified: the status, a
+/// message given back, a notice.
 pub(super) static NOTIFY: [Signal<CriticalSectionRawMutex, Notify>; LINKS] =
     [const { Signal::new() }; LINKS];
 /// Raised when the advertisement is to change or may start again: the
@@ -294,6 +303,7 @@ pub static MAY_START: Signal<CriticalSectionRawMutex, ()> = Signal::new();
 pub(super) struct Notify {
     pub(super) status: bool,
     pub(super) given_back: bool,
+    pub(super) notices: bool,
     pub(super) answer: bool,
     pub(super) close_guests: bool,
     /// The link is to end: its phone's bond was removed
@@ -313,6 +323,7 @@ pub(super) fn notify_one(slot: usize, n: Notify) {
         Some(o) => Notify {
             status: o.status || n.status,
             given_back: o.given_back || n.given_back,
+            notices: o.notices || n.notices,
             answer: o.answer || n.answer,
             close_guests: o.close_guests || n.close_guests,
             close: o.close || n.close,

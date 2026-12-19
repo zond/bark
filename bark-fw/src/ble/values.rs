@@ -3,7 +3,7 @@
 
 use bark_app_layer::mailbox::Search;
 use bark_link::update::Progress;
-use bark_link::{neighbours, seconds_left, GivenBack, Message, Node, Status};
+use bark_link::{neighbours, seconds_left, GivenBack, Message, Node, Notices, Status};
 use bark_proto::wire::MAX_PAYLOAD;
 use bark_proto::WireId;
 use trouble_host::prelude::*;
@@ -12,7 +12,7 @@ use super::bonds::{identity, record_of};
 use super::fmt::HostError;
 use super::gatt::Server;
 use super::node_side::{now, phones_moved, public, turn_moved};
-use super::state::{From, InboxValue, INBOXES, LINK, NEIGHBOURS, PUBLISHED};
+use super::state::{From, InboxValue, INBOXES, LINK, NEIGHBOURS, NOTICES, PUBLISHED};
 use super::Update;
 
 /// The last answer as Ask reads it: empty before the first.
@@ -52,6 +52,19 @@ pub(super) fn given_back_now(slot: usize) -> heapless::Vec<u8, { GivenBack::LEN 
             Some(g) => heapless::Vec::from_slice(&g.value(now()).encode()).expect("it fits"),
             None => heapless::Vec::new(),
         }
+    })
+}
+
+/// Notices as the phone in `slot` reads it, in `room` bytes: the newest
+/// of its notices that fit.
+pub(super) fn notices_now(
+    slot: usize,
+    room: usize,
+) -> heapless::Vec<u8, { bark_link::Notices::MAX_LEN }> {
+    let record = LINK.lock(|l| l.borrow().phones[slot].record);
+    NOTICES.lock(|n| {
+        let n = n.borrow();
+        heapless::Vec::from_slice(n.read(slot, record).encode(room)).expect("it fits")
     })
 }
 
@@ -186,6 +199,8 @@ pub(super) fn refresh(
         conn.set(&link.status, &status).err(),
         conn.set(&link.inbox, &inbox_now(slot)).err(),
         conn.set(&link.given_back, &given_back_now(slot)).err(),
+        conn.set(&link.notices, &notices_now(slot, Notices::MAX_LEN))
+            .err(),
         conn.set(&link.clock, &clock_now()).err(),
         conn.set(&link.home, &home_now(record).encode()).err(),
         conn.set(&link.neighbours, &neighbours_now()).err(),

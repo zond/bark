@@ -12,8 +12,8 @@ use bark_link::neighbours::{self, Neighbour};
 use bark_link::phones::{Keys, Phones, PhonesWrite};
 use bark_link::update::{Command, Piece, Progress, Refusal, State as UpdateState};
 use bark_link::{
-    Answer, Ask, Clock, Confirm, GivenBack, MapPoint, Message, Node, NodeTime, Public, PublicWrite,
-    Recipient, Send, Status, TimeSource,
+    Answer, Ask, Clock, Confirm, GivenBack, MapPoint, Message, Node, NodeTime, Notices, Public,
+    PublicWrite, Recipient, Send, Status, TimeSource,
 };
 use bark_proto::{NodeId, Position};
 
@@ -70,6 +70,8 @@ pub struct FakeNode {
     pub takes: Option<usize>,
     /// The message it gave back, if any, until it takes another.
     pub given_back: Option<GivenBack>,
+    /// What notices told of the messages sent through it.
+    pub notices: Notices,
     pub home: Option<[u8; 32]>,
     /// Where an update from the phone stands, and the bytes held.
     pub update: Progress,
@@ -118,6 +120,7 @@ impl FakeNode {
             busy: 0,
             takes: None,
             given_back: None,
+            notices: Notices::EMPTY,
             home: None,
             update: Progress::IDLE,
             staged: Vec::new(),
@@ -207,6 +210,7 @@ impl FakeNode {
                     | Char::Inbox
                     | Char::GivenBack
                     | Char::Recipient
+                    | Char::Notices
             )
     }
 
@@ -494,6 +498,10 @@ impl Link for FakeLink {
             }
             Char::Update => Ok(n.update.encode().to_vec()),
             Char::GivenBack => Ok(n.given_back.map_or(Vec::new(), |g| g.encode().to_vec())),
+            Char::Notices => Ok(n
+                .notices
+                .encode(bark_link::value_room(bark_link::ATT_MTU))
+                .to_vec()),
             Char::Home => Ok(Home {
                 set: n.home.is_some(),
                 mine: n.home.is_some(),
