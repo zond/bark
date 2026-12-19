@@ -99,11 +99,12 @@ is with the phone on USB, where it does not sleep deeply.
 | the same with real mail, on the cable | 10 of 10 texts read by the signal, 8 to 26 s from send to read |
 | the same off the cable, the phone asleep 95 minutes | 12 of 12 texts read: 10 by the signal in 14 to 43 s, 1 by the ten-minute link, 1 by a link made for another reason |
 | the bits, in place of the UUID list, on the cable, 30 s | own bit: 22 of 26 reported, median 5.2 s, longest 12.3 s, the four misses in two pairs; other bits only: 0 of 24 reported |
-| the bits in a second advertisement, on the cable | the laptop's scan finds the node as before while a bit is up; the phone reports its own bit about once a second |
+| the bits in a second advertisement, 60 s, on the cable | the laptop's scan finds the node as before while a bit is up; own bit: 12 of 12 reported, median 5.3 s, longest 12.5 s, about 16 reports in the 60 s; other bits only: 0 of 18 reported |
+| the same off the cable, the phone asleep 68 minutes | own bit: 22 of 22 reported, median 8.5 s, longest 47.5 s, 1 to 14 reports in the 60 s; other bits only: 0 of 18 reported |
 
 The misses in pairs say that the phone at times hears nothing for more
-than 30 s, so 60 s is chosen and not yet shown to be enough. Not
-measured: the bits off the cable; other phones, and whether their
+than 30 s, and the longest wait off the cable was 47.5 s, so the bit
+stays up 60 s. Not measured: other phones, and whether their
 Bluetooth chips match Service Data under a mask themselves; whether a
 phone slows a scan that has run long; the battery's cost; that
 Android's filter on the node's address works for the node's random
@@ -118,7 +119,8 @@ controller memory in the trial build.
 1. This list and the specification (done, 2026-12-19).
 2. Review of the specification, set to break it.
 3. The run off the cable with 60 s; 60 s stays if the phone reports its
-   own bit in 19 of 20 or more, else the time is measured again longer.
+   own bit in 19 of 20 or more, else the time is measured again longer
+   (done: 22 of 22).
    Builds of link version 5 before and after this change do not serve
    each other and do not say so: boards and phones on the bench change
    together.
