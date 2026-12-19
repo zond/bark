@@ -277,6 +277,25 @@ pub fn json() -> String {
         ],
     ));
 
+    // Sent again, carrying the address it is written from: flags with the
+    // address bit and the attempt both set.
+    let header = Header {
+        address: Some(f.away),
+        ..header
+    };
+    let p = plaintext(&header, &[text_record(words, &mut tb)]);
+    parts.push(entry(
+        "box_attempt_address",
+        &[
+            ("text", q(words)),
+            ("sent", format!("{}", header.sent)),
+            ("attempt", format!("{}", header.attempt)),
+            ("address", h(&f.away.encode())),
+            ("plaintext", h(&p)),
+            ("payload", h(&boxed(&f.bob, &f.alice, f.away.node, &p))),
+        ],
+    ));
+
     // A home given, Bob to Alice: his home node, and the mailbox key it
     // took for her, with which she may make it her home.
     let given: [u8; 32] = core::array::from_fn(|i| 0x80 + i as u8);

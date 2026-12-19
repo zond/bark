@@ -170,6 +170,31 @@ void main() {
     }
   });
 
+  // "bit 0: an address follows" beside the attempt: a text sent again
+  // that carries the address it is written from (spec "The payload",
+  // Sent again).
+  test('sent again with an address: bit 0 and the attempt, as the Rust '
+      'side', () {
+    final m = at('box_attempt_address');
+    final ab = SivKeys.pair(s, bob.identity, alice.pair.secretKey);
+    final plain = openBox(ab, h(m, 'payload'));
+    expect(hex(plain), m['plaintext']);
+    expect(plain[0], anyOf(0x0d, 0x0f));
+    final (hd, rs) = readPlain(plain);
+    expect((hd.sent, hd.attempt), (m['sent'], m['attempt']));
+    expect(hex(hd.address!.encode()), m['address']);
+    expect((rs.single as TextRecord).text, m['text']);
+    expect(
+      hex(
+        writePlain(
+          Header(hd.greater, hd.sent, address: away, attempt: hd.attempt),
+          [TextRecord(m['text'] as String)],
+        ),
+      ),
+      m['plaintext'],
+    );
+  });
+
   test('a reaction is one character, and last', () {
     const h = Header(false, 7);
     for (final e in ['🇺🇦', '#️⃣', '👨‍👩‍👧', 'é']) {

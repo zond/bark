@@ -76,6 +76,14 @@
     "plaintext": "0e000f427c016f6b20f09f918d",
     "payload": "30cf4b86a5f92889052ddb11e4d2daf985748fd3efc40cd1b4e981cff5a5e4"
   },
+  "box_attempt_address": {
+    "text": "ok 👍",
+    "sent": 1000060,
+    "attempt": 3,
+    "address": "47ae148ae147a0010203040506",
+    "plaintext": "0f000f427c47ae148ae147a0010203040506016f6b20f09f918d",
+    "payload": "30cff30bfb463e0661fef808c97d25e22958d6589212604c27847b498b3dc01df331cb2e1b4f7a3a6ac04dc0"
+  },
   "home_record": {
     "address": "47c0490ad9ff800a0b0c0d0e0f",
     "key": "808182838485868788898a8b8c8d8e8f909192939495969798999a9b9c9d9e9f",
