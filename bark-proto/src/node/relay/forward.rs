@@ -113,6 +113,11 @@ struct Room {
     place: u8,
     /// Where one to send on is routed, as [`Outgoing::toward`] says it.
     toward: u8,
+    /// One to send on goes into the regular room.
+    regular: bool,
+    /// The room is full, and the oldest notice waiting there gives it its
+    /// place (spec "Notices", Giving its place).
+    gives: bool,
 }
 
 /// Whether a DATA is taken, decided when it arrives (spec "Receiving DATA").
@@ -126,6 +131,8 @@ struct Verdict {
     pushback: Duration,
     /// What the gate found on its way on.
     gate: Option<Gate>,
+    /// Where it goes, taken with work to do.
+    room: Option<Room>,
 }
 
 /// What the gate finds on a message's way on (spec "Send queue").
@@ -709,6 +716,20 @@ impl Node {
         freed: bool,
         now: Instant,
     ) -> Result<u8, Refused> {
+        self.admit_giving(airtime, taking, hops, freed, now)
+            .map(|(place, _)| place)
+    }
+
+    /// [`Self::admit`], with whether the oldest notice in the full regular
+    /// room gives the packet its place.
+    pub(super) fn admit_giving(
+        &self,
+        airtime: Duration,
+        taking: Taking,
+        hops: Hops,
+        freed: bool,
+        now: Instant,
+    ) -> Result<(u8, bool), Refused> {
         let current = self.queue.current().filter(|_| freed);
         let current_air = current.map_or(Duration::ZERO, Outgoing::airtime);
         let queued = self.queue.airtime() - current_air;
@@ -723,21 +744,21 @@ impl Node {
         } else if self.radio.budget().available(now) < needs {
             Refused::Budget
         } else {
-            return Ok(0);
+            return Ok((0, false));
         };
         let freed_place = current.map(|o| o.place).filter(|&k| k > 0);
         let notice = (why == Refused::SendQueueFull)
             .then(|| self.notice_place().and_then(|i| self.queue.get(i)))
             .flatten();
         match (self.queue.free_place(hops, freed_place), notice) {
-            (Some(place), _) => Ok(place),
+            (Some(place), _) => Ok((place, false)),
             // The oldest notice gives its place, its frame no longer queued.
             (None, Some(n)) => match self.radio.budget().available(now) + n.airtime() >= needs {
-                true => Ok(0),
-                false if taking == Taking::Taken => Ok(0),
+                true => Ok((0, true)),
+                false if taking == Taking::Taken => Ok((0, true)),
                 false => Err(Refused::Budget),
             },
-            (None, None) if taking == Taking::Taken && why == Refused::Budget => Ok(0),
+            (None, None) if taking == Taking::Taken && why == Refused::Budget => Ok((0, false)),
             (None, None) => Err(why),
         }
     }
@@ -752,9 +773,10 @@ impl Node {
         })
     }
 
-    /// Before a packet enters the regular room: if the room is full, its
-    /// oldest notice, which admission let the packet take the place of,
-    /// gives it up and is lost (spec "Notices", Giving its place).
+    /// Before a packet enters the regular room, or as one offered is taken
+    /// for it: if the room is full, its oldest notice, which admission let
+    /// the packet take the place of, gives it up and is lost (spec
+    /// "Notices", Giving its place).
     pub(super) fn give_notice_place(&mut self, emit: &mut dyn FnMut(Action)) {
         if self.regular() < SEND_QUEUE {
             return;
@@ -790,9 +812,11 @@ impl Node {
         }
     }
 
-    /// Entries in the regular room, one set aside counting as one.
+    /// Entries in the regular room, one set aside counting as one, and the
+    /// place a packet taken there holds until its ACK has gone (spec "The
+    /// ACK").
     fn regular(&self) -> usize {
-        self.queue.regular()
+        self.queue.regular() + usize::from(self.radio.replies.holds_regular())
     }
 
     /// Whether a reply may spend `airtime` now: it must leave the
@@ -1120,12 +1144,18 @@ impl Node {
         // (spec "The ACK"); one with none is acted on now: nothing is lost
         // if its ACK never goes.
         let later = v.arrival.acts();
-        let takes = later.then(|| Take::of(&d, completes));
+        let regular = v.room.is_some_and(|r| r.regular);
+        let takes = later.then(|| Take::of(&d, completes, regular));
+        // A copy of a packet whose reply is owed already has its place.
+        let promised = self.radio.replies.takes().any(|m| m == id);
         if !self.answer(offer, outcome, v.refusal, (renews, takes), now, emit) {
             return;
         }
         if completes {
             self.handover_done(now, emit);
+        }
+        if v.room.is_some_and(|r| r.gives) && !promised {
+            self.give_notice_place(emit);
         }
         if !later {
             self.act_on(&d, v.arrival, Room::default(), now, emit);
@@ -1203,9 +1233,7 @@ impl Node {
         let arrival = self.arrival(d, completes, now);
         let heads = self.way_on(d, &arrival, now);
         let gate = heads.map(|(to, _)| self.gate(d.msg_id(), to, d.hops, now));
-        let refusal = if !arrival.acts() {
-            None
-        } else {
+        let room = arrival.acts().then(|| {
             self.room(
                 d,
                 &arrival,
@@ -1215,14 +1243,14 @@ impl Node {
                 completes,
                 now,
             )
-            .err()
-        };
+        });
         Verdict {
             arrival,
-            refusal,
+            refusal: room.and_then(Result::err),
             way: heads.map(|(to, _)| to),
             pushback: heads.map_or(Duration::ZERO, |(_, ban)| ban.since(now)),
             gate,
+            room: room.and_then(Result::ok),
         }
     }
 
@@ -1338,7 +1366,7 @@ impl Node {
             });
         }
         let air = self.data_airtime(d.payload.len(), d.hops.saturating_add(1));
-        let place = self.admit(air, taking, d.hops, completes, now)?;
+        let (place, gives) = self.admit_giving(air, taking, d.hops, completes, now)?;
         // Only fresh work is refused for a banned way on: a message already
         // in the network would be sent round the pushback, and around a
         // ring of relays the refusals would keep each other up.
@@ -1349,6 +1377,8 @@ impl Node {
         Ok(Room {
             record_at,
             place,
+            regular: place == 0,
+            gives,
             ..Room::default()
         })
     }

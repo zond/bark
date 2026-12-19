@@ -288,11 +288,15 @@ pub(crate) struct Take {
     /// known only on arrival, since that hand-over then ends
     /// (spec "Receiving DATA", case 5).
     pub(crate) returned: bool,
+    /// It goes into the regular room of the send queue, whose place it holds
+    /// until the reply has gone or been given up (spec "The ACK").
+    pub(crate) regular: bool,
 }
 
 impl Take {
-    /// What `d` gives to take; `returned` as for [`Take::returned`].
-    pub(crate) fn of(d: &Data<'_>, returned: bool) -> Take {
+    /// What `d` gives to take; `returned` and `regular` as for
+    /// [`Take::returned`] and [`Take::regular`].
+    pub(crate) fn of(d: &Data<'_>, returned: bool, regular: bool) -> Take {
         Take {
             message: Message::of(d),
             from: d.src_hop,
@@ -300,6 +304,7 @@ impl Take {
             hops: d.hops,
             wrong: d.wrong,
             returned,
+            regular,
         }
     }
 
@@ -483,6 +488,12 @@ impl Replies {
     /// on, until it has gone or been given up.
     pub(crate) fn takes(&self) -> impl Iterator<Item = MsgId> + '_ {
         self.owed.iter().filter_map(Owed::taken)
+    }
+
+    /// Whether an owed reply takes a DATA into the regular room of the
+    /// send queue, whose place it holds meanwhile (spec "The ACK").
+    pub(crate) fn holds_regular(&self) -> bool {
+        self.owed.and_then(|o| o.takes).is_some_and(|t| t.regular)
     }
 
     /// The reply to start sending now; asked only while
@@ -898,6 +909,7 @@ mod tests {
             hops: out.hops,
             wrong: out.wrong,
             returned: false,
+            regular: true,
         };
         let mut a = Replies::new();
         a.owe(
