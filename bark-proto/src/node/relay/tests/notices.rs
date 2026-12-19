@@ -199,3 +199,51 @@ fn a_leaving_relay_refuses_a_notice_for_a_sleepy_parent() {
         assert_eq!(held(&r, s).is_empty(), leaving);
     }
 }
+
+/// A relay leaving drops a message for a node that has waited the
+/// delivery TTL in its flush, as at any other time: here its flush's
+/// hand-over, begun just before the age, ends unanswered after it. It
+/// begins the not-there notice toward the message's parent, a relay,
+/// before it turns sleepy (spec "Notices", Where one begins; "Delivery
+/// queue"; "Sleepy nodes", Turning sleepy).
+#[test]
+fn a_message_aged_in_a_flush_brings_its_not_there_notice() {
+    let (mut r, mut now, held) = holding_for(name(50));
+    let mut asks = held;
+    asks.ask = true;
+    asks.payload = b"asks";
+    hear(&mut r, &mut now, &Packet::Data(asks));
+    let id = asks.msg_id();
+    let queued = r
+        .delivery
+        .iter()
+        .find(|q| q.msg_id == id)
+        .map(|q| q.enqueued);
+    let ages = queued.expect("queued") + r.config.numbers.delivery_ttl;
+    r.delivery.remove(held.msg_id());
+    now = ages - Duration::from_millis(100);
+    r.mode = Mode::Relay(Power::Leaving(now), gps::Watch::NONE);
+    r.forwarding.feed_due = true;
+    let until = ages + Duration::from_secs(10);
+    let mut traces = Vec::new();
+    let mut pending = Vec::new();
+    r.handle(Event::Wakeup, now, &mut |a| pending.push(a));
+    drive_all(&mut r, &mut now, until, pending, &mut |t, a| {
+        if let Action::Trace(x) = a {
+            traces.push((t, x))
+        }
+    });
+    let at = |want: &Trace| traces.iter().find(|(_, t)| t == want).map(|(at, _)| *at);
+    let expired = at(&Trace::Dropped {
+        msg_id: id,
+        reason: DropReason::QueueExpired,
+    });
+    let begun = at(&Trace::NoticeBegun {
+        of: id,
+        kind: NoticeKind::NotThere,
+    });
+    let sleepy = at(&Trace::Role { sleepy: true });
+    assert!(expired.is_some_and(|t| t >= ages), "{ages:?} {traces:?}");
+    assert_eq!(begun, expired, "{traces:?}");
+    assert!(sleepy.is_none_or(|t| t >= ages), "turned after: {traces:?}");
+}

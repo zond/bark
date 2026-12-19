@@ -188,13 +188,16 @@ const TIMERS: [Timer; 17] = [
     Timer::AnchorChoice,
     Timer::Move,
     Timer::AckWait,
+    // Before the turn to sleepy, which hands on what the node holds: a
+    // message aged in the flush is dropped, with its notice (spec
+    // "Delivery queue", "Notices").
+    Timer::DeliveryAge,
     Timer::Role,
     // After the watch, whose miss may leave the anchor not heard, which
     // starts a search of a node with no place (spec "Beats").
     Timer::AnchorWatch,
     Timer::Gps,
     Timer::OwnAlone,
-    Timer::DeliveryAge,
     Timer::HandOn,
     Timer::HeardExpiry,
     Timer::WaitedExpiry,
