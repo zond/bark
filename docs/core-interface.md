@@ -655,8 +655,8 @@ the same, 2 B that fit the entry's padding (roadmap D247), and the four images t
 name kept once in the table, 48 B (spec "Updates over the mesh"); its application's message waits in the send queue. Every board runs it, since every node may be a relay (spec "Nodes"; roadmap D278).
 There is no fixed target;
 the sizes follow from the design. The board's application has 255 KiB of RAM
-(`bark-image/src/layout.rs`), 261 120 B. The node image leaves its call stack 45 432 B,
-`bark-fw/scripts/uf2.py --stack` on the release build of 2026-12-14,
+(`bark-image/src/layout.rs`), 261 120 B. The node image leaves its call stack 43 816 B,
+`bark-fw/scripts/uf2.py --stack` on the release build of 2026-12-19,
 against a floor of 24 576 B (`bark-fw/README.md`, "Tasks and the stack").
 The tests in `tables/mod.rs` and `node/relay/tests.rs` fix each entry's size and bound
 each table by its entries and the node outside its tables by 1 KiB; the totals above are

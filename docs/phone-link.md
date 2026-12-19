@@ -326,9 +326,11 @@ notification carries at an MTU of 247: the MTU less 3 (Vol 3 Part F
 the newest whole entries that fit, 4 at the default MTU. The value is that phone's own, by the same tag as Given
 back's, and a notice of a message whose pairing or guest's link has ended
 since it was taken is told to no one. A paired phone's value stays in RAM
-across its links, 240 bytes for each pairing and the guest's link, 2 160
-bytes in all, of the 20 856 bytes the node's call stack has above its
-floor (`core-interface.md`, Memory). Any reboot empties it, and a phone
+across its links, 240 bytes for each pairing and the guest's link: the
+lists take 2 184 bytes, the value as served 241 and its attributes 160,
+and the image's static RAM grew by 2 560 bytes with them, which leaves
+the node's call stack 19 240 bytes above its floor (`core-interface.md`,
+Memory; release build, 2026-12-19). Any reboot empties it, and a phone
 away while more than 48 notices come misses the older ones.
 
 The app reads Notices at every link, as it reads Given back. Reading a
