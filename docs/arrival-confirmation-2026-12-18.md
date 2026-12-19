@@ -1121,7 +1121,7 @@ The owner approved two changes to D316 on 2026-12-19, both to formats not yet bu
 | the ask | the lowest bit of DATA's `dst_pos`, hashed into the message ID | bit 5 of DATA's first byte, `00ak kkkk`: `a` the ask; `kkkkk`, `aux`, 0 to 12 a message and the sender's channel, 13 to 31 a frame from node to node of that kind, with `a` 0, else rejected as a reserved kind is; 18 to 31 reserved. Every node that sends the message on writes the ask as it received it, beside its own channel; a node never sets or clears it |
 | a position | the low five bits zero and ignored, but in DATA's `dst_pos` | the low five bits zero and ignored, everywhere |
 | the message ID | a hash of `dst_pos ‖ dst_id ‖ payload`, the ask among those bytes | the same bytes, the ask not among them, as before D316 |
-| where a node keeps the ask | in the message's bytes | beside each copy it may send: the send queue, the delivery queue, a kept page. A record needs none: every node that begins a notice holds the copy it hands over or drops. The kept page has no spare byte, so its form, two bits of `AT` that layout 2 gives anyway, takes four values: a message, a message that asks, an arrived notice, a not-there notice |
+| where a node keeps the ask | in the message's bytes | beside each copy it may send: the send queue, the delivery queue, a kept page. A record needs none: every node that begins a notice holds the copy it hands over or drops. The kept page has no spare byte, so its form takes the two high bits of the count's three bytes, which the count, 21 bits at most, leaves free (moved there from `AT` on 2026-12-19, so that the layout keeps its four bits): a message, a message that asks, an arrived notice, a not-there notice |
 | Send on the phone link | dst_pos(7) dst_id(6) payload, the ask in `dst_pos` | ask(1) dst_pos(7) dst_id(6) payload, 14 to 238 bytes, within link version 5 |
 | a notice's own ID | the long ID with each of its six bytes XORed with the kind | the long ID with the kind XORed into the lowest byte of the 32-bit message ID; the top 16 bits unchanged |
 
@@ -1146,3 +1146,60 @@ ID), "Packet formats" (the first byte, frames from node to node, Rejected, DATA'
 the message ID), "Positions on the wire"; `docs/phone-link.md` (Send, Notices);
 `docs/core-interface.md` (`AppCommand::Send`, `held`); `docs/node.md` (the kept pages);
 `docs/roadmap.md` D316.
+
+## A notice gives its place, 2026-12-19
+
+The owner cleared this change to D316 on 2026-12-19, after a review of the built code.
+
+**What went wrong.** Nothing bounds a notice's wait for a parent that refuses it. A
+notice waits in the regular room of the send queue, and refused it waits the told wait
+and goes to its parent again, its only candidate, for as long as the parent refuses.
+Two relays, each the other's parent for different messages, each with its regular room
+full of notices for the other, refuse each other's notices for want of room, and every
+message that has travelled no hop, which takes no hop place, finds no place at either.
+Shown on the host (`relay/tests/notices.rs`, two relays with 39 notices each): in an hour
+each refused the other 2 225 times, passed no notice, and refused fresh work throughout;
+nothing ends it while both stand. It needs a room full of notices for one refusing
+parent, which no run of the district has shown: there no node refused anything for a
+full send queue in 6 300 s (seeds 1 to 3, below). Deliveries from the delivery queue
+to a sleepy node would wait the same way, as each needs a place in the regular room.
+
+| | how it was | how it is |
+|---|---|---|
+| a notice in the regular room | waits, by no age, while its parent refuses | waits while nothing else needs its place |
+| a packet that finds the regular room full and no hop place it may take: a forward, a return, the application's own, a delivery, or a notice to pass on or begin | refused, or for a delivery waits | takes the place of the oldest notice waiting there, the first this node took or began, whose hand-over is not under way; the bucket is judged with that notice's frame gone; the notice is lost, nobody told |
+| a return or a notice for a sleepy parent at a full delivery queue | a return dropped, no place; a notice refused or not begun | takes the place of the oldest notice held there for a sleepy parent, but the one under hand-over |
+| a message for a node at a full delivery queue | takes the place of the oldest return or notice held for a sleepy parent | the same, but never the one under hand-over |
+| an arrived notice where the not-there notice of its message waits | ends that one and takes its place | the same, first |
+| the record of a notice given up | | its notice stays where it moved: no other notice of that kind goes from here |
+| traced | | `DropReason::NoticeGavePlace`; a return given up is still `ReturnEvicted` |
+
+So a node refuses a packet for want of room, or has no place to begin a notice, only when
+no notice waits where it would go. "A node begins one only where it has the place a notice
+it passes on would take" and "takes one only for a place" stay true and now hold unless
+the room is full of packets that are not notices, or the bucket is short. A missing notice
+says nothing, so the loss is allowed; it replaces any timer on the wait.
+
+The delivery queue already let a message for a node take the place of a held return or
+notice; the change makes that and the send queue's rule one: what is held for a sleepy
+parent gives its place to what needs one, a notice to anything, a return only to a
+message for a node.
+
+**Built** in `relay/forward.rs` (`admit` lets a packet that finds no other place have the
+oldest notice's, `give_notice_place` gives it up as the packet enters the room),
+`relay/delivery.rs` and `tables/delivery.rs` (`give_place` for a return or a notice, never
+the one under hand-over), `relay/notice.rs`. A delivery's feed now takes `emit`, to trace a
+notice it displaces. Across an install, the queued notices come back in the order they
+were queued, so the oldest stays the oldest.
+
+**Measured** in the district (`review-s4-small.toml`, 6 300 s), before and after, per seed:
+
+| seed | delivered | delivered texts whose sender was told arrived | notices given up for a place | refused for a full send queue |
+|---|---|---|---|---|
+| 1 | 2 633 (0.9526), the same | 1 521 of 1 764 (0.862), the same | 0 | 0 before, 0 after |
+| 2 | 2 637 (0.9537), the same | 1 476 of 1 723 (0.857), the same | 0 | 0, 0 |
+| 3 | 2 579 (0.9489), the same | 1 392 of 1 659 (0.839), the same | 0 | 0, 0 |
+
+The summaries and the message tables are the same byte for byte: no regular room and no
+delivery queue in the district filled, so the rule never acted. What it changes is the
+case above, which the district does not reach; it costs nothing where rooms do not fill.
