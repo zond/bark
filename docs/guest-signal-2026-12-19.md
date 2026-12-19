@@ -23,7 +23,8 @@ told to no one.
 | a public node's advertisement | flags and the public node's UUID; the name in the scan response | the same |
 | a second advertisement | none | while a guest's bit is up: Service Data under the public node's UUID, 8 bytes, 64 bits; not connectable, the same interval and address |
 | a bit | none | one for each recipient tag modulo 64; up for 60 s after the ring takes an item with that tag, or the guests' list an entry for a message a guest of that bit sent |
-| the tag that names a guest's message at the node | drawn for each link | one of 64, which says the guest's bit |
+| the tag that names a guest's message at the node | drawn for each link, from 3 to 255 as a pairing's | 192 and the guest's bit; a pairing's from 3 to 191 |
+| what an install keeps | pairings' tags and each kept message's, Given back with why 2 | a layout of its own version: a tag or a why of the older layout is not read |
 | the guest's phone | links by the clock | also has the phone report the second advertisement with its own bit set, and then links, unless it began a link within the last 30 s |
 | no way | Given back, why 2: the last one only, for a paired phone across its links, for a guest on its link | an entry of Notices, kind 0 |
 | Given back | busy, no neighbour, no way | busy, no neighbour |
@@ -102,7 +103,9 @@ is with the phone on USB, where it does not sleep deeply.
 
 The misses in pairs say that the phone at times hears nothing for more
 than 30 s, so 60 s is chosen and not yet shown to be enough. Not
-measured: the bits off the cable; other phones; the battery's cost; that
+measured: the bits off the cable; other phones, and whether their
+Bluetooth chips match Service Data under a mask themselves; whether a
+phone slows a scan that has run long; the battery's cost; that
 Android's filter on the node's address works for the node's random
 static address, without which the app compares the address itself.
 
@@ -116,6 +119,9 @@ controller memory in the trial build.
 2. Review of the specification, set to break it.
 3. The run off the cable with 60 s; 60 s stays if the phone reports its
    own bit in 19 of 20 or more, else the time is measured again longer.
+   Builds of link version 5 before and after this change do not serve
+   each other and do not say so: boards and phones on the bench change
+   together.
 4. Build: the firmware (the bits, the second advertisement, the lists),
    `bark-link` (Given back, Notices), the app (the watch, no way from
    Notices, a guest's marks), the laptop client. Review. Then a board and
