@@ -162,7 +162,8 @@ fn told(state: &State, id: WireId, o: &Opened) -> String {
 /// keeps the ID of the last it kept from the node and writes it first
 /// (spec "Receiving", "Public nodes"). A line for each, one for a message
 /// the node gave back, and one for each entry of Notices of a message
-/// sent, newest first: as a guest, of those this tool sent there.
+/// sent, newest first: as a guest, of those this tool sent there, as
+/// another guest's message may be the one given back or told of.
 pub fn inbox<T: Transport>(
     t: &mut T,
     state: &mut State,
@@ -172,15 +173,14 @@ pub fn inbox<T: Transport>(
 ) -> Result<Vec<String>> {
     let owned = state.pick(sel).is_ok();
     let (n, mut l) = phone::connect(t, state, sel, time, clock)?;
+    let mine = |id| owned || state.sent_here(n.id, id);
     let mut lines = Vec::new();
-    if let Some(g) = phone::given_back(&mut l)? {
+    if let Some(g) = phone::given_back(&mut l)?.filter(|g| mine(g.msg_id)) {
         lines.push(given_back(&g));
     }
     // A guest reads the guests' list, and keeps to its own messages.
     let notices = phone::notices(&mut l)?;
-    let mine = notices
-        .iter()
-        .filter(|e| owned || state.sent_here(n.id, e.msg_id));
+    let mine = notices.iter().filter(|e| mine(e.msg_id));
     lines.extend(mine.map(|e| notice(&e)));
     let mut keep = |state: &mut State, id: WireId, payload: &[u8]| -> Result<()> {
         let State { me, contacts, .. } = &mut *state;
@@ -589,6 +589,15 @@ mod tests {
     #[test]
     fn a_message_given_back_shows_with_why() {
         let (mut radio, mut state) = at_node();
+        crate::phone::pair(
+            &mut radio,
+            &mut state,
+            &sel("01"),
+            SCAN_TIME,
+            Some(123_456),
+            CLOCK,
+        )
+        .unwrap();
         for (why, wait_s, text) in [
             (Why::Busy, 40, "given_back 00000042 wait_s 40 why busy"),
             (
@@ -666,8 +675,8 @@ mod tests {
         );
     }
 
-    /// A guest reads the guests' list and shows only what became of the
-    /// messages it sent there, which it knows by their IDs.
+    /// A guest reads the guests' list and Given back, and shows only what
+    /// became of the messages it sent there, which it knows by their IDs.
     #[test]
     fn a_guest_shows_its_own_of_the_guests_notices() {
         let (mut radio, mut state) = at_node();
@@ -684,8 +693,21 @@ mod tests {
         let sent = radio.nodes[0].borrow().sent.clone();
         let mine = bark_link::Send::decode(&sent[0]).unwrap().msg_id();
         assert!(lines[0].starts_with(&format!("sent {}", msg(mine))));
+        // Another guest's message given back, of the same tag's bit.
+        radio.nodes[0].borrow_mut().given_back = Some(bark_link::GivenBack {
+            msg_id: WireId(0x41),
+            wait_s: 0,
+            why: Why::NoNeighbour,
+        });
+        let lines = inbox(&mut radio, &mut state, &sel("01"), SCAN_TIME, CLOCK).unwrap();
+        assert_eq!(lines, ["inbox empty"]);
         {
             let mut n = radio.nodes[0].borrow_mut();
+            n.given_back = Some(bark_link::GivenBack {
+                msg_id: mine,
+                wait_s: 40,
+                why: Why::Busy,
+            });
             for (id, kind) in [
                 (mine, Kind::NoWay),
                 (WireId(0x41), Kind::Arrived),
@@ -698,6 +720,7 @@ mod tests {
         assert_eq!(
             lines,
             [
+                format!("given_back {} wait_s 40 why busy", msg(mine)),
                 format!("notice {} arrived", msg(mine)),
                 format!("notice {} no-way", msg(mine)),
             ]
