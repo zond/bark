@@ -88,7 +88,7 @@
   "sentNotFound": "mottagaren hittades inte",
   "sentNotFoundHelp": "Mottagarens nod tog inte emot det: den kan vara avstängd eller borta. Ibland nådde det fram en annan väg.",
   "sentNotFoundAgainHelp": "Försök igen senare med Skicka igen; mottagaren ser det inte två gånger.",
-  "sentAgainNoMore": "Skickat så många gånger det går",
+  "sentAgainNoMore": "Skickat maximalt antal gånger",
   "sentRefusedHelp": "Noden tar inte emot meddelandet som det är. Det beror på ett fel i appen eller noden. Avbryt tar bort det; Felsökning visar orsaken.",
   "sentReaction": "Mottagarens reaktion",
   "sentReactionHelp": "Emojin i meddelandets hörn, om mottagaren valde en.",

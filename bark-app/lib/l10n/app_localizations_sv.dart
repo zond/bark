@@ -311,7 +311,7 @@ class AppLocalizationsSv extends AppLocalizations {
       'Försök igen senare med Skicka igen; mottagaren ser det inte två gånger.';
 
   @override
-  String get sentAgainNoMore => 'Skickat så många gånger det går';
+  String get sentAgainNoMore => 'Skickat maximalt antal gånger';
 
   @override
   String get sentRefusedHelp =>
