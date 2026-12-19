@@ -103,9 +103,11 @@ once: later versions arrive by themselves (<a href="#updates">Updates</a>).</p>
 in the open if you can (<a href="#where-to-put-nodes">Where to put
 nodes</a>). A relay must know its place, because messages are sent
 toward places. It finds it from its GPS, which needs a view of the sky
-and may take some minutes the first time. Indoors, or to be exact, set
-the place from the app instead: <strong>Settings</strong>, <strong>This node</strong>,
-<strong>Place</strong>. Until it has a place, it cannot work as a relay.</li>
+and may take some minutes the first time. Indoors, set the place from the
+app instead: <strong>Settings</strong>, <strong>This node</strong>,
+<strong>Place</strong>. The node then stands up to about five metres from
+the point you set, on purpose, so that two nodes set at one spot can be
+told apart. Until it has a place, it cannot work as a relay.</li>
 <li><strong>A pocket node:</strong> carry it, on its battery. It needs no place of
 its own: messages for it go to the place of the relay it talks through.</li>
 </ul>
@@ -134,7 +136,7 @@ Unplug a pocket node first, then hold the button, if you would rather
 keep its battery for yourself.</p>
 <figure class="anim">
 <canvas id="a-sleepy" role="img" aria-label="Two relays and a pocket node. A message waits at the relay the pocket node talks through until the pocket node wakes."></canvas>
-<figcaption>Relays often send a short signal saying who and where they are, and pass messages on at once. A pocket node wakes now and then; the relay it talks through keeps its messages until it does.</figcaption>
+<figcaption>Relays often send a short signal saying who and where they are, and pass messages on at once. A pocket node wakes now and then; the relay it talks through keeps its messages until it does, for up to ten minutes. After that the sender is most often told the recipient was not found, and can send again. A person with a home loses nothing: the home keeps their mail.</figcaption>
 </figure>
 <p><strong>Switch it on.</strong> A relay that knows its place asks who is in reach
 when it is switched on. Within seconds the relays nearby answer, and the
@@ -319,7 +321,8 @@ can do with it. What the other marks mean is a tap further, under
 </ul>
 <p>Two checks come when their node, or their home, has taken it, often a
 few minutes later. One check most often means it arrived too: the news of
-arrival is sometimes lost.</p>
+arrival is sometimes lost. A guest is told what became of a text only
+while still connected, so its texts mostly stay at one check.</p>
 <p>While a message waits, on the clock or given back as below, tap it and
 choose <strong>Cancel sending</strong> to remove it.</p>
 <p>If the network is busy it gives the message back, and the app says "The
@@ -338,8 +341,9 @@ they see it once.</p>
 <p>If their node does not take a message, the app says "Recipient not
 found": their node may be off or away. Tap <strong>Send again</strong>
 later to try once more; they will not see it twice.</p>
-<p><strong>Send again</strong> can be used up to seven times for a
-message.</p>
+<p>Both of these also come as a notification. <strong>Send again</strong>
+can be used up to seven times for a message; after that the app says
+"Sent as many times as it can be".</p>
 <p><strong>Long messages.</strong> A single message holds about 200 letters, fewer in
 alphabets that take more room for each letter. A longer message is sent in
 parts, up to 16, and shown as one message. The app says how many parts
@@ -358,10 +362,8 @@ their home, or, if they have none, to where they last were.</p>
 <p>Without a home, messages for you go to the node you last used and wait
 there. That works for someone who always uses the same node. Without a
 home, a message sent while your node is out of reach for more than ten
-minutes is not kept: the sender is often told and can send again. A
-sender using a public node as a guest is told only while still connected
-to it. If you move
-around, set a home.</p>
+minutes is not kept: the sender is often told and can send again. If
+you move around, set a home.</p>
 <p><strong>A home must be a relay: in one place, plugged in, and knowing its place.</strong>
 A node plugged in in your window is the usual choice.</p>
 <figure class="anim">
@@ -544,7 +546,7 @@ too, as the news of arrival is sometimes lost
 </tr>
 <tr>
 <td>"Memory chip not working" under <strong>Settings</strong>, <strong>Node</strong></td>
-<td>The node still passes messages on, but keeps no mail and takes no update. Texts sent to it do not arrive, and their senders are not told. A restart may bring the chip back, but loses the messages the node is passing on. If the line stays, the node is faulty.</td>
+<td>The node still passes messages on, but keeps no mail and takes no update. Texts sent to it do not arrive. If it is a pocket node, their senders most often see "Recipient not found"; if a relay, they are not told. A restart may bring the chip back, but loses the messages the node is passing on. If the line stays, the node is faulty.</td>
 </tr>
 <tr>
 <td>A sent message stays on the clock</td>
