@@ -24,7 +24,7 @@ const MAGIC: [u8; 4] = *b"tabl";
 
 /// The tables' layout: tables of another are not taken, so an image that
 /// changes an entry's layout or the header's raises it.
-const VERSION: u8 = 5;
+const VERSION: u8 = 6;
 
 /// Where the header's fields lie: the magic, the layout, the neighbour and
 /// record counts, the µs to the header's write, the check, then the phones'
@@ -38,7 +38,8 @@ const CHECK_AT: usize = WRITTEN_AT + 4;
 /// Bytes the application keeps of its phones in the header: each paired
 /// record's tag and what it was given back and has not read, and the next
 /// tag (`bark_fw_logic::given_back`, spec "Sending", Given back): a tag, a
-/// record's number, a message's ID, why and a wait, 10 bytes each, and one.
+/// record's number, a message's ID, why as Given back says it
+/// (`bark_link::Why`) and a wait, 10 bytes each, and one.
 pub const PHONES_LEN: usize = 1 + bark_link::phones::RECORDS * 10;
 
 const PHONES: usize = CHECK_AT + CHECK_LEN;
@@ -455,6 +456,11 @@ mod tests {
         assert!(read(&b).is_none(), "a header from before the role byte");
         b[VERSION_AT] = 4;
         assert!(read(&b).is_none(), "a header from before a record's notice");
+        b[VERSION_AT] = 5;
+        assert!(
+            read(&b).is_none(),
+            "a header from before the guests' tags and Given back without no way"
+        );
         assert!(Header::of_another_layout(
             &b[..HEADER_LEN].try_into().unwrap()
         ));

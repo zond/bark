@@ -237,7 +237,9 @@ impl<S: Copy> App<S> {
             Sender::Mailbox => parts.reply_given_back(msg_id, why, again),
             // A bench build's command, which its own application reads.
             Sender::Bench | Sender::Unknown => {}
-            Sender::Phone(_) => parts.person_given_back(tag, msg_id, retry_at, why),
+            Sender::Phone(_) | Sender::Guest(_) => {
+                parts.person_given_back(tag, msg_id, retry_at, why)
+            }
         }
     }
 
@@ -293,6 +295,12 @@ impl<S: Copy> App<S> {
     /// write under way, or done and not yet told.
     pub fn placing(&self) -> bool {
         self.placing.is_some()
+    }
+
+    /// The mailbox's number of the message [`App::placed`] gives, if it
+    /// kept it as an item.
+    pub fn placed_item(&self) -> Option<u32> {
+        self.placing?.item
     }
 
     /// The message [`App::placed`] gave is confirmed to the core.
@@ -547,12 +555,19 @@ mod tests {
         app.given_back(&mut node, id, at, Why::Busy, Sender::Mailbox.tag());
         app.given_back(&mut node, id, at, Why::NoWay, Sender::Mailbox.tag());
         app.given_back(&mut node, id, at, Why::NoWay, Sender::Phone(3).tag());
-        app.given_back(&mut node, id, at, Why::Busy, Sender::Phone(200).tag());
+        app.given_back(&mut node, id, at, Why::Busy, Sender::Phone(190).tag());
+        app.given_back(&mut node, id, at, Why::NoWay, Sender::Guest(8).tag());
         app.given_back(&mut node, id, at, Why::Busy, Sender::Bench.tag());
         app.given_back(&mut node, id, at, Why::NoWay, Sender::Unknown.tag());
         assert_eq!(
             node.said,
-            ["reply again", "reply dropped", "person told", "person told"]
+            [
+                "reply again",
+                "reply dropped",
+                "person told",
+                "person told",
+                "person told"
+            ]
         );
     }
 
@@ -692,7 +707,9 @@ mod tests {
         assert_eq!(app.placed(&mut node), None);
         node.ring.writing = false;
         assert_eq!(app.placed(&mut node), Some(id));
+        assert_eq!(app.placed_item(), Some(7));
         app.confirmed();
+        assert_eq!(app.placed_item(), None);
         assert_eq!(app.placed(&mut node), None);
         assert_eq!(node.said, ["arrived"]);
     }

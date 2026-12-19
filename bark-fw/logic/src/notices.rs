@@ -1,28 +1,26 @@
-//! What the notices told each phone of its messages (spec "Phone link",
-//! Sending, Notices): a list for each pairing, kept across its links, and
-//! one for the guest's link, the one guest a public node serves at a time
-//! (spec "Public nodes"). In RAM alone: any reboot empties them.
+//! What became of the phones' messages (spec "Phone link", Sending,
+//! Notices): a list for each pairing, kept across its links, and one for
+//! the guests together, which any link that is no paired phone's reads
+//! whole. In RAM alone: any reboot empties them.
 
 use bark_link::phones::RECORDS;
-use bark_link::Notice;
-use bark_proto::NoticeKind;
+use bark_link::{Kind, Notice};
 
-use crate::given_back::To;
+use crate::given_back::List;
 
 /// The kind as the log says it, `bench: notice …` and `notice …`.
-pub const fn kind_text(kind: NoticeKind) -> &'static str {
+pub const fn kind_text(kind: Kind) -> &'static str {
     match kind {
-        NoticeKind::Arrived => "arrived",
-        NoticeKind::NotThere => "not-there",
+        Kind::NoWay => "no-way",
+        Kind::Arrived => "arrived",
+        Kind::NotThere => "not-there",
     }
 }
 
 /// Every phone's notices.
 pub struct Notices {
     records: [bark_link::Notices; RECORDS],
-    guest: bark_link::Notices,
-    /// The slot of the guest's link that `guest` is for.
-    guest_slot: Option<usize>,
+    guests: bark_link::Notices,
 }
 
 impl Default for Notices {
@@ -36,40 +34,25 @@ impl Notices {
     pub const fn new() -> Self {
         Notices {
             records: [bark_link::Notices::EMPTY; RECORDS],
-            guest: bark_link::Notices::EMPTY,
-            guest_slot: None,
+            guests: bark_link::Notices::EMPTY,
         }
     }
 
-    /// A notice for the phone `to`, which the tag of the message's record
-    /// names (`GivenBacks::whose`), put first in its list.
-    pub fn told(&mut self, to: To, notice: Notice) {
-        match to {
-            To::Record(i) => self.records[i].told(notice),
-            To::Guest(slot) => {
-                if self.guest_slot != Some(slot) {
-                    self.guest = bark_link::Notices::EMPTY;
-                    self.guest_slot = Some(slot);
-                }
-                self.guest.told(notice);
-            }
+    /// What became of a message, put first in `list`, which the tag of the
+    /// message's record names (`GivenBacks::list`).
+    pub fn told(&mut self, list: List, notice: Notice) {
+        match list {
+            List::Record(i) => self.records[i].told(notice),
+            List::Guests => self.guests.told(notice),
         }
     }
 
-    /// What the link in `slot` reads, as `record`'s phone or a guest.
-    pub fn read(&self, slot: usize, record: Option<usize>) -> &bark_link::Notices {
+    /// What a link reads, as `record`'s phone, or the guests' list as a
+    /// link that is no paired phone's.
+    pub fn read(&self, record: Option<usize>) -> &bark_link::Notices {
         match record {
             Some(i) => &self.records[i],
-            None if self.guest_slot == Some(slot) => &self.guest,
-            None => &bark_link::Notices::EMPTY,
-        }
-    }
-
-    /// The link in `slot` ended: a guest's notices end with it.
-    pub fn ended(&mut self, slot: usize) {
-        if self.guest_slot == Some(slot) {
-            self.guest = bark_link::Notices::EMPTY;
-            self.guest_slot = None;
+            None => &self.guests,
         }
     }
 
@@ -89,11 +72,15 @@ mod tests {
 
     const LINKS: usize = RECORDS + 1;
 
-    fn arrived(id: u32) -> Notice {
+    fn entry(id: u32, kind: Kind) -> Notice {
         Notice {
             msg_id: WireId(id),
-            kind: NoticeKind::Arrived,
+            kind,
         }
+    }
+
+    fn arrived(id: u32) -> Notice {
+        entry(id, Kind::Arrived)
     }
 
     fn ids(n: &bark_link::Notices) -> std::vec::Vec<u32> {
@@ -105,67 +92,70 @@ mod tests {
     fn a_phone_reads_the_newest_48_newest_first() {
         let mut t = Notices::new();
         for id in 0..50 {
-            t.told(To::Record(3), arrived(id));
+            t.told(List::Record(3), arrived(id));
         }
         assert_eq!(
-            ids(t.read(0, Some(3))),
+            ids(t.read(Some(3))),
             (2..50).rev().collect::<std::vec::Vec<_>>()
         );
-        assert!(t.read(0, Some(2)).is_empty());
+        assert!(t.read(Some(2)).is_empty());
+        assert!(t.read(None).is_empty());
     }
 
-    /// A pairing's notices wait for its next link, in any slot; a record
-    /// that changes hands is emptied.
+    /// A pairing's notices, a no way among them, wait for its next link;
+    /// a record that changes hands is emptied.
     #[test]
     fn a_pairings_are_kept_across_its_links_until_its_record_changes_hands() {
         let mut g = GivenBacks::<LINKS>::new();
         let mut t = Notices::new();
-        g.linked(0);
-        let tag = g.tag(0, Some(4)).unwrap();
+        let tag = g.tag(Some(4), None);
         g.ended(0);
-        t.ended(0);
-        t.told(g.whose(tag).unwrap(), arrived(7));
-        assert_eq!(ids(t.read(5, Some(4))), [7]);
+        t.told(g.list(tag).unwrap(), arrived(7));
+        t.told(g.list(tag).unwrap(), entry(8, Kind::NoWay));
+        assert_eq!(ids(t.read(Some(4))), [8, 7]);
+        assert_eq!(t.read(Some(4)).iter().next().unwrap().kind, Kind::NoWay);
         t.record_changed(4);
-        assert!(t.read(5, Some(4)).is_empty());
+        assert!(t.read(Some(4)).is_empty());
     }
 
-    /// A guest's notices end with its link, and the next guest, in the
-    /// same slot, neither reads them nor is told of the old guest's
-    /// messages.
+    /// The guests have one list, whatever their bits, kept when their
+    /// links end, which every link that is no paired phone's reads whole,
+    /// and no paired phone's link does.
     #[test]
-    fn a_guests_end_with_its_link_and_never_reach_the_next_guest() {
+    fn the_guests_have_one_list_that_outlasts_their_links() {
         let mut g = GivenBacks::<LINKS>::new();
         let mut t = Notices::new();
-        g.linked(8);
-        let tag = g.tag(8, None).unwrap();
-        t.told(g.whose(tag).unwrap(), arrived(1));
-        assert_eq!(ids(t.read(8, None)), [1]);
-        // A paired phone's link reads none of the guest's.
-        assert!(t.read(8, Some(0)).is_empty());
-        assert!(t.read(7, None).is_empty());
+        let one = g.tag(None, Some(0x25));
         g.ended(8);
-        t.ended(8);
-        g.linked(8);
-        assert!(t.read(8, None).is_empty());
-        assert_eq!(g.whose(tag), None);
+        let other = g.tag(None, Some(0x30));
+        g.ended(8);
+        t.told(g.list(one).unwrap(), arrived(1));
+        t.told(g.list(other).unwrap(), entry(2, Kind::NoWay));
+        t.told(g.list(one).unwrap(), entry(3, Kind::NotThere));
+        assert_eq!(ids(t.read(None)), [3, 2, 1]);
+        assert!(t.read(Some(0)).is_empty());
+        // A guest of a tag never seen reads it too.
+        let _ = g.tag(None, Some(0x01));
+        assert_eq!(ids(t.read(None)), [3, 2, 1]);
     }
 
-    /// The mailbox's replies, the bench's messages and a tag nobody holds
-    /// reach no phone.
+    /// The mailbox's replies, the bench's messages, a message with no
+    /// sender kept and an ended pairing's reach no list.
     #[test]
-    fn the_nodes_own_reach_no_phone() {
+    fn the_nodes_own_reach_no_list() {
         let mut g = GivenBacks::<LINKS>::new();
-        g.linked(0);
-        let _ = g.tag(0, Some(0));
+        let tag = g.tag(Some(0), None);
         for s in [Sender::Mailbox, Sender::Unknown, Sender::Bench] {
-            assert_eq!(g.whose(s.tag()), None);
+            assert_eq!(g.list(s.tag()), None);
         }
+        g.record_changed(0);
+        assert_eq!(g.list(tag), None);
     }
 
     #[test]
     fn kinds_read_as_the_log_says_them() {
-        assert_eq!(kind_text(NoticeKind::Arrived), "arrived");
-        assert_eq!(kind_text(NoticeKind::NotThere), "not-there");
+        assert_eq!(kind_text(Kind::Arrived), "arrived");
+        assert_eq!(kind_text(Kind::NotThere), "not-there");
+        assert_eq!(kind_text(Kind::NoWay), "no-way");
     }
 }

@@ -67,13 +67,13 @@ use fmt::{HostError, StackError};
 use gatt::{server, Cccd, Gatt, Server};
 pub use node_side::{
     answer, booting, given_back, given_backs_hold, given_backs_kept, given_backs_restore,
-    linked_records, notice, phones_moved, publish, records_changed, refuse_taken, serve_read,
-    status, take_request, take_send, told_status, waiting,
+    linked_records, notice, phones_moved, publish, raise, records_changed, refuse_taken,
+    serve_read, status, take_request, take_send, told_status, waiting,
 };
 use node_side::{asking, public, turn_moved};
 use serving::Serving;
 pub use state::{init, Request, MAY_START};
-use state::{notify, Notify, Peer, ADVERTISE, INBOXES, LINK, NOTICES, NOTIFY};
+use state::{notify, Notify, Peer, ADVERTISE, INBOXES, LINK, NOTIFY};
 
 /// Links at once: one for each phone the node keeps a record for and one
 /// more, for a phone that pairs or a guest (spec "Phone link", Pairing;
@@ -86,8 +86,9 @@ pub const LINKS: usize = RECORDS + 1;
 /// refuses every one a phone asks for, and ATT and the signalling run on
 /// fixed channels, which take no room (Vol 3 Part A §2.1).
 const CHANNELS: usize = 0;
-/// Advertising sets: the one advertisement.
-const ADV_SETS: usize = 1;
+/// Advertising sets: the advertisement, and the second that carries the
+/// guests' bits (spec "Phone link", The guests' bits).
+const ADV_SETS: usize = 2;
 /// Bonds the host holds: the records', and the one a pairing adds before
 /// [`settle`] takes it into a record or away.
 const BONDS: usize = RECORDS + 1;
@@ -284,8 +285,16 @@ async fn serve(
                 }
                 // Stopped and begun again as the setting changes, a link
                 // ends or a phone pairs, which may free a link.
-                match select(advertise(&mut p, server, name, public), ADVERTISE.wait()).await {
-                    Either::First(Ok(conn)) => break conn,
+                match select(
+                    advertise(&mut p, stack, server, name, public),
+                    ADVERTISE.wait(),
+                )
+                .await
+                {
+                    Either::First(Ok(Some(conn))) => break conn,
+                    // The guests' bits ask for the second advertisement, or
+                    // no longer do.
+                    Either::First(Ok(None)) => {}
                     Either::First(Err(e)) => {
                         log::error!("ble: advertising {}", StackError(&e));
                         embassy_time::Timer::after(ADV_RETRY).await;
@@ -304,7 +313,6 @@ async fn serve(
             };
             let link = p.link;
             l.turn.linked(i);
-            l.given_back.linked(i);
             link
         });
         log::info!("ble: link {} in slot {}", link, i);
@@ -330,7 +338,6 @@ async fn serve(
             l.turn.ended(i);
             INBOXES.lock(|v| v.borrow_mut()[i].clear());
             l.given_back.ended(i);
-            NOTICES.lock(|n| n.borrow_mut().ended(i));
         });
         phones_moved();
         // A message waiting for this guest alone is now nobody's, and its

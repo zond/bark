@@ -627,7 +627,7 @@ impl<A: bark_driver::App> bark_driver::App for App<A> {
                 log::info!(
                     "bench: notice id={:08x} kind={}",
                     msg_id.wire().0,
-                    kind_text(*kind)
+                    kind_text((*kind).into())
                 );
             }
             _ => self.inner.message(event),

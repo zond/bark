@@ -56,7 +56,8 @@ pub(super) fn given_back_now(slot: usize) -> heapless::Vec<u8, { GivenBack::LEN 
 }
 
 /// Notices as the phone in `slot` reads it, in `room` bytes: the newest
-/// of its notices that fit.
+/// entries that fit of its pairing's list, or of the guests' for a link
+/// that is no paired phone's.
 pub(super) fn notices_now(
     slot: usize,
     room: usize,
@@ -64,7 +65,7 @@ pub(super) fn notices_now(
     let record = LINK.lock(|l| l.borrow().phones[slot].record);
     NOTICES.lock(|n| {
         let n = n.borrow();
-        heapless::Vec::from_slice(n.read(slot, record).encode(room)).expect("it fits")
+        heapless::Vec::from_slice(n.read(record).encode(room)).expect("it fits")
     })
 }
 
