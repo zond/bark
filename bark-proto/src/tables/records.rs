@@ -440,20 +440,23 @@ pub const KEPT_LEN: usize = AT_LAST_ACTIVE + super::kept::LEN;
 const _: () = assert!(KEPT_LEN == 39);
 
 impl Records {
-    /// Every record active within `ttl` of `now`, as kept across a reset,
-    /// but those `left_out`, of a message offered again as new after it
-    /// (spec "Updates over the mesh"). After the delivery TTL no copy of a
-    /// message is left to come back, so an older record serves nothing.
+    /// Every record active within `ttl` of `now`, or of a message whose
+    /// notice waits here, `noticed`, as kept across a reset, but those
+    /// `left_out`, of a message offered again as new after it (spec
+    /// "Updates over the mesh"). After the delivery TTL no copy of a
+    /// message is left to come back, so an older record serves nothing but
+    /// the notice it routes, which waits by no age.
     pub fn kept<'a>(
         &'a self,
         ttl: Duration,
+        noticed: impl Fn(MsgId) -> bool + 'a,
         left_out: impl Fn(MsgId) -> bool + 'a,
         now: Instant,
     ) -> impl Iterator<Item = [u8; KEPT_LEN]> + 'a {
         use super::kept::{put, Round};
         self.entries[..self.len]
             .iter()
-            .filter(move |r| now.since(r.last_active) < ttl && !left_out(r.id))
+            .filter(move |r| (now.since(r.last_active) < ttl || noticed(r.id)) && !left_out(r.id))
             .map(move |r| {
                 let mut b = [0u8; KEPT_LEN];
                 let mut set =
@@ -480,8 +483,11 @@ impl Records {
     /// Put back a record [`Records::kept`] gave, taken at `then`: whether
     /// it was, not if the message has a record, the table is full, or the
     /// message was last active `ttl` or more before `now` or before the
-    /// clock's epoch. Its tried set names the slots the neighbour table
-    /// keeps across the reset.
+    /// clock's epoch. A record whose notice has moved may route a notice
+    /// that waits by no age, and comes back whatever its age: last active
+    /// before the epoch, it is taken as at the epoch, the oldest the clock
+    /// holds. Its tried set names the slots the
+    /// neighbour table keeps across the reset.
     pub fn restore(
         &mut self,
         b: &[u8; KEPT_LEN],
@@ -489,8 +495,11 @@ impl Records {
         ttl: Duration,
         now: Instant,
     ) -> bool {
-        let Some(last_active) = super::kept::get(&b[AT_LAST_ACTIVE..], then) else {
-            return false;
+        let noticed = b[AT_FLAGS] & NOTICE_MASK != 0;
+        let last_active = match super::kept::get(&b[AT_LAST_ACTIVE..], then) {
+            Some(t) => t,
+            None if noticed => Instant::ZERO,
+            None => return false,
         };
         let (Ok(id), Ok(parent), Ok(last_from), Ok(handed)) = (
             b[AT_ID..AT_PARENT].try_into(),
@@ -518,7 +527,8 @@ impl Records {
             handed: u64::from_be_bytes(handed),
             last_active,
         };
-        if now.since(last_active) >= ttl || self.is_full() || self.get(r.id).is_some() {
+        let expired = now.since(last_active) >= ttl && !noticed;
+        if expired || self.is_full() || self.get(r.id).is_some() {
             return false;
         }
         self.put(self.len, r);
@@ -712,7 +722,7 @@ mod tests {
         let mut first = Record::new(a, Some((NodeId([5; 6]), ch(4))), (3, 1), at(1_000));
         first.set_done();
         t.put(0, first);
-        let mut kept = t.kept(ttl, |_| false, at(2_000));
+        let mut kept = t.kept(ttl, |_| false, |_| false, at(2_000));
         let k = kept.next().unwrap();
         assert!(kept.next().is_none());
         let mut back = Records::new();
