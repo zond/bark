@@ -273,9 +273,10 @@ skriver.</p>
 <ul>
 <li>en klocka: det väntar i telefonen på en nod;</li>
 <li>två pilar: det lämnas över till noden;</li>
-<li>en bock: skickat ut i nätet.</li>
+<li>en bock: skickat ut i nätet;</li>
+<li>två bockar: det har nått personens nod, eller personens hem.</li>
 </ul>
-<p>Bocken betyder inte att meddelandet har kommit fram: det kan fortfarande försvinna på vägen. Nätet ger inget besked om det; du vet att det har kommit fram först när personen svarar eller reagerar på det.</p>
+<p>Två bockar kommer när personens nod, eller hem, har tagit emot det, ofta några minuter senare. En bock betyder oftast att det också har kommit fram: beskedet om att det kommit fram försvinner ibland.</p>
 <p>Medan ett meddelande väntar, på klockan eller tillbakalämnat som nedan, tar du bort det genom att trycka på det och välja <strong>Avbryt sändningen</strong>.</p>
 <p>Om nätet är upptaget lämnar det tillbaka meddelandet. Appen visar då "Nätet
 är upptaget, skickar igen om …" och försöker igen av sig själv.</p>
@@ -283,8 +284,9 @@ skriver.</p>
 <p>Om nätet inte hittar någon väg till personens adress kommer meddelandet tillbaka, ibland flera minuter senare, och appen visar "Hittade ingen väg
 dit". Personens nod kan vara avstängd, adressen inaktuell, eller noderna nära dig avskurna från resten. Ett meddelande till din egen nod kommer tillbaka så när dess minneskrets inte fungerar. Appen
 försöker inte igen av sig själv: tryck på <strong>Skicka igen</strong>
-för att skicka det en gång till, som ett nytt meddelande, eller
-<strong>Avbryt</strong> för att ta bort det.</p>
+för att skicka det en gång till, eller
+<strong>Avbryt</strong> för att ta bort det. Om det första kom fram ser personen det bara en gång.</p>
+<p>Om personens nod inte tar emot ett meddelande inom tio minuter märks det "Inte upphämtat". Tryck på <strong>Skicka igen</strong> för att försöka en gång till.</p>
 <p><strong>Långa meddelanden.</strong> Ett meddelande rymmer ungefär 200 tecken, färre i alfabet där varje tecken tar mer plats. Ett längre meddelande
 skickas i delar, upp till 16, och visas som ett meddelande. Appen visar hur många delar det blir innan du skickar.</p>
 <p><strong>Reaktioner.</strong> Tryck på ett meddelande du har fått och välj <strong>Reagera</strong>, eller håll fingret på det, för att reagera med en emoji. Avsändaren ser den på sitt meddelande när den har kommit fram.</p>
@@ -294,7 +296,7 @@ skickas i delar, upp till 16, och visas som ett meddelande. Appen visar hur mån
 <figcaption>Varje nod lämnar meddelandet vidare till den nod i närheten som ligger närmast platsen det ska till. I en återvändsgränd går det tillbaka och provar en annan väg. Varje nod bekräftar att den har fått det.</figcaption>
 </figure>
 <h2 id="your-home-node">Din hemnod</h2>
-<p>Utan hem skickas meddelanden till dig till den nod du använde senast och väntar där. Det fungerar bra om du alltid använder samma nod. Om du rör på dig bör du välja ett hem.</p>
+<p>Utan hem skickas meddelanden till dig till den nod du använde senast och väntar där. Det fungerar bra om du alltid använder samma nod. Utan hem sparas inte ett meddelande som skickas medan din nod är utom räckhåll i mer än tio minuter: avsändaren får veta det och kan skicka igen. Om du rör på dig bör du välja ett hem.</p>
 <p><strong>Ett hem måste vara ett relä: stå på samma ställe, vara inkopplat och veta sin plats.</strong>
 En nod som står inkopplad i ditt fönster är det vanliga valet.</p>
 <figure class="anim">
@@ -378,7 +380,7 @@ bark köras</strong>.</p>
 <li><strong>Nätet litar på varje nod.</strong> Det är byggt för lägen när mobilnätet och internet slås ut, inte för att stå emot en angripare. Den som vill störa noderna
 omkring sig kan göra det.</li>
 <li><strong>Det delar på radion rättvist.</strong> Lagen begränsar hur stor del av tiden varje nod får sända. Därför skickar nätet korta texter, säger nej till fler när det är fullt och talar om för appen när den kan försöka igen.</li>
-<li><strong>Inget löfte om leverans.</strong> Ett meddelande kan försvinna på vägen, och bara ett svar visar att det har kommit fram (<a href="#writing-and-reading-messages">Skriva och läsa meddelanden</a>).</li>
+<li><strong>Inget löfte om leverans.</strong> Ett meddelande kan försvinna på vägen. Två bockar visar att det nått personens nod; en bock betyder oftast att det också har kommit fram, eftersom beskedet om det ibland försvinner (<a href="#writing-and-reading-messages">Skriva och läsa meddelanden</a>).</li>
 <li><strong>Bara Android</strong>, än så länge.</li>
 </ul>
 <h2 id="when-something-does-not-work">När något inte fungerar</h2>
@@ -425,6 +427,10 @@ omkring sig kan göra det.</li>
 <tr>
 <td>"Hittade ingen väg dit" under ett skickat meddelande</td>
 <td>Personens nod är avstängd eller flyttad, eller så är noderna nära dig avskurna från resten. Till din egen nod: dess minneskrets fungerar inte. Tryck på <strong>Skicka igen</strong> senare, eller be om deras nya kort.</td>
+</tr>
+<tr>
+<td>"Inte upphämtat" under ett skickat meddelande</td>
+<td>Personens nod var avstängd, full eller någon annanstans i tio minuter. Tryck på <strong>Skicka igen</strong> senare.</td>
 </tr>
 <tr>
 <td>"Ditt hem har inte svarat på en halvtimme"</td>
