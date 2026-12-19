@@ -8,6 +8,7 @@
 // sent again once.
 
 import 'package:bark_app/app_layer.dart';
+import 'package:bark_app/card.dart';
 import 'package:bark_app/contacts.dart';
 import 'package:bark_app/link.dart';
 import 'package:bark_app/outgoing.dart';
@@ -335,6 +336,47 @@ void main() {
     });
   });
 
+  // "A first message sent again whose card as it is now does not fit
+  // carries no address in its header and its card less the node it names,
+  // then less its name, as far as it must."
+  test('a first message sent again fits though the card has grown', () {
+    run((async, p, node) {
+      final s = p.session;
+      final f = friendOf(p, node);
+      // Not heard from yet: a message to them carries the card.
+      p.contacts.put(Contact(f.card, '', place: f.place, placeAt: f.placeAt));
+      async.flushMicrotasks();
+      final stranger = friendOf(p, node);
+      expect(stranger.hasMine, isFalse);
+      p.messenger.sendText(stranger, List.filled(90, 'x' * 9).join(' '));
+      async.elapse(settle);
+      final full = texts(s)[0];
+      // The card grows by a home and a longer name.
+      p.me.setHome(elsewhere);
+      p.me.setName('N' * PersonCard.maxName);
+      async.flushMicrotasks();
+      final grown =
+          introOverhead +
+          writePlain(Header(true, full.sent, attempt: 1), [
+            CardRecord(p.me.card.encode()),
+            TextRecord(full.body, 1, full.of),
+          ]).length;
+      expect(grown, greaterThan(maxAppPayload));
+      node.notice(full.id, NoticeKind.notThere);
+      async.flushMicrotasks();
+      p.messenger.sendAgain(stranger, texts(s));
+      async.elapse(settle);
+      final again = texts(s)[0];
+      expect((again.attempt, again.body), (1, full.body));
+      final (h, rs) = readPlain(openIntro(sodium, node.friend, again.payload));
+      expect((h.attempt, h.address), (1, null));
+      final card = PersonCard.decode((rs.first as CardRecord).card);
+      expect(card.home.toString(), elsewhere.toString());
+      expect(card.now, isNull);
+      expect(card.name, isEmpty);
+    });
+  });
+
   // "A receiver shows a text or part once: a later one with the same
   // sender, `sent` and record ... whatever its attempt, is taken and
   // neither shown nor told of."
@@ -379,8 +421,9 @@ void main() {
     });
   });
 
-  // "The app does not write to a contact whose card says another version,
-  // and says so in the conversation, until a card of theirs says 3."
+  // "The app does not write to a contact whose card says an older version,
+  // and says so in the conversation, until a card of theirs says 3 or
+  // newer."
   test('a contact whose card reads an older payload version is not written '
       'to', () {
     run((async, p, node) {

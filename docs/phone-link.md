@@ -738,8 +738,8 @@ card*, below); to the home, at most the newest its summaries say
 ([mailbox](#mailbox), The answer); before either is known, the oldest
 version it writes. Version 3 is the only one, which the app and the home's
 mailbox write and read. The app does not write to a contact whose card
-says another version, and says so in the conversation, until a card of
-theirs says 3. It fetches from its home whatever version the last summary
+says an older version, and says so in the conversation, until a card of
+theirs says 3 or newer. It fetches from its home whatever version the last summary
 said, and drops a summary it cannot read as any payload it cannot read
 (roadmap D238, D316).
 
@@ -820,9 +820,9 @@ its card and its address change nothing. Payloads are not padded.
   identity that send the same content in the same second make the same
   bytes, and one copy is dropped, which loses nothing.
 - A receiver shows a text or part once: a later one with the same sender,
-  `sent` and record, its type, its part's number and count and its words,
-  whatever its attempt, is taken and neither shown nor told of, and is not
-  new to the app ([mailbox](#mailbox), When the app fetches).
+  `sent`, part's number and count and words as a text it holds, whatever
+  its attempt, is taken and neither shown nor told of, and is not new to
+  the app ([mailbox](#mailbox), When the app fetches).
 - The address is that of the node the sender's phone is connected to or
   was last; included until the contact has answered a message that carried
   it and whenever it changes. A receiver takes an address only from a
@@ -833,16 +833,18 @@ its card and its address change nothing. Payloads are not padded.
   person says so (roadmap D126). One given back busy or for no neighbour
   never left the node, and the app offers it again ([sending](#sending)).
 - **Sent again.** A text given back for no way, or marked "Recipient not
-  found", is sent again on the person's word ([sending](#sending), Given back, Notices):
-  those of its parts not known to have reached the node they are addressed
-  to, each with the same records and `sent` and one attempt above the
-  highest among the text's parts, so that the parts of one resend share
-  it,
-  sealed in the form the contact takes now, to where a new text would go.
-  A part sent again carries the address by the rule above where its words
-  leave the 13 bytes free, as all but a full part of a long text do. It
-  never counts as having told the address, as its `sent` is old; the next
-  message carries it. The app
+  found", is sent again on the person's word ([sending](#sending), Given
+  back, Notices): those of its parts not known to have reached the node
+  they are addressed to, each with the same records and `sent` and one
+  attempt above the highest among the text's parts, so that the parts of
+  one resend share it, sealed in the form the contact takes now, to where
+  a new text would go. A part sent again carries the address by the rule
+  above where its words leave the 13 bytes free, as all but a full part
+  of a long text do. It never counts as having told the address, as its
+  `sent` is old; the next message carries it. A first message sent again
+  whose card, grown since, no longer fits whole carries no address and
+  its card less the node it names, then less the name, as far as it
+  must; the first carried a home or a node, so this always fits. The app
   offers it while the highest attempt among the parts is below 7. Send
   again sends texts alone.
 - A reaction names the text by its first part's `sent`; the newest by its
