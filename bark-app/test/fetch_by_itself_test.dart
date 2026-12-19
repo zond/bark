@@ -91,7 +91,7 @@ void main() {
       app.mailbox.checkNow().then((t) => told = t);
       // The rules' timer fires while the press is sent.
       async.elapse(const Duration(milliseconds: 2));
-      expect(told, 'Fetching your mail');
+      expect(told, 'Asking your home for your mail');
       expect(fetches(app).length, 1);
       async.elapse(const Duration(minutes: 1));
       expect(fetches(app).length, 1);

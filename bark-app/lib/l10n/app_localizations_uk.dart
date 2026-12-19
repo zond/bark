@@ -275,7 +275,7 @@ class AppLocalizationsUk extends AppLocalizations {
 
   @override
   String get sentArrivedHomeHelp =>
-      'Дім одержувача його прийняв; одержувач отримає його, коли наступного разу забере пошту.';
+      'Дім одержувача його прийняв; одержувач отримає його, коли наступного разу отримає пошту.';
 
   @override
   String get sentBusy => 'Мережа зайнята';
@@ -967,7 +967,7 @@ class AppLocalizationsUk extends AppLocalizations {
 
   @override
   String sendTextNoPath(String name) {
-    return 'Шляху до контакту $name не знайдено: ваше повідомлення не дійшло.';
+    return 'Ваше повідомлення до контакту $name не знайшло шляху.';
   }
 
   @override
@@ -977,17 +977,17 @@ class AppLocalizationsUk extends AppLocalizations {
 
   @override
   String sendReactionNoPath(String emoji, String name) {
-    return 'Ваша реакція $emoji не дійшла: шляху до контакту $name не знайдено.';
+    return 'Ваша реакція $emoji не знайшла шляху до контакту $name.';
   }
 
   @override
   String sendCardNoPath(String name) {
-    return 'Шляху до контакту $name не знайдено: ваша картка не дійшла.';
+    return 'Ваша картка не знайшла шляху до контакту $name.';
   }
 
   @override
   String sendHomeNoPath(String name) {
-    return 'Дім, який ви дали контакту $name, не дійшов: шляху не знайдено.';
+    return 'Дім, який ви дали контакту $name, не знайшов до нього шляху.';
   }
 
   @override
@@ -2669,7 +2669,7 @@ class AppLocalizationsUk extends AppLocalizations {
       'Цей вузол ще не має місця, тож пошта не зможе сюди повернутися';
 
   @override
-  String get mailboxFetching => 'Забираємо вашу пошту';
+  String get mailboxFetching => 'Запитуємо пошту у вашого дому';
 
   @override
   String get mailboxNotConnected => 'Немає підключення до вузла';

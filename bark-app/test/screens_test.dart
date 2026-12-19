@@ -1827,7 +1827,7 @@ void main() {
     await shown(check);
     await t.tap(check);
     await t.pump();
-    expect(find.text('Fetching your mail'), findsOneWidget);
+    expect(find.text('Asking your home for your mail'), findsOneWidget);
     await told('No new mail');
     expect(app.mailbox.news, isNull);
 

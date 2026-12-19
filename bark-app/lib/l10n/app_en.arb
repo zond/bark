@@ -1267,7 +1267,8 @@
   "@mapHomeOf": {
     "description": "Under a node's ID: the people whose home it is, such as you and contacts.",
     "placeholders": {"names": {"type": "String", "example": "You, Ann"}}
-  },  "mapYou": "You",
+  },
+  "mapYou": "You",
   "@mapYou": {
     "description": "The person, in the list of those whose home a node on the map is, after mapHomeOf's \"Home:\": in lower case where the language writes it so in a list."
   },
@@ -1298,10 +1299,12 @@
   "debugBench": "Bench",
   "@debugBench": {
     "description": "A heading on the debug screen: tools for testing nodes on the bench."
-  },  "debugStatus": "Status",
+  },
+  "debugStatus": "Status",
   "@debugStatus": {
     "description": "A heading on the debug screen: the node's status; the spec calls this value Status."
-  },  "debugGivenBackHeading": "Given back",
+  },
+  "debugGivenBackHeading": "Given back",
   "@debugGivenBackHeading": {
     "description": "A heading on the debug screen: the message the node gave back for now; the spec calls this value Given back."
   },
@@ -1456,7 +1459,8 @@
   "debugAnchorless": "Anchorless",
   "@debugAnchorless": {
     "description": "A row's label under debugStatus: a sleepy node that hears no relay to take as its anchor; the spec calls it anchorless."
-  },  "debugFirstRotation": "First rotation",
+  },
+  "debugFirstRotation": "First rotation",
   "@debugFirstRotation": {
     "description": "A row's label under debugStatus: the node's first round of its channels after start-up; the spec calls it the first rotation. Its value is debugRotationRunning or debugRotationOver."
   },
@@ -2182,7 +2186,7 @@
   "@homeHelp": {
     "description": "The help on the home node. Use my existing home is the button homeUseExisting."
   },
-  "homePeopleHelp": "As the owner you choose who has a home here, from anywhere: give a contact a home here from their conversation's menu, remove a person's home, or make someone else the owner.\n\nEach goes to your home with a fetch of your mail, and its answer comes back with it.",
+  "homePeopleHelp": "As the owner you choose who has a home here, from anywhere: give a contact a home here from their conversation's menu, remove a person's home, or make someone else the owner.\n\nEach goes to your home with a request for your mail, and its answer comes back with the mail.",
   "@homePeopleHelp": {
     "description": "The help of homePeople. 'Each' is each of those changes."
   },
@@ -2216,7 +2220,7 @@
   },
   "mailboxStillWaiting": "Still waiting to send the last check",
   "mailboxNoPlace": "This node has no place yet, so mail cannot come back to it",
-  "mailboxFetching": "Fetching your mail",
+  "mailboxFetching": "Asking your home for your mail",
   "mailboxNotConnected": "Not connected to a node",
   "mailboxRefused": "The node refused. Nothing changed.",
   "mailboxIsHome": "This node is your home",
@@ -2645,11 +2649,13 @@
   "identitySaveFailed": "Saving failed: {error}",
   "@identitySaveFailed": {
     "placeholders": {"error": {"type": "String"}}
-  },  "identityNoStream": "no stream for {uri}",
+  },
+  "identityNoStream": "no stream for {uri}",
   "@identityNoStream": {
     "description": "Why saving the identity file failed: the place picked could not be written; lower case, after identitySaveFailed's words.",
     "placeholders": {"uri": {"type": "String", "example": "content://com.android.providers.downloads.documents/document/42", "description": "Where the person chose to save, as Android names it."}}
-  },  "identitySaveBusy": "a save is under way",
+  },
+  "identitySaveBusy": "a save is under way",
   "@identitySaveBusy": {
     "description": "Why saving the identity file failed: Android's save dialog is open already; it follows identitySaveFailed's words, so lower case."
   },

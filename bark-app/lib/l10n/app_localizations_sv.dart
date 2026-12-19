@@ -278,7 +278,7 @@ class AppLocalizationsSv extends AppLocalizations {
 
   @override
   String get sentArrivedHomeHelp =>
-      'Mottagarens hem tog emot det; de får det nästa gång de hämtar sin post.';
+      'Mottagarens hem tog emot det; de får det nästa gång deras post når dem.';
 
   @override
   String get sentBusy => 'Nätet är upptaget';
@@ -2614,7 +2614,7 @@ class AppLocalizationsSv extends AppLocalizations {
 
   @override
   String get homePeopleHelp =>
-      'Som ägare väljer du, var du än är, vem som har ett hem här: ge en kontakt ett hem här från menyn i samtalet med kontakten, ta bort en persons hem eller gör någon annan till ägare.\n\nVarje ändring går till ditt hem med en hämtning av din post, och svaret kommer tillbaka med posten.';
+      'Som ägare väljer du, var du än är, vem som har ett hem här: ge en kontakt ett hem här från menyn i samtalet med kontakten, ta bort en persons hem eller gör någon annan till ägare.\n\nVarje ändring går till ditt hem tillsammans med en fråga efter din post, och svaret kommer tillbaka med posten.';
 
   @override
   String get homeAddressTitle => 'Adressen till ditt hem';
@@ -2646,14 +2646,14 @@ class AppLocalizationsSv extends AppLocalizations {
 
   @override
   String get mailboxStillWaiting =>
-      'Väntar fortfarande på att skicka förra hämtningen';
+      'Väntar fortfarande på att skicka förra frågan om post';
 
   @override
   String get mailboxNoPlace =>
       'Den här noden har ingen plats än, så posten kan inte komma tillbaka hit';
 
   @override
-  String get mailboxFetching => 'Hämtar din post';
+  String get mailboxFetching => 'Frågar ditt hem efter din post';
 
   @override
   String get mailboxNotConnected => 'Inte ansluten till en nod';

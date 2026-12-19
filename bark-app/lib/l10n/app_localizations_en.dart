@@ -2584,7 +2584,7 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get homePeopleHelp =>
-      'As the owner you choose who has a home here, from anywhere: give a contact a home here from their conversation\'s menu, remove a person\'s home, or make someone else the owner.\n\nEach goes to your home with a fetch of your mail, and its answer comes back with it.';
+      'As the owner you choose who has a home here, from anywhere: give a contact a home here from their conversation\'s menu, remove a person\'s home, or make someone else the owner.\n\nEach goes to your home with a request for your mail, and its answer comes back with the mail.';
 
   @override
   String get homeAddressTitle => 'Your home\'s address';
@@ -2622,7 +2622,7 @@ class AppLocalizationsEn extends AppLocalizations {
       'This node has no place yet, so mail cannot come back to it';
 
   @override
-  String get mailboxFetching => 'Fetching your mail';
+  String get mailboxFetching => 'Asking your home for your mail';
 
   @override
   String get mailboxNotConnected => 'Not connected to a node';

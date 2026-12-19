@@ -4266,7 +4266,7 @@ abstract class AppLocalizations {
   /// The help of homePeople. 'Each' is each of those changes.
   ///
   /// In en, this message translates to:
-  /// **'As the owner you choose who has a home here, from anywhere: give a contact a home here from their conversation\'s menu, remove a person\'s home, or make someone else the owner.\n\nEach goes to your home with a fetch of your mail, and its answer comes back with it.'**
+  /// **'As the owner you choose who has a home here, from anywhere: give a contact a home here from their conversation\'s menu, remove a person\'s home, or make someone else the owner.\n\nEach goes to your home with a request for your mail, and its answer comes back with the mail.'**
   String get homePeopleHelp;
 
   /// The title of the dialog opened by homeUseExisting.
@@ -4338,7 +4338,7 @@ abstract class AppLocalizations {
   /// No description provided for @mailboxFetching.
   ///
   /// In en, this message translates to:
-  /// **'Fetching your mail'**
+  /// **'Asking your home for your mail'**
   String get mailboxFetching;
 
   /// No description provided for @mailboxNotConnected.
