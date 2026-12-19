@@ -827,6 +827,8 @@ pub struct Kept {
     pub dst_pos: bark_proto::Position,
     pub dst_id: bark_proto::NodeId,
     pub payload: Vec<u8>,
+    pub ask: bool,
+    pub notice: Option<(bark_proto::wire::NoticeKind, bark_proto::MsgId)>,
     pub hops: u32,
     pub wrong: u8,
     pub at: bark_proto::HeldAt,
@@ -839,6 +841,8 @@ impl Kept {
             dst_pos: m.dst_pos,
             dst_id: m.dst_id,
             payload: m.payload.to_vec(),
+            ask: m.ask,
+            notice: m.notice,
             hops: m.hops,
             wrong: m.wrong,
             at: m.at,
@@ -847,7 +851,8 @@ impl Kept {
 
     pub fn held(&self) -> bark_proto::Held<'_> {
         bark_proto::Held {
-            ask: false,
+            ask: self.ask,
+            notice: self.notice,
             wrong: self.wrong,
             dst_pos: self.dst_pos,
             dst_id: self.dst_id,

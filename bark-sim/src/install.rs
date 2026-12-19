@@ -822,6 +822,7 @@ mod tests {
         use bark_proto::{AppEvent, Held, NodeId, Why};
         let held = Held {
             ask: false,
+            notice: None,
             dst_pos: bark_proto::Position::default(),
             dst_id: NodeId([1; NodeId::LEN]),
             payload: b"kept",

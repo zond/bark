@@ -283,6 +283,7 @@ impl Sim {
         chm.tx_frames += 1;
         chm.airtime_us += air;
         chm.airtime_by_type.add(decoded.as_ref(), preamble, air);
+        self.notice_air(decoded.as_ref(), air);
         if let Some((Some(tag), hops, kind)) = msg {
             let to_dst = matches!(decoded, Some(WirePacket::Data(d)) if d.dst_hop == d.dst_id);
             self.message_frame(tag, hops, air, src, kind, to_dst);

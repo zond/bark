@@ -592,6 +592,34 @@ pub struct Places {
     pub none: f64,
 }
 
+/// Sleepy nodes out of reach for hours, as people who go away and come
+/// back: a share of the sleepy nodes whose person has no home and does
+/// not walk, drawn once per node from the run's seed, goes out of reach
+/// once, at a time drawn in `within_s` after the settle time, for a time
+/// drawn between `for_s`, and comes back where it was. What is sent to
+/// them meanwhile tests the delivery TTL and the not-there notice (spec
+/// "Delivery queue", "Notices").
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct Absent {
+    /// The share that goes; 0 for none.
+    pub share: f64,
+    /// The span after the settle time in which each goes, seconds.
+    pub within_s: f64,
+    /// The least and the most each stays away, seconds.
+    pub for_s: [f64; 2],
+}
+
+impl Default for Absent {
+    fn default() -> Self {
+        Absent {
+            share: 0.0,
+            within_s: 1800.0,
+            for_s: [3600.0, 10_800.0],
+        }
+    }
+}
+
 /// People's homes (spec "Mailbox"; `homes.rs`), with contacts traffic: a
 /// share of the people, drawn from the run's seed, each take as their home
 /// the nearest fixed relay within `within_m` that has a record free, and
@@ -1097,6 +1125,8 @@ pub struct Scenario {
     pub homes: Vec<HomeSpec>,
     /// People's homes, with contacts traffic.
     pub homes_of_people: HomesOfPeople,
+    /// Sleepy nodes out of reach for hours.
+    pub absent: Absent,
     /// Nodes that are a person's home and keep a mailbox
     /// (spec "Mailbox"), as node references; each person's key is
     /// `Sim::mailbox_key` and their tag at their home `Sim::mailbox_tag`.
@@ -1137,6 +1167,7 @@ impl Default for Scenario {
             events: Vec::new(),
             homes: Vec::new(),
             homes_of_people: HomesOfPeople::default(),
+            absent: Absent::default(),
             mailboxes: Vec::new(),
             metrics: MetricsParams {
                 per_node: true,

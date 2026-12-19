@@ -22,7 +22,8 @@ enum AirKind {
     Heartbeat,
     /// A sleepy node's beat.
     Beat,
-    /// An update piece or a status frame.
+    /// An update piece, a status or a notice frame (`notices.rs` counts
+    /// the notices).
     Other,
 }
 
@@ -68,9 +69,9 @@ impl Sim {
             Some(Packet::Ack(_)) => AirKind::Ack,
             Some(Packet::Heartbeat(h)) if !h.sleepy() => AirKind::Heartbeat,
             Some(Packet::Heartbeat(_)) => AirKind::Beat,
-            // Part A: a kind of its own, if the counts need one.
-            Some(Packet::Notice(_)) => AirKind::Other,
-            Some(Packet::Update(_) | Packet::Status(_)) | None => AirKind::Other,
+            Some(Packet::Update(_) | Packet::Status(_) | Packet::Notice(_)) | None => {
+                AirKind::Other
+            }
         };
         self.addressed.kinds.insert(tx_key, (kind, src));
         if let Some(Packet::Heartbeat(h)) = decoded {

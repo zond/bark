@@ -875,17 +875,13 @@ fn the_application_waits_for_room() {
         DELIVERY_QUEUE + 1,
         "taken while holding"
     );
-    // A delivery TTL on the oldest is stale and makes way for the held
-    // one; the others stay, and the application may send again.
+    // A delivery TTL on, the messages queued are dropped for their age
+    // and make way for the held one; the application may send again.
     let ttl = r.config.numbers.delivery_ttl;
     let until = now + ttl + Duration::from_secs(1);
     drive(&mut r, &mut now, until);
     assert!(!r.queue.iter().any(|o| o.held()));
-    assert_eq!(
-        r.holding().count(),
-        DELIVERY_QUEUE,
-        "the held one, now queued"
-    );
+    assert_eq!(r.holding().count(), 1, "the held one, now queued");
     hear_neighbour(&mut r, &mut now, name(77), false);
     assert!(r.accepts_send(now));
 
@@ -4750,10 +4746,40 @@ fn a_return_to_a_sleepy_parent_goes_in_its_window() {
         [(s, NOBODY, 1, MIN_PREAMBLE_SYMBOLS)].repeat(attempts)
     );
     let q = r.delivery.iter().find(|q| q.msg_id == id).expect("held");
-    assert!(q.returns() && q.node == s && q.dst_id == NOBODY);
+    assert!(q.for_parent() && q.node == s && q.dst_id == NOBODY);
     assert!(!seen
         .iter()
         .any(|(_, a)| matches!(a, Action::Trace(Trace::Dropped { .. }))));
+}
+
+/// A return held for a sleepy parent is dropped by no age, but once its
+/// parent leaves the heard table, nobody told (spec "Delivery queue").
+#[test]
+fn a_held_return_stays_until_its_parent_leaves_the_heard_table() {
+    use crate::event::DropReason;
+    let (mut r, id, s, _) = returning_to_sleepy(true, false);
+    // S beats no more.
+    let last = r.heard.get(s).expect("heard").last_heard;
+    let keep = crate::tables::heard::HeardParams::from_config(&r.config).keep;
+    let mut now = last + Duration::from_secs(5);
+    let before = last + keep - Duration::from_secs(1);
+    let traces = drive_traces(&mut r, &mut now, before, Vec::new());
+    assert!(r.delivery.iter().any(|q| q.msg_id == id), "kept");
+    assert!(
+        !traces.iter().any(|t| matches!(t, Trace::Dropped { .. })),
+        "{traces:?}"
+    );
+    let gone = last + keep + Duration::from_secs(1);
+    let traces = drive_traces(&mut r, &mut now, gone, Vec::new());
+    assert!(r.heard.get(s).is_none());
+    assert!(!r.delivery.iter().any(|q| q.msg_id == id));
+    let dropped = |t: &Trace| matches!(*t, Trace::Dropped { msg_id, .. } if msg_id == id);
+    let reasons: Vec<_> = traces.iter().filter(|t| dropped(t)).collect();
+    let unheard = Trace::Dropped {
+        msg_id: id,
+        reason: DropReason::ReturnUnheard,
+    };
+    assert_eq!(reasons, [&unheard]);
 }
 
 /// A return held for a sleepy parent that the parent answers seen ends:
@@ -4982,8 +5008,8 @@ fn a_carried_relay_holds_no_return() {
 }
 
 /// A held return takes only a free place in the delivery queue, and gives
-/// it up to a message for a node arriving at the full queue, the stale ones
-/// first; it is dropped then for that reason (spec "Delivery queue").
+/// it up to a message for a node arriving at the full queue; it is dropped
+/// then for that reason (spec "Delivery queue").
 #[test]
 fn a_held_return_gives_its_place_to_a_message_for_a_node() {
     use crate::event::DropReason;
@@ -5005,9 +5031,9 @@ fn a_held_return_gives_its_place_to_a_message_for_a_node() {
         r.delivery.push(q);
     }
     assert!(r.delivery.is_full());
-    assert!(r.has_room_for(NodeId([3; 6]), now), "the return makes room");
+    assert!(r.has_room_for(NodeId([3; 6])), "the return makes room");
     let mut traces = Vec::new();
-    r.make_room(now, &mut |a| {
+    r.give_place(&mut |a| {
         if let Action::Trace(t) = a {
             traces.push(t)
         }
@@ -5020,7 +5046,7 @@ fn a_held_return_gives_its_place_to_a_message_for_a_node() {
         }]
     );
     assert_eq!(r.delivery.len(), DELIVERY_QUEUE - 1);
-    assert!(!r.delivery.iter().any(Queued::returns));
+    assert!(!r.delivery.iter().any(Queued::for_parent));
 }
 
 /// A held return at the head of its node's queue keeps no newer message
@@ -5264,7 +5290,7 @@ fn a_held_return_is_kept_across_a_reboot() {
     let q = *r
         .delivery
         .iter()
-        .find(|q| q.msg_id == id && q.returns())
+        .find(|q| q.msg_id == id && q.for_parent())
         .expect("held for its parent");
     r.queue.retain(|_, o| !o.kind.delivers());
     r.set_reboot(Reboot::Closing);
@@ -5289,7 +5315,7 @@ fn a_held_return_is_kept_across_a_reboot() {
         .iter()
         .find(|p| p.msg_id == id)
         .expect("put back");
-    assert!(p.returns());
+    assert!(p.for_parent());
     assert_eq!(
         (p.node, p.dst_id, p.hops, p.wrong),
         (q.node, q.dst_id, q.hops, q.wrong)
@@ -5538,7 +5564,7 @@ fn a_return_to_a_parent_not_held_for_goes_as_any_return() {
     }
     // Heard beat, a last resort that forwarded it is held for.
     let (r, id, _, _) = returning_to(true, false, false, false, false);
-    assert!(r.delivery.iter().any(|q| q.msg_id == id && q.returns()));
+    assert!(r.delivery.iter().any(|q| q.msg_id == id && q.for_parent()));
 }
 
 /// A relay that turns sleepy sends the returns it holds in its flush, as
@@ -5551,7 +5577,7 @@ fn a_relay_that_turns_sleepy_flushes_the_returns_it_holds() {
     for taken in [true, false] {
         // Its window's attempts went unanswered: it waits for a beat.
         let (mut r, id, s, _) = returning_to_sleepy(true, false);
-        assert!(r.delivery.iter().any(|q| q.msg_id == id && q.returns()));
+        assert!(r.delivery.iter().any(|q| q.msg_id == id && q.for_parent()));
         let mut now = Instant::ZERO + Duration::from_secs(30);
         r.mode = Mode::Relay(Power::Leaving(now), gps::Watch::NONE);
         r.forwarding.feed_due = true;
@@ -6710,11 +6736,17 @@ fn a_hold_ends_a_leave() {
             .all(|(t, _, hb)| hb.ping || slot_heartbeat_at(hb.id, *t) == Some(false)),
         "no heartbeat at the change: {hbs:?}"
     );
-    // The relay it is now does not turn sleepy when the flush's end comes.
+    // The relay it is now does not turn sleepy when the flush's end comes;
+    // the message it kept ends at its age, as any held for a node.
     let flush = r.config.numbers.delivery_ttl;
-    drive(&mut r, &mut now, turned + flush + Duration::from_secs(60));
+    let until = turned + flush + Duration::from_secs(60);
+    let traces = drive_traces(&mut r, &mut now, until, Vec::new());
     assert!(!r.leaving() && !r.sleepy());
-    assert!(r.delivery.iter().any(|q| q.msg_id == id), "still kept");
+    let aged = Trace::Dropped {
+        msg_id: id,
+        reason: crate::event::DropReason::QueueExpired,
+    };
+    assert!(traces.contains(&aged), "{traces:?}");
     let mut pending = Vec::new();
     r.handle(Event::Platform(Platform::ForceRole), now, &mut |a| {
         pending.push(a)

@@ -315,6 +315,7 @@ mod tests {
     fn slot(payload: &[u8]) -> [u8; SLOT_LEN] {
         encode(&Held {
             ask: false,
+            notice: None,
             wrong: 0,
             dst_pos: Position::from_degrees(50.45, 30.52),
             dst_id: DST,

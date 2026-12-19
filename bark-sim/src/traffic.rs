@@ -538,9 +538,11 @@ impl Sim {
         // choices made here"), to follow its traces and drops.
         let id = MsgId::of(o.dst_pos, o.dst_id, &payload[..len]);
         self.metrics.app.id_pairs += self.texts.tags.insert(id, o.tag);
+        // A person's text asks for notices; a fetch and a reply do not
+        // (spec "Notices").
+        self.notices_of(id, o.tag);
         Some(Outgoing {
-            // Part A: a text asks.
-            ask: false,
+            ask: true,
             dst_pos: o.dst_pos,
             dst_id: o.dst_id,
             len,

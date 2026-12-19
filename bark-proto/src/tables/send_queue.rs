@@ -27,7 +27,9 @@ use crate::radio::{time_on_air, Channel, MIN_PREAMBLE_SYMBOLS};
 use crate::tables::budget::DEPTH;
 use crate::tables::fixed::FixedVec;
 use crate::time::{Duration, Instant};
-use crate::wire::{data_header_len, Data, Hops, Packet, ACK_LEN, MAX_PAYLOAD};
+use crate::wire::{
+    data_header_len, Data, Hops, Notice, NoticeKind, Packet, ACK_LEN, MAX_PAYLOAD, NOTICE_LEN,
+};
 
 /// A full frame and the ACK that takes it, µs.
 const HAND_OVER_US: u64 = time_on_air(MAX_FRAME as u8, MIN_PREAMBLE_SYMBOLS).as_micros()
@@ -130,17 +132,62 @@ pub enum Wait {
 
 /// A message as a node holds it: what its ID is taken of
 /// (spec "Packet formats"), its long ID, and its ask, which every copy it
-/// sends carries (spec "Notices").
+/// sends carries (spec "Notices"). Or a notice, which the send queue
+/// serves as it serves a return: its ID is the notice's own, which its
+/// ACK carries, and it holds no destination and no payload.
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub struct Message {
     dst_pos: Position,
     dst_id: NodeId,
-    ask: bool,
+    form: Form,
     /// Taken once: the gate asks for it of every queued message at every
     /// arrival, and hashing the payload each time cost most of the call.
     id: MsgId,
     len: u8,
     payload: [u8; MAX_PAYLOAD],
+}
+
+/// What a [`Message`] is, in one byte: a message that asks for notices or
+/// not, or a notice of either kind, which asks for none. Without data, so
+/// that a zeroed table is a valid one, as the firmware builds its tables.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Form {
+    Plain,
+    Asks,
+    Arrived,
+    NotThere,
+}
+
+impl Form {
+    /// A message, asking for notices if `ask`.
+    pub(crate) const fn of(ask: bool) -> Form {
+        match ask {
+            true => Form::Asks,
+            false => Form::Plain,
+        }
+    }
+
+    /// A notice of `kind`.
+    pub(crate) const fn notice_of(kind: NoticeKind) -> Form {
+        match kind {
+            NoticeKind::Arrived => Form::Arrived,
+            NoticeKind::NotThere => Form::NotThere,
+        }
+    }
+
+    /// Whether it is a message that asks for notices.
+    pub(crate) fn ask(self) -> bool {
+        self == Form::Asks
+    }
+
+    /// The kind of notice it is, if it is one.
+    pub(crate) fn notice(self) -> Option<NoticeKind> {
+        match self {
+            Form::Arrived => Some(NoticeKind::Arrived),
+            Form::NotThere => Some(NoticeKind::NotThere),
+            Form::Plain | Form::Asks => None,
+        }
+    }
 }
 
 impl Message {
@@ -154,7 +201,7 @@ impl Message {
         let mut m = Message {
             dst_pos,
             dst_id,
-            ask,
+            form: Form::of(ask),
             id: MsgId::of(dst_pos, dst_id, &payload[..len]),
             len: len as u8,
             payload: [0; MAX_PAYLOAD],
@@ -166,6 +213,29 @@ impl Message {
     /// The message a DATA carries.
     pub fn of(d: &Data<'_>) -> Message {
         Message::new(d.dst_pos, d.dst_id, d.payload, d.ask)
+    }
+
+    /// The notice of `kind` of message `of` (spec "Notices").
+    pub const fn notice_of(of: MsgId, kind: NoticeKind) -> Message {
+        Message {
+            dst_pos: Position { lat: 0, lon: 0 },
+            dst_id: NodeId::NONE,
+            form: Form::notice_of(kind),
+            id: of.notice(kind),
+            len: 0,
+            payload: [0; MAX_PAYLOAD],
+        }
+    }
+
+    /// The kind of notice it is, if it is one.
+    pub fn notice(&self) -> Option<NoticeKind> {
+        self.form.notice()
+    }
+
+    /// The message whose record it is routed by: a notice's, the message
+    /// it tells of; else itself.
+    pub fn record_id(&self) -> MsgId {
+        self.notice().map_or(self.id, |k| self.id.notice(k))
     }
 
     /// Its destination's position.
@@ -185,7 +255,7 @@ impl Message {
 
     /// Whether it asks for notices (spec "Notices").
     pub fn ask(&self) -> bool {
-        self.ask
+        self.form.ask()
     }
 
     /// Its ID.
@@ -199,7 +269,7 @@ impl core::fmt::Debug for Message {
         f.debug_struct("Message")
             .field("dst_pos", &self.dst_pos)
             .field("dst_id", &self.dst_id)
-            .field("ask", &self.ask)
+            .field("form", &self.form)
             .field("payload", &self.payload())
             .finish()
     }
@@ -299,8 +369,9 @@ impl Outgoing {
         }
     }
 
-    /// The DATA it sends from `me`, at home on `home`.
+    /// The DATA it sends from `me`, at home on `home`; not for a notice.
     pub fn data(&self, me: NodeId, home: Channel) -> Data<'_> {
+        debug_assert!(self.message.notice().is_none(), "a notice is no DATA");
         Data {
             sender_home: home,
             ask: self.message.ask(),
@@ -322,16 +393,27 @@ impl Outgoing {
             len: 0,
             bytes: [0; MAX_FRAME],
         };
+        let packet = match self.message.notice() {
+            Some(kind) => Packet::Notice(Notice {
+                kind,
+                dst_hop: self.to,
+                src_hop: me,
+                home,
+                of: self.message.record_id(),
+            }),
+            None => Packet::Data(self.data(me, home)),
+        };
         // The payload fits: a message holds at most `MAX_PAYLOAD` bytes.
-        f.len = Packet::Data(self.data(me, home))
-            .encode(&mut f.bytes)
-            .unwrap_or(0) as u8;
+        f.len = packet.encode(&mut f.bytes).unwrap_or(0) as u8;
         f
     }
 
     /// The airtime of its frame, at the count it carries now.
     pub fn airtime(&self) -> Duration {
-        let len = data_header_len(self.hops) + self.message.payload().len();
+        let len = match self.message.notice() {
+            Some(_) => NOTICE_LEN,
+            None => data_header_len(self.hops) + self.message.payload().len(),
+        };
         time_on_air(len as u8, self.preamble)
     }
 
@@ -427,7 +509,7 @@ impl SendQueue {
         let message = Message {
             dst_pos: Position { lat: 0, lon: 0 },
             dst_id: NodeId::NONE,
-            ask: false,
+            form: Form::Plain,
             id: MsgId::UNUSED,
             len: 0,
             payload: [0; MAX_PAYLOAD],
@@ -670,6 +752,60 @@ mod tests {
         for payload in [&[][..], b"hello", &[0xa5; MAX_PAYLOAD]] {
             let m = Message::new(p, NodeId([1, 2, 3, 4, 5, 6]), payload, false);
             assert_eq!(m.id(), MsgId::of(m.dst_pos(), m.dst_id(), m.payload()));
+        }
+    }
+
+    /// spec "Notices": every DATA a node sends of a message carries the
+    /// ask as it received it, and the ID does not hash it.
+    #[test]
+    fn a_message_carries_its_ask_into_every_frame() {
+        let p = Position::from_degrees(50.45, 30.52);
+        for ask in [false, true] {
+            let m = Message::new(p, NodeId([1; 6]), b"hi", ask);
+            assert_eq!(m.id(), Message::new(p, NodeId([1; 6]), b"hi", !ask).id());
+            let out = Outgoing::new(
+                m,
+                3,
+                NodeId([2; 6]),
+                Channel::new(4).unwrap(),
+                8,
+                Kind::Forward,
+            );
+            let f = out.frame(NodeId([5; 6]), Channel::new(6).unwrap());
+            let Ok(Packet::Data(d)) = Packet::decode(f.payload()) else {
+                panic!("a DATA");
+            };
+            assert_eq!(d.ask, ask);
+            assert_eq!(Message::of(&d), m, "and back");
+        }
+    }
+
+    /// spec "Notices", "Packet formats": a notice goes as its 21-byte
+    /// frame, naming the message it tells of; its own ID is the one its
+    /// ACK carries.
+    #[test]
+    fn a_notice_goes_as_its_frame() {
+        let of = MsgId::of(Position::default(), NodeId([1; 6]), b"x");
+        for kind in [NoticeKind::Arrived, NoticeKind::NotThere] {
+            let m = Message::notice_of(of, kind);
+            assert_eq!(
+                (m.id(), m.record_id(), m.notice()),
+                (of.notice(kind), of, Some(kind))
+            );
+            let (to, me, home) = (NodeId([2; 6]), NodeId([5; 6]), Channel::new(6).unwrap());
+            let out = Outgoing::new(m, 0, to, Channel::new(4).unwrap(), 8, Kind::Return);
+            let f = out.frame(me, home);
+            assert_eq!(usize::from(f.len), NOTICE_LEN);
+            assert_eq!(out.airtime(), time_on_air(NOTICE_LEN as u8, 8));
+            let n = Notice {
+                kind,
+                dst_hop: to,
+                src_hop: me,
+                home,
+                of,
+            };
+            assert_eq!(Packet::decode(f.payload()), Ok(Packet::Notice(n)));
+            assert_eq!(out.expect(me).msg_id, of.notice(kind).wire());
         }
     }
 
