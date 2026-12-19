@@ -1000,7 +1000,8 @@ each side's version is at least the other's oldest (spec "Phone link",
 Versions; roadmap D177); otherwise it closes the link and says which
 node and which side to update: "ID 275C1AB9BAC7 needs a newer app.
 Update the app.", or "ID 275C1AB9BAC7 needs newer firmware. Update the
-node." The node would refuse the phone every round, so the search then
+node." Of a node it was a guest of it says only the first: that node is
+not the person's to update. The node would refuse the phone every round, so the search then
 passes it over, as a node whose bond Android keeps: no round, errand or
 move to the home takes it. A paired node so refused counts as none, so
 the phone goes on at once to another paired node; with none in reach,

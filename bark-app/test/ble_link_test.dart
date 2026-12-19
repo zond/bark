@@ -882,6 +882,21 @@ void main() {
       });
     });
 
+    test('a public node too old for this app is passed over with nothing '
+        'said: it is not the person\'s to update', () {
+      run((async, app, ble) {
+        ble.nodes[strong]!
+          ..version = oldestNode - 1
+          ..oldest = 0;
+        async.elapse(round);
+        expect(ble.connects, [strong]);
+        expect(app.session.notice, isNull);
+        expect(app.session.file.nodes[nodeName(strongId)]!.unserved, isTrue);
+        async.elapse(lookRound);
+        expect(ble.connects, [strong, weak]);
+      });
+    });
+
     test('the strongest public node does not serve this app: refused once, '
         'then errands at the weaker one', () {
       run((async, app, ble) {

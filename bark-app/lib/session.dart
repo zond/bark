@@ -210,7 +210,7 @@ class Session extends ChangeNotifier implements OnLink {
         'Node: ${nodeName(n.id)}, link version ${n.version}, oldest '
         '${n.oldest}; this app $linkVersion, oldest $oldestNode',
       );
-      await _notServed(link, n);
+      await _notServed(link, n, guest: guest);
       return false;
     }
     node = n;
@@ -294,7 +294,7 @@ class Session extends ChangeNotifier implements OnLink {
         note('Recipient: $e');
         return false;
       }
-      await _notServed(link, n);
+      await _notServed(link, n, guest: guest);
       return null;
     } catch (e) {
       note('Recipient: $e');
@@ -312,12 +312,22 @@ class Session extends ChangeNotifier implements OnLink {
   }
 
   /// Closes `link` to `n`, which and this app do not serve each other,
-  /// says so, and marks the node passed over ([NodeRecord.unserved]).
-  Future<void> _notServed(NodeLink link, NodeInfo n) async {
+  /// and marks the node passed over ([NodeRecord.unserved]). It says so
+  /// unless the link was a `guest`'s and the node is the older side: that
+  /// node is somebody else's to update, and the app goes on to the next.
+  Future<void> _notServed(
+    NodeLink link,
+    NodeInfo n, {
+    required bool guest,
+  }) async {
     await link.close();
     final name = nodeName(n.id);
     file.nodes.of(name).unserved = true;
-    tell(notServedLine(n), about: name, log: notServedLine(n, english));
+    if (guest && n.version < oldestNode) {
+      note(notServedLine(n, english));
+    } else {
+      tell(notServedLine(n), about: name, log: notServedLine(n, english));
+    }
   }
 
   /// Closes the link, which is detached once this returns: a link's own
