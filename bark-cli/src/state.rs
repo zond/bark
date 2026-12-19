@@ -24,7 +24,7 @@ use crate::phone::Select;
 /// The layout of file `name`; a later one counts on.
 fn layout(name: &str) -> u32 {
     match name {
-        "rings" => 2,
+        "rings" | "contacts" => 2,
         _ => 1,
     }
 }

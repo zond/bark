@@ -123,7 +123,8 @@ it needs one, from a random seed kept in `--dir`.
   a guest, it first names the last message it kept from that node, and
   reads on from it, or from the oldest when the node no longer holds it. A
   line for each: who, when, which part, whether it is verified, and the
-  text. A reply from a home's mailbox is listed, not read: the tool does
+  text; a text its sender sent again shows again, as the tool keeps no
+  texts. A reply from a home's mailbox is listed, not read: the tool does
   not ask its home for mail. Before them, a line for each notice the node
   holds for this phone, newest first: `notice <message> arrived`, the
   contact's node or home took it, or `notice <message> not-there`, it
