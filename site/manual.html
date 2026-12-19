@@ -57,8 +57,8 @@ address.</li>
 <li><strong>Card:</strong> what you give someone so they can write to you. It holds
 your name, the code that lets them encrypt messages only you can read,
 and the address to reach you at. It is shown as a QR code.</li>
-<li><strong>Home node:</strong> a relay that keeps your messages until you fetch
-them. The messages waiting there are your <strong>mail</strong>.</li>
+<li><strong>Home node:</strong> a relay that keeps your messages and sends them on
+to wherever you are. The messages waiting there are your <strong>mail</strong>.</li>
 <li><strong>Owner:</strong> the one person who decides who else may have a home on a
 node.</li>
 <li><strong>Public node:</strong> a node that anyone nearby may use from the app.
@@ -339,10 +339,10 @@ parts, up to 16, and shown as one message. The app says how many parts
 before you send.</p>
 <p><strong>Reactions.</strong> Tap a message you received and choose <strong>React</strong>,
 or press and hold it, to answer with an emoji. The sender sees it on their message once it arrives.</p>
-<p><strong>Where a message goes.</strong> To the address on the person's card: their
-home, if they have one. But each message also carries, encrypted, the
-address of the node its sender wrote from, so a quick reply goes
-straight to where they are.</p>
+<p><strong>Where a message goes.</strong> Each message carries, encrypted, the
+address of the node its sender wrote from. For a minute after someone's
+message, what you send them goes straight there. After that it goes to
+their home, or, if they have none, to where they last were.</p>
 <figure class="anim">
 <canvas id="a-route" role="img" aria-label="A message goes from node to node toward a place, turns back at a dead end and goes round another way."></canvas>
 <figcaption>Each node hands the message to the nearby node closest to the place it is for. At a dead end it goes back and tries another way. Each node confirms it got it.</figcaption>
@@ -354,8 +354,8 @@ move around, set a home.</p>
 <p><strong>A home must be a relay: in one place, plugged in, and knowing its place.</strong>
 A node plugged in in your window is the usual choice.</p>
 <figure class="anim">
-<canvas id="a-home" role="img" aria-label="A message from a friend waits at a home node. A request from a phone far away travels to the home, and the message travels back to the phone. The reply goes straight to the friend's node, not through the home, and the friend's answer comes straight back. Then the phone leaves, a clock runs forward, and the next message waits at the home again."></canvas>
-<figcaption>Messages wait at your home. When you fetch, the request travels to your home and the messages come back to the node you are on. Your reply goes straight to the node your friend wrote from, and for the next minute so do their messages to you. After that they wait at your home again.</figcaption>
+<canvas id="a-home" role="img" aria-label="A message from a friend waits at a home node. A phone far away stops, a request travels from it to the home, and the message travels on to the phone. The reply goes straight to the friend's node, not through the home, and the friend's answer comes straight back. Then the phone leaves, a clock runs forward, and the next message waits at the home again."></canvas>
+<figcaption>Messages wait at your home. When you stop somewhere, your phone tells your home where you are, and your messages come to the node you are on, then new ones as they arrive. Your reply goes straight to the node your friend wrote from, and for the next minute so do their messages to you. After that they go through your home.</figcaption>
 </figure>
 <ul>
 <li><strong>Set it:</strong> connect to the node, then <strong>Settings</strong>, <strong>Home node</strong>,
@@ -363,10 +363,9 @@ A node plugged in in your window is the usual choice.</p>
 card changes, so send it to your contacts when the app offers.</li>
 <li><strong>Read your mail at home:</strong> when the phone is connected to your home,
 messages arrive by themselves.</li>
-<li><strong>Read your mail away from home:</strong> tap the inbox button, <strong>Fetch my
-mail</strong>. The request travels to your home and the messages travel back
-to the node you are on. This can take up to about half an hour on a
-large network; the button shows that it is waiting.</li>
+<li><strong>Read your mail away from home:</strong> it comes by itself, about ten
+minutes after you stop somewhere. To ask at once: <strong>Settings</strong>,
+<strong>Home node</strong>, <strong>Check now</strong>.</li>
 <li><strong>Change or remove it:</strong> <strong>Set home</strong> on another node, or <strong>Remove
 home</strong>. Your old home sends you what it still keeps, then forgets
 you. If it was out of reach just then, the app finishes the job the
@@ -458,7 +457,10 @@ not move.</p>
 <h2 id="running-in-the-background">Running in the background</h2>
 <p>The app keeps its connection with the screen off, and shows a
 notification saying which node it is on. New messages are announced
-like in any messenger.</p>
+like in any messenger, and away from home your mail still comes.</p>
+<p>As a guest of a public node, with the screen off, the app checks it
+for new messages about every ten minutes. With no node in reach it
+looks less often, down to once an hour.</p>
 <p>Some phones stop apps to save battery. If messages only arrive when you
 open the app, go to <strong>Settings</strong>, <strong>Battery</strong>, <strong>Let bark run</strong>.</p>
 <h2 id="where-to-put-nodes">Where to put nodes</h2>
@@ -481,8 +483,9 @@ can do nothing but wait.</p>
 <li><strong>Only the recipient can read a message.</strong> The app encrypts it for
 them alone, and no node on the way can open it.</li>
 <li><strong>Places are not private.</strong> Anyone with a radio in reach learns each
-node's ID and where it stands. Someone listening near your home node
-may work out that your mail passes through it.</li>
+node's ID and where it stands. Your home node learns each place you
+stop at, and someone listening near it may work out that your mail
+passes through it.</li>
 <li><strong>The network trusts every node.</strong> It was built for when
 the phone network and the internet fail, not to resist an attacker. Someone who wants to
 disturb the nodes around them can.</li>
@@ -540,8 +543,8 @@ an answer tells you it came
 <td>Their node is off or has moved, or the nodes near you are cut off from the rest. To your own node: its memory chip is not working. Tap <strong>Send again</strong> later, or ask them for their new card.</td>
 </tr>
 <tr>
-<td>"Your home did not answer your last fetch"</td>
-<td>The home is off or out of reach. Try again later; if it never answers, set another home.</td>
+<td>"Your home has not answered for half an hour"</td>
+<td>The home is off or out of reach. The app keeps asking; if it never answers, set another home.</td>
 </tr>
 <tr>
 <td>A node will not take the <code>TECHOBOOT</code> step</td>

@@ -847,7 +847,9 @@ mod tests {
             share: 0.67,
             within_m: 300.0,
             fetch_every_s: 300.0,
+            app: false,
             people_per_node: 0.0,
+            ..Default::default()
         };
         let mut sim = Sim::new(&sc).unwrap();
         sim.run();

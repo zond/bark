@@ -113,8 +113,8 @@ scene('a-route', 10, 2.6, (g, t) => {
   label(g, [D[0] - 4, D[1] - 20], T.place); label(g, [b[0], b[1] - 12], T.dead);
 });
 
-// Mail waits at the home while its owner is away. They connect to a node
-// and fetch, and the mail comes to where they are; their reply goes
+// Mail waits at the home while its owner is away. They stop at a node,
+// the app asks the home, and the mail comes to where they are; their reply goes
 // straight to the node the friend wrote from, and the friend's answer
 // straight back. Then they leave, the clock runs on, and the next
 // message waits at the home again.

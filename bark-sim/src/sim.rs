@@ -75,6 +75,9 @@ pub(crate) enum Ev {
     Reply(u32, u32),
     /// A homed person fetches (person; `homes.rs`).
     Fetch(u32),
+    /// A homed person's app looks at its node's status and its rounds
+    /// (person; `homes.rs`).
+    AppLook(u32),
     /// Fading step.
     FadeTick,
     /// Interferer toggles (interferer, generation).
@@ -1240,6 +1243,7 @@ impl Sim {
             Ev::Poisson(n) => self.poisson_arrival(n),
             Ev::Reply(src, tag) => self.reply(src, tag),
             Ev::Fetch(p) => self.fetch_due(p),
+            Ev::AppLook(p) => self.app_look(p),
             Ev::FadeTick => {
                 self.links.fading_tick();
                 let step = self.links.fading_step().expect("fading on");

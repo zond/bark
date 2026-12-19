@@ -281,6 +281,7 @@ impl Walks {
     /// Returns when that ends.
     pub fn next_leg(&mut self, w: u32, now: Instant) -> Instant {
         let (trip, (lo, hi)) = (self.p.trip_m, (self.lo, self.hi));
+        let (trips, pause) = (self.p.walks_per_trip.max(1), self.p.pause_s);
         let walkers = self.walkers.len();
         let k = &mut self.walkers[w as usize];
         let (speed, stop) = match k.route {
@@ -294,6 +295,12 @@ impl Walks {
             *b = f64::NAN;
         }
         if k.walking {
+            // A walk ends a trip, or pauses it: legs alternate stop and
+            // walk, so a stop's leg counts the walks before it twice.
+            let stop = match k.route.is_none() && !(k.leg / 2).is_multiple_of(trips) {
+                true => pause,
+                false => stop,
+            };
             k.walking = false;
             k.from = here;
             k.to = here;

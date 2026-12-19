@@ -51,9 +51,11 @@ class _BarkAppState extends State<BarkApp> with WidgetsBindingObserver {
       },
       // The person may have allowed Bluetooth in Android's settings, or
       // forgotten a node there.
+      // A fetch that fell due while the phone slept goes now.
       onResume: () {
         unawaited(app.links.checkBluetooth());
         unawaited(app.links.recheckKept());
+        app.mailbox.fetchWhenDue();
       },
     );
     _taps = app.notifier.tapped.listen(_openThread);

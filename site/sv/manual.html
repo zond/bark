@@ -57,7 +57,7 @@ adress.</li>
 <li><strong>Kort:</strong> det du ger någon för att de ska kunna skriva till dig. Det
 innehåller ditt namn, koden som låter dem kryptera meddelanden som bara du kan läsa,
 och adressen du nås på. Det visas som en QR-kod.</li>
-<li><strong>Hemnod:</strong> ett relä som sparar dina meddelanden tills du hämtar dem.
+<li><strong>Hemnod:</strong> ett relä som sparar dina meddelanden och skickar dem vidare dit du är.
 Meddelandena som väntar där är din <strong>post</strong>.</li>
 <li><strong>Ägare:</strong> den person som bestämmer vilka andra som får ha noden som hem.</li>
 <li><strong>Publik nod:</strong> en nod som vem som helst i närheten får använda via appen. Varje nod är publik tills en telefon som är parkopplad med den stänger av det.</li>
@@ -288,7 +288,7 @@ för att skicka det en gång till, som ett nytt meddelande, eller
 <p><strong>Långa meddelanden.</strong> Ett meddelande rymmer ungefär 200 tecken, färre i alfabet där varje tecken tar mer plats. Ett längre meddelande
 skickas i delar, upp till 16, och visas som ett meddelande. Appen visar hur många delar det blir innan du skickar.</p>
 <p><strong>Reaktioner.</strong> Tryck på ett meddelande du har fått och välj <strong>Reagera</strong>, eller håll fingret på det, för att reagera med en emoji. Avsändaren ser den på sitt meddelande när den har kommit fram.</p>
-<p><strong>Vart ett meddelande går.</strong> Till adressen på personens kort: hemmet, om personen har ett. Men varje meddelande innehåller också, krypterat, adressen till noden som avsändaren skrev från, så ett snabbt svar går raka vägen dit avsändaren är.</p>
+<p><strong>Vart ett meddelande går.</strong> Varje meddelande innehåller, krypterat, adressen till noden som avsändaren skrev från. Under en minut efter att någon skrivit till dig går det du skickar till personen raka vägen dit. Därefter går det till personens hem, eller, om personen inte har något, dit personen senast var.</p>
 <figure class="anim">
 <canvas id="a-route" role="img" aria-label="Ett meddelande går från nod till nod mot en plats, vänder i en återvändsgränd och går runt en annan väg."></canvas>
 <figcaption>Varje nod lämnar meddelandet vidare till den nod i närheten som ligger närmast platsen det ska till. I en återvändsgränd går det tillbaka och provar en annan väg. Varje nod bekräftar att den har fått det.</figcaption>
@@ -298,16 +298,15 @@ skickas i delar, upp till 16, och visas som ett meddelande. Appen visar hur mån
 <p><strong>Ett hem måste vara ett relä: stå på samma ställe, vara inkopplat och veta sin plats.</strong>
 En nod som står inkopplad i ditt fönster är det vanliga valet.</p>
 <figure class="anim">
-<canvas id="a-home" role="img" aria-label="Ett meddelande från en vän väntar på en hemnod. En förfrågan från en telefon långt bort går till hemmet, och meddelandet går tillbaka till telefonen. Svaret går raka vägen till vännens nod, inte genom hemmet, och vännens svar kommer raka vägen tillbaka. Sedan går telefonen, en klocka går framåt, och nästa meddelande väntar på hemmet igen."></canvas>
-<figcaption>Meddelanden väntar i ditt hem. När du hämtar dem går en förfrågan till ditt hem, och meddelandena kommer tillbaka till noden du är vid. Ditt svar går raka vägen till noden din vän skrev från, och den närmaste minuten går också din väns meddelanden raka vägen till dig. Därefter väntar de i ditt hem igen.</figcaption>
+<canvas id="a-home" role="img" aria-label="Ett meddelande från en vän väntar på en hemnod. En telefon långt bort stannar, en förfrågan går från den till hemmet, och meddelandet går vidare till telefonen. Svaret går raka vägen till vännens nod, inte genom hemmet, och vännens svar kommer raka vägen tillbaka. Sedan går telefonen, en klocka går framåt, och nästa meddelande väntar på hemmet igen."></canvas>
+<figcaption>Meddelanden väntar i ditt hem. När du stannar någonstans talar telefonen om för ditt hem var du är, och dina meddelanden kommer till noden du är vid, sedan nya allteftersom de kommer. Ditt svar går raka vägen till noden din vän skrev från, och den närmaste minuten går också din väns meddelanden raka vägen till dig. Därefter går de via ditt hem.</figcaption>
 </figure>
 <ul>
 <li><strong>Välj ett hem:</strong> anslut till noden och gå till <strong>Inställningar</strong>, <strong>Hemnod</strong>,
 <strong>Gör till hem</strong>. Om du använde noden som gäst parkopplar du först. Ditt kort ändras, så skicka det till dina kontakter när appen föreslår det.</li>
 <li><strong>Läs din post hemma:</strong> när telefonen är ansluten till ditt hem
 kommer meddelanden av sig själva.</li>
-<li><strong>Läs din post hemifrån:</strong> tryck på inkorgsknappen, <strong>Hämta min
-post</strong>. Förfrågan går till ditt hem och meddelandena kommer tillbaka till noden du är vid. I ett stort nät kan det ta upp till en halvtimme; knappen visar att den väntar.</li>
+<li><strong>Läs din post hemifrån:</strong> den kommer av sig själv, ungefär tio minuter efter att du stannat någonstans. För att fråga direkt: <strong>Inställningar</strong>, <strong>Hemnod</strong>, <strong>Hämta nu</strong>.</li>
 <li><strong>Byt hem eller ta bort det:</strong> <strong>Gör till hem</strong> på en annan nod, eller
 <strong>Ta bort hemmet</strong>. Ditt gamla hem skickar det som finns kvar till dig och glömmer dig sedan. Om det var utom räckhåll just då slutför appen bytet nästa gång telefonen är ansluten till det.</li>
 <li><strong>När du har återställt din identitet på en ny telefon:</strong> <strong>Använd mitt
@@ -360,7 +359,8 @@ från en fil</strong>.</li>
 </ul>
 <p>Använd en identitet på bara en telefon i taget. Efter bytet parkopplar du den nya telefonen med dina noder igen: en parkoppling hör till telefonen och följer inte med.</p>
 <h2 id="running-in-the-background">Köra i bakgrunden</h2>
-<p>Appen behåller anslutningen även när skärmen är släckt, och visar en avisering om vilken nod den är ansluten till. Nya meddelanden aviseras som i vilken meddelandeapp som helst.</p>
+<p>Appen behåller anslutningen även när skärmen är släckt, och visar en avisering om vilken nod den är ansluten till. Nya meddelanden aviseras som i vilken meddelandeapp som helst, och när du är borta kommer din post ändå.</p>
+<p>Som gäst på en publik nod frågar appen noden efter nya meddelanden ungefär var tionde minut när skärmen är släckt. Utan någon nod inom räckhåll letar den mer sällan, ned till en gång i timmen.</p>
 <p>En del telefoner stänger appar för att spara batteri. Om meddelanden bara kommer när du öppnar appen, gå till <strong>Inställningar</strong>, <strong>Batteri</strong>, <strong>Låt
 bark köras</strong>.</p>
 <h2 id="where-to-put-nodes">Var du placerar noder</h2>
@@ -374,7 +374,7 @@ bark köras</strong>.</p>
 <h2 id="privacy-and-limits">Integritet och begränsningar</h2>
 <ul>
 <li><strong>Bara mottagaren kan läsa ett meddelande.</strong> Appen krypterar det så att bara mottagaren kan läsa det, och ingen nod på vägen kan öppna det.</li>
-<li><strong>Platser är inte privata.</strong> Vem som helst med en radio inom räckhåll kan se varje nods ID och var den står. Den som lyssnar nära din hemnod kan räkna ut att din post går via den.</li>
+<li><strong>Platser är inte privata.</strong> Vem som helst med en radio inom räckhåll kan se varje nods ID och var den står. Din hemnod får veta varje ställe där du stannar, och den som lyssnar nära den kan räkna ut att din post går via den.</li>
 <li><strong>Nätet litar på varje nod.</strong> Det är byggt för lägen när mobilnätet och internet slås ut, inte för att stå emot en angripare. Den som vill störa noderna
 omkring sig kan göra det.</li>
 <li><strong>Det delar på radion rättvist.</strong> Lagen begränsar hur stor del av tiden varje nod får sända. Därför skickar nätet korta texter, säger nej till fler när det är fullt och talar om för appen när den kan försöka igen.</li>
@@ -427,8 +427,8 @@ omkring sig kan göra det.</li>
 <td>Personens nod är avstängd eller flyttad, eller så är noderna nära dig avskurna från resten. Till din egen nod: dess minneskrets fungerar inte. Tryck på <strong>Skicka igen</strong> senare, eller be om deras nya kort.</td>
 </tr>
 <tr>
-<td>"Ditt hem svarade inte på din senaste hämtning"</td>
-<td>Hemmet är avstängt eller utom räckhåll. Försök igen senare; om det aldrig svarar får du välja ett annat hem.</td>
+<td>"Ditt hem har inte svarat på en halvtimme"</td>
+<td>Hemmet är avstängt eller utom räckhåll. Appen fortsätter att fråga; om det aldrig svarar får du välja ett annat hem.</td>
 </tr>
 <tr>
 <td>Enheten <code>TECHOBOOT</code> dyker inte upp</td>

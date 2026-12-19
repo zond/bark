@@ -179,7 +179,7 @@ void main() {
       expect(echoes(s), isEmpty);
 
       node.noWayFor = (_, _) => false;
-      p.messenger.sendAgain(f, [o], f.unasked(now())!);
+      p.messenger.sendAgain(f, [o]);
       async.elapse(settle);
       final again = texts(s).single;
       expect(again.id, isNot(o.id));
@@ -210,28 +210,32 @@ void main() {
     });
   });
 
-  test('there, home, there again: three messages, each with its own ID', () {
+  test('sent again twice: three messages, each with its own ID, the last '
+      'to the home past the minute', () {
     run((async, p, node, now) {
       final s = p.session;
       var f = friendOf(p, node);
       f = f.withCard(
         PersonCard(f.card.identity, theirHome, f.card.time + 1, f.card.name),
+        now(),
       );
       p.contacts.put(f);
       async.flushMicrotasks();
       node.noWayFor = (_, _) => true;
-      p.messenger.sendText(f, 'lost', toward: Toward.there);
+      p.messenger.sendText(f, 'lost');
       async.elapse(settle);
       final ids = <int>[texts(s).single.id];
-      for (final t in [Toward.home, Toward.there]) {
-        p.messenger.sendAgain(f, [...texts(s)], t);
+      async.elapse(Contact.fresh);
+      for (var i = 0; i < 2; i++) {
+        p.messenger.sendAgain(f, [...texts(s)]);
         async.elapse(settle);
         expect(texts(s).single.noWay, isTrue);
         ids.add(texts(s).single.id);
       }
       expect(ids.toSet(), hasLength(3));
       expect(texts(s).single.replaced, [ids[1], ids[0]]);
-      expect(texts(s).single.dst.toString(), f.place.toString());
+      expect(texts(s).single.dst.toString(), theirHome.toString());
+      expect(texts(s).single.toward, Toward.home);
     });
   });
 
@@ -251,7 +255,7 @@ void main() {
       old[2].state = OutState.queued;
       final writes = {for (final o in old) o.id: node.writesOf[o.id]};
       node.noWayFor = (_, _) => false;
-      p.messenger.sendAgain(f, old, f.unasked(now())!);
+      p.messenger.sendAgain(f, old);
       expect(texts(s).where(old.contains), isEmpty);
       async.elapse(settle);
       for (final o in old) {
@@ -280,8 +284,8 @@ void main() {
       async.elapse(const Duration(seconds: 1));
       final o = texts(s).single;
       node.noWayFor = (_, _) => false;
-      p.messenger.sendAgain(f, [o], Toward.there);
-      p.messenger.sendAgain(f, [o], Toward.there);
+      p.messenger.sendAgain(f, [o]);
+      p.messenger.sendAgain(f, [o]);
       async.elapse(settle);
       expect(s.file.outbox, hasLength(1));
       async.elapse(FakeNode.echoAfter * 2);

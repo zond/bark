@@ -643,21 +643,18 @@ Future<void> askToForget(BuildContext context, AppModel app, String text) =>
       ),
     );
 
-/// "Fetch my mail", in an app bar, while the person has a home node and
-/// is not on it, where the mail comes by itself; it
-/// says what was done, or why nothing was sent. While a fetch waits for
-/// its answer the button is off and says so; "No new mail", or how many
-/// more the home holds, is told once, and the count stays on the button
-/// until a fetch brings them.
-class FetchButton extends StatefulWidget {
+/// Tells what the home answered the person, once, on the screen in front
+/// (`Mailbox.news`): Check now's "No new mail", or a command's outcome.
+/// Shows nothing itself.
+class MailNews extends StatefulWidget {
   final AppModel app;
-  const FetchButton(this.app, {super.key});
+  const MailNews(this.app, {super.key});
 
   @override
-  State<FetchButton> createState() => _FetchButtonState();
+  State<MailNews> createState() => _MailNewsState();
 }
 
-class _FetchButtonState extends State<FetchButton> {
+class _MailNewsState extends State<MailNews> {
   AppModel get app => widget.app;
   Listenable? _changes;
   bool _current = true;
@@ -669,7 +666,7 @@ class _FetchButtonState extends State<FetchButton> {
   }
 
   @override
-  void didUpdateWidget(FetchButton old) {
+  void didUpdateWidget(MailNews old) {
     super.didUpdateWidget(old);
     if (old.app == app) return;
     _changes?.removeListener(_tell);
@@ -690,73 +687,20 @@ class _FetchButtonState extends State<FetchButton> {
     super.dispose();
   }
 
-  /// Says the home's news once, on the screen in front, after the frame:
-  /// another screen's button would take it unseen.
+  /// Says the news once, after the frame: another screen's teller would
+  /// take it unseen.
   void _tell() {
-    if (!_current ||
-        app.me.home == null ||
-        app.session.sending.fetchNews == null) {
-      return;
-    }
+    if (!_current || app.mailbox.news == null) return;
     WidgetsBinding.instance.addPostFrameCallback((_) {
-      final news = app.session.sending.fetchNews;
-      if (!mounted || !_current || app.me.home == null || news == null) {
-        return;
-      }
-      app.session.sending.fetchNews = null;
+      final news = app.mailbox.news;
+      if (!mounted || !_current || news == null) return;
+      app.mailbox.news = null;
       say(context, news);
     });
   }
 
-  // The wait counts down, and ends by the clock.
   @override
-  Widget build(BuildContext context) =>
-      Ticking(when: app.session.sending.fetchWaiting != null, _button);
-
-  Widget _button(BuildContext context) {
-    // At the home the mail comes by itself.
-    if (app.me.home == null || app.mailbox.atHome) {
-      return const SizedBox.shrink();
-    }
-    final s = app.session;
-    if (app.mailbox.fetchQueued) {
-      return IconButton(
-        tooltip: tr.commonFetchQueued,
-        icon: const Icon(Icons.schedule_send),
-        onPressed: null,
-      );
-    }
-    final waiting = s.sending.fetchWaiting;
-    if (waiting != null) {
-      final left = s.sending.fetchWaitLeftS(waiting);
-      return IconButton(
-        tooltip: left == null
-            ? tr.commonFetchToGo
-            : tr.commonFetchWaiting(clock(left)),
-        icon: const Icon(Icons.hourglass_top),
-        onPressed: null,
-      );
-    }
-    final more = app.me.remaining;
-    return OneAtATime(
-      (context, once, _) => IconButton(
-        tooltip: tr.commonFetch,
-        icon: Badge(
-          label: Text('$more'),
-          isLabelVisible: more > 0,
-          child: const Icon(Icons.move_to_inbox),
-        ),
-        onPressed: once(() async {
-          try {
-            final r = await app.mailbox.fetchNow();
-            if (context.mounted) say(context, r);
-          } catch (e) {
-            if (context.mounted) say(context, tr.commonFetchFailed(said(e)));
-          }
-        }),
-      ),
-    );
-  }
+  Widget build(BuildContext context) => const SizedBox.shrink();
 }
 
 /// While the card has changed and not gone to the contacts, says why, with

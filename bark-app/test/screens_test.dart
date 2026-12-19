@@ -38,7 +38,6 @@ import 'package:bark_app/main.dart';
 import 'package:bark_app/me.dart';
 import 'package:bark_app/outgoing.dart';
 import 'package:bark_app/received.dart';
-import 'package:bark_app/sending.dart';
 import 'package:bark_app/session.dart';
 import 'package:bark_app/store.dart';
 import 'package:bark_app/app_layer.dart';
@@ -790,7 +789,10 @@ void main() {
     expect(find.byIcon(Icons.check_circle), findsOneWidget);
     expect(find.byTooltip('About Your name'), findsNothing);
     await t.runAsync(
-      () => app.contacts.add(PersonCard(List.filled(32, 5), null, 1, 'Olena')),
+      () => app.contacts.add(
+        PersonCard(List.filled(32, 5), null, 1, 'Olena'),
+        arrived: app.now(),
+      ),
     );
     await t.pump();
     expect(find.byIcon(Icons.check_circle), findsNWidgets(2));
@@ -1023,7 +1025,10 @@ void main() {
     const banner = 'Write down your 12 backup words';
     expect(find.text(banner), findsNothing);
     await t.runAsync(
-      () => app.contacts.add(PersonCard(List.filled(32, 5), null, 1, 'Olena')),
+      () => app.contacts.add(
+        PersonCard(List.filled(32, 5), null, 1, 'Olena'),
+        arrived: app.now(),
+      ),
     );
     await t.pump();
     expect(find.text(banner), findsOneWidget);
@@ -1222,8 +1227,7 @@ void main() {
   });
 
   testWidgets('a temporary contact: marked with its age until a card with a '
-      'home; written to at its node, fresh without asking, old after saying '
-      'so', (t) async {
+      'home; written to at its node, fresh or old, without asking', (t) async {
     final app = await model(t);
     final home = Address(Position.fromDegrees(50, 30), [1, 2, 3, 4, 5, 6]);
     final node = Address(Position.fromDegrees(50.1, 30.1), [6, 5, 4, 3, 2, 1]);
@@ -1237,7 +1241,10 @@ void main() {
       nowAt: sentOf(DateTime.now().subtract(linked)),
     );
     await t.runAsync(
-      () => app.contacts.add(card(null, 1, const Duration(minutes: 20))),
+      () => app.contacts.add(
+        card(null, 1, const Duration(minutes: 20)),
+        arrived: app.now(),
+      ),
     );
     await t.pumpWidget(MaterialApp(home: ContactsScreen(app)));
     expect(
@@ -1246,24 +1253,24 @@ void main() {
     );
     expect(find.byIcon(Icons.hourglass_empty), findsOneWidget);
 
-    // Old: the dialog says so, and its one choice sends there.
+    // Old: there, as nothing else is, without asking.
     await t.runAsync(() => app.me.setNodeAddress(home));
     await t.pumpWidget(MaterialApp(home: ThreadScreen(app, hex(id))));
     await t.enterText(find.byType(TextField), 'hi');
     await t.pump();
     await t.tap(find.byTooltip('Send'));
     await t.pumpAndSettle();
-    expect(find.text('Last seen there 20 min ago'), findsOneWidget);
-    expect(find.text('Their home node'), findsNothing);
-    await t.tap(find.text('Where Olena was 20 min ago'));
-    await t.pumpAndSettle();
+    expect(find.byType(Dialog), findsNothing);
     final out = app.session.file.outbox.single as OutText;
     expect(out.dst.toString(), node.toString());
     expect(out.toward, Toward.there);
 
     // Fresh: there without asking.
     await t.runAsync(
-      () => app.contacts.add(card(null, 1, const Duration(seconds: 10))),
+      () => app.contacts.add(
+        card(null, 1, const Duration(seconds: 10)),
+        arrived: app.now(),
+      ),
     );
     await t.pump();
     await t.enterText(find.byType(TextField), 'again');
@@ -1275,7 +1282,10 @@ void main() {
     expect(app.session.file.outbox.last.dst.toString(), node.toString());
 
     await t.runAsync(
-      () => app.contacts.add(card(home, 2, const Duration(seconds: 10))),
+      () => app.contacts.add(
+        card(home, 2, const Duration(seconds: 10)),
+        arrived: app.now(),
+      ),
     );
     await t.pumpWidget(MaterialApp(home: ContactsScreen(app)));
     expect(find.text('Has a home node'), findsOneWidget);
@@ -1284,9 +1294,8 @@ void main() {
     app.disposeWithNode();
   });
 
-  testWidgets('a stale address and a home: the send button asks where', (
-    t,
-  ) async {
+  testWidgets('a stale address and a home: a text goes to the home, '
+      'without asking', (t) async {
     final app = await model(t);
     final home = Address(Position.fromDegrees(50, 30), [1, 2, 3, 4, 5, 6]);
     final there = Address(Position.fromDegrees(50.1, 30.1), [6, 5, 4, 3, 2, 1]);
@@ -1299,40 +1308,16 @@ void main() {
     await t.runAsync(() => app.contacts.put(olena));
     await t.pumpWidget(MaterialApp(home: ThreadScreen(app, olena.key)));
     expect(find.text('Last wrote 1 h ago, away from home'), findsOneWidget);
-
-    Future<void> send(String words, String choice) async {
-      await t.enterText(find.byType(TextField), words);
-      await t.pump();
-      await t.tap(find.byTooltip('Send'));
-      await t.pumpAndSettle();
-      expect(find.text('Where Olena was 1 h ago'), findsOneWidget);
-      expect(find.text('Their home node'), findsOneWidget);
-      expect(find.text('Fast if they are still near there'), findsOneWidget);
-      expect(
-        find.text('Waits at their home until they fetch it'),
-        findsOneWidget,
-      );
-      // With a home there is a choice, so no warning.
-      expect(find.textContaining('Last seen there'), findsNothing);
-      await t.tap(find.text(choice));
-      await t.pumpAndSettle();
-    }
-
-    await send('to the mailbox', 'Their home node');
-    var o = app.session.file.outbox.last as OutText;
+    await t.enterText(find.byType(TextField), 'to the mailbox');
+    await t.pump();
+    await t.tap(find.byTooltip('Send'));
+    await t.pumpAndSettle();
+    expect(find.byType(Dialog), findsNothing);
+    final o = app.session.file.outbox.last as OutText;
     expect(o.body, 'to the mailbox');
     expect(o.dst.toString(), home.toString());
     expect(o.toward, Toward.home);
     expect(find.byTooltip('To their home'), findsOneWidget);
-
-    // Per text: the next asks again.
-    await send('to where she was', 'Where Olena was 1 h ago');
-    o = app.session.file.outbox.last as OutText;
-    expect(o.body, 'to where she was');
-    expect(o.dst.toString(), there.toString());
-    expect(o.toward, Toward.there);
-    expect(find.byTooltip('To where they were'), findsOneWidget);
-
     await t.pumpWidget(const SizedBox());
     app.disposeWithNode();
   });
@@ -1638,93 +1623,121 @@ void main() {
     app.disposeWithNode();
   });
 
-  testWidgets('the fetch button: with a home only, not at it, and why '
-      'nothing is sent', (t) async {
+  testWidgets('no fetch button on the first screen or in a thread; Check '
+      'now in Settings away from the home, and its answers', (t) async {
     final app = await model(t);
     await t.pumpWidget(BarkApp(app));
-    expect(find.byTooltip('Fetch my mail'), findsNothing);
+    final check = find.text('Check now');
 
-    Future<void> fetch(String told) async {
-      await t.tap(find.byTooltip('Fetch my mail'));
-      await t.pump();
-      await t.pump();
-      expect(find.textContaining(told), findsOneWidget);
-      // In, past its four seconds, and out.
+    Future<void> settings() async {
+      await t.tap(find.byType(PopupMenuButton<Widget Function()>));
+      await t.pumpAndSettle();
+      await t.tap(find.text('Settings'));
+      await t.pumpAndSettle();
+    }
+
+    Future<void> shown(Finder f) async {
+      await t.scrollUntilVisible(
+        f,
+        100,
+        scrollable: find.byType(Scrollable).first,
+      );
+      await t.pumpAndSettle();
+    }
+
+    /// A line said, once those before it have gone and within a busy
+    /// give-back's wait; then in, past its four seconds, and out.
+    Future<void> told(String line) async {
+      for (var i = 0; i < 60 && find.text(line).evaluate().isEmpty; i++) {
+        await t.pump(const Duration(seconds: 1));
+      }
+      expect(find.text(line), findsWidgets);
       await t.pumpAndSettle();
       await t.pump(const Duration(seconds: 5));
       await t.pumpAndSettle();
     }
 
-    // A home elsewhere, and no node.
+    // No home: nothing to check.
+    await settings();
+    await shown(find.text('Home node'));
+    expect(check, findsNothing);
+    await t.pageBack();
+    await t.pumpAndSettle();
+
+    // A home elsewhere, and no node: the check waits for one.
     final away = Address(Position.fromDegrees(50.5, 30.5), [9, 9, 9, 9, 9, 9]);
     await app.me.setHome(away);
     await t.pump();
-    // Queued until a node links, then sent from it to the home.
-    await fetch('The fetch waits for a node');
+    expect(find.byIcon(Icons.move_to_inbox), findsNothing);
+    await settings();
+    await shown(check);
+    await t.tap(check);
+    await t.pump();
+    await t.pump();
+    await told('Waiting for a node to ask your home');
     expect(app.session.file.outbox, isEmpty);
-    expect(find.byTooltip('Fetch waits for a node'), findsOneWidget);
+    // Said under it while so, and not offered twice.
+    expect(find.text('Waiting for a node to ask your home'), findsOneWidget);
+    expect(
+      t
+          .widget<OutlinedButton>(
+            find.widgetWithText(OutlinedButton, 'Check now'),
+          )
+          .onPressed,
+      isNull,
+    );
+    await t.pageBack();
+    await t.pumpAndSettle();
+
+    // A node: it goes from it, and its answer brings the one item there.
+    // Nothing is given back busy here (the next test's).
     await app.connectFake();
+    app.fakeNode!.busyEvery = 0;
     await t.pump();
     await t.pump();
     expect(app.me.fetchQueued, isFalse);
     final f = app.session.file.outbox.whereType<OutFetch>();
     expect(f.single.dst.toString(), away.toString());
-
-    // It waits for the home's answer, which brings the one item there.
-    final waiting = find.byTooltip(
-      RegExp('^Waiting for your home node to answer'),
-    );
-    expect(waiting, findsOneWidget);
     await t.pumpAndSettle();
     await t.pump(FakeNode.fetchAnswerAfter);
     await t.pumpAndSettle();
     expect(f.single.answered, isTrue);
-    expect(find.byTooltip('Fetch my mail'), findsOneWidget);
     expect(find.textContaining('Left at your home node'), findsOneWidget);
+    expect(find.byIcon(Icons.move_to_inbox), findsNothing);
 
-    // The same button in a thread; now nothing is new, and it says so.
+    // Checked again, nothing is new, and Settings says so.
+    await settings();
+    await shown(check);
+    await t.tap(check);
+    await t.pump();
+    expect(find.text('Fetching your mail'), findsOneWidget);
+    await told('No new mail');
+    expect(app.mailbox.news, isNull);
+
+    // An answer that comes once Settings is closed is said on the screen
+    // in front.
+    await t.tap(check);
+    await t.pump();
+    await t.pageBack();
+    await t.pumpAndSettle();
+    await told('No new mail');
+    expect(find.text('Check now'), findsNothing);
+
+    // A thread's bar has no fetch button either.
     await t.tap(find.text('Fake friend'));
     await t.pumpAndSettle();
-    await t.tap(find.byTooltip('Fetch my mail'));
-    await t.pump();
-    expect(f.length, 2);
-    expect(waiting, findsOneWidget);
-    await t.pumpAndSettle();
-    await t.pump(FakeNode.fetchAnswerAfter);
-    await t.pump();
-    await t.pumpAndSettle();
-    expect(find.text('No new mail'), findsOneWidget);
-    expect(find.byTooltip('Fetch my mail'), findsOneWidget);
-    await t.pumpAndSettle();
-    await t.pump(const Duration(seconds: 5));
-    await t.pumpAndSettle();
+    expect(find.byIcon(Icons.move_to_inbox), findsNothing);
     await t.pageBack();
     await t.pumpAndSettle();
-    expect(find.text('No new mail'), findsNothing);
 
-    // News that comes while a screen without the button is in front is
-    // said once that screen closes.
-    await t.tap(find.byType(PopupMenuButton<Widget Function()>));
-    await t.pumpAndSettle();
-    await t.tap(find.text('Settings'));
-    await t.pumpAndSettle();
-    await app.session.sending.fetchAnswered(f.last.sent, nothingNew: true);
-    await t.pumpAndSettle();
-    expect(find.text('No new mail'), findsNothing);
-    await t.pageBack();
-    await t.pumpAndSettle();
-    expect(find.text('No new mail'), findsOneWidget);
-    expect(app.session.sending.fetchNews, isNull);
-    await t.pump(const Duration(seconds: 5));
-    await t.pumpAndSettle();
-
-    // The home itself: its mail is in its inbox, so no button. (Leaving
-    // the home before is the home tests', as it waits on the clock.)
+    // At the home its mail comes through its inbox: nothing to check.
     await app.me.setHome(null);
     await app.mailbox.makeHome(app.session.address!);
     await t.pump();
     expect(app.mailbox.atHome, isTrue);
-    expect(find.byTooltip('Fetch my mail'), findsNothing);
+    await settings();
+    await shown(find.text('Home node'));
+    expect(check, findsNothing);
 
     await t.pumpWidget(const SizedBox());
     await app.session.disconnect();
@@ -1825,7 +1838,10 @@ void main() {
       'does', (t) async {
     final app = await model(t);
     await t.runAsync(
-      () => app.contacts.add(PersonCard(List.filled(32, 5), null, 1, 'Olena')),
+      () => app.contacts.add(
+        PersonCard(List.filled(32, 5), null, 1, 'Olena'),
+        arrived: app.now(),
+      ),
     );
     await app.connectFake();
     final f = app.fakeNode!;
@@ -2746,9 +2762,34 @@ void main() {
     await done(t, app, ble);
   });
 
-  testWidgets('the fetch button waits until a timeout or a give-back', (
-    t,
-  ) async {
+  testWidgets('Check now held off by a fetch to another node says what it '
+      'waits for', (t) async {
+    final app = await model(t);
+    await app.me.setHome(
+      Address(Position.fromDegrees(50.5, 30.5), [9, 9, 9, 9, 9, 9]),
+    );
+    // A home being tried, not yet taken by a node.
+    final tried = Address(Position.fromDegrees(50.6, 30.6), [8, 8, 8, 8, 8, 8]);
+    app.session.file.outbox.add(
+      OutFetch(tried, Uint8List(40), at: app.now(), sent: 1),
+    );
+    await t.pumpWidget(MaterialApp(home: SettingsScreen(app)));
+    await t.pump();
+    final check = find.widgetWithText(OutlinedButton, 'Check now');
+    await t.scrollUntilVisible(
+      check,
+      100,
+      scrollable: find.byType(Scrollable).first,
+    );
+    await t.pumpAndSettle();
+    expect(t.widget<OutlinedButton>(check).onPressed, isNull);
+    expect(find.text('Waiting to ask ID 080808080808'), findsOneWidget);
+    await t.pumpWidget(const SizedBox());
+    app.disposeWithNode();
+  });
+
+  testWidgets('Check now: off while a fetch waits for its node, with the '
+      'wait for the answer, and a fetch given back for no way told', (t) async {
     var clock = DateTime.utc(2026, 11, 6);
     final app = AppModel(
       sodium: sodium,
@@ -2760,68 +2801,68 @@ void main() {
     await t.runAsync(app.load);
     // A home whose answers never come back: the fake holds no key.
     app.fakeNode = FakeNode(now: app.now, sodium: sodium, app: app.me.identity);
-    await t.pumpWidget(BarkApp(app));
     await app.me.setHome(
       Address(Position.fromDegrees(50.5, 30.5), [9, 9, 9, 9, 9, 9]),
     );
     await app.connectFake();
+    await t.pumpWidget(MaterialApp(home: SettingsScreen(app)));
     await t.pump();
-    final idle = find.byTooltip('Fetch my mail');
-    final waiting = find.byTooltip(
+    final check = find.widgetWithText(OutlinedButton, 'Check now');
+    await t.scrollUntilVisible(
+      check,
+      100,
+      scrollable: find.byType(Scrollable).first,
+    );
+    await t.pumpAndSettle();
+    bool offered() => t.widget<OutlinedButton>(check).onPressed != null;
+    final waiting = find.textContaining(
       RegExp('^Waiting for your home node to answer'),
     );
 
-    // Taken, and never answered: the wait ends at its bound.
-    await t.tap(idle);
+    // Taken: the wait for its answer, at most its bound.
+    await t.tap(check);
     await t.pump();
     await t.pump(const Duration(seconds: 1));
-    expect(waiting, findsOneWidget);
-    expect(find.byTooltip(RegExp(r'31:5\d at most$')), findsOneWidget);
-    clock = clock.add(Sending.fetchAnswerWait);
-    await t.pump(const Duration(seconds: 1));
-    expect(idle, findsOneWidget);
+    expect(find.textContaining(RegExp(r'31:5\d at most$')), findsOneWidget);
+    // A taken fetch holds no second back: the person may check again.
+    expect(offered(), isTrue);
 
     // The fake gives every third message it takes back busy: it goes
-    // again by itself, so the fetch still waits.
-    await t.tap(idle);
-    await t.pump();
-    clock = clock.add(Sending.fetchAnswerWait);
+    // again by itself, and until its node takes it nothing more is
+    // offered.
+    await t.tap(check);
     await t.pump(const Duration(seconds: 1));
-    await t.tap(idle);
+    await t.tap(check);
     await t.pump();
-    expect(waiting, findsOneWidget);
     await t.pump(FakeNode.handOver);
     await t.pump();
     final fetches = app.session.file.outbox.whereType<OutFetch>();
     expect(fetches.last.state, OutState.givenBack);
     expect(fetches.last.why, Why.busy);
-    // Its wait for an answer counts from the take that is to come.
-    expect(find.byTooltip('Your fetch waits to be sent'), findsOneWidget);
-
-    // Given back for no way, it waits no more, and the news says why.
-    // Taken again once its wait is over: its wait for an answer starts.
+    expect(find.text('Waiting to ask your home'), findsOneWidget);
+    expect(offered(), isFalse);
     for (var i = 0; i < 60 && fetches.last.state != OutState.taken; i++) {
       clock = clock.add(const Duration(seconds: 1));
       await t.pump(const Duration(seconds: 1));
     }
     expect(fetches.last.state, OutState.taken);
     expect(waiting, findsOneWidget);
-    clock = clock.add(Sending.fetchAnswerWait);
-    await t.pump(const Duration(seconds: 1));
+    expect(offered(), isTrue);
+
+    // Given back for no way: the person who asked is told.
     app.fakeNode!.noWayFor = (dst, _) => hex(dst.id) == hex(app.me.home!.id);
-    await t.tap(idle);
+    await t.tap(check);
     final news = find.text('No way found to your home');
     // Within the turn waits of the writes the fake answers not ready.
     for (var i = 0; i < 60 && !fetches.last.noWay; i++) {
       await t.pump(const Duration(seconds: 1));
     }
     expect(fetches.last.noWay, isTrue);
-    // After the lines said before it, each for a few seconds.
     for (var i = 0; i < 40 && news.evaluate().isEmpty; i++) {
       await t.pump(const Duration(seconds: 1));
     }
     expect(news, findsOneWidget);
-    expect(idle, findsOneWidget);
+    expect(offered(), isTrue);
 
     await t.pumpWidget(const SizedBox());
     await app.session.disconnect();

@@ -1231,9 +1231,14 @@ void main() {
         expect(ble.connects, isNot(contains(strong)));
         final log = [for (final l in app.session.log) l.text];
         expect(log.where((l) => l.contains('kept its bond')), hasLength(1));
-        // The person forgets it in the phone's settings.
+        // The person forgets it in the phone's settings; the phone keeps to
+        // the weaker node until it leaves its reach.
         ble.bonds.remove(strong);
         async.elapse(lookRound * 4);
+        expect(app.links.bondKept, isNull);
+        expect(ble.connects.last, weak);
+        ble.inReach.remove(weak);
+        async.elapse(lookRound * 2);
         expect(app.links.bondKept, isNull);
         expect(ble.connects.last, strong);
         expect(ble.bonds, isEmpty);
@@ -1813,9 +1818,9 @@ void main() {
         async.flushMicrotasks();
         app.me.setHome(home);
         String? told;
-        app.mailbox.fetchNow().then((t) => told = t);
+        app.mailbox.checkNow().then((t) => told = t);
         async.flushMicrotasks();
-        expect(told, startsWith('The fetch waits for a node'));
+        expect(told, startsWith('Waiting for a node to ask your home'));
         expect(app.me.fetchQueued, isTrue);
         expect(app.session.file.outbox, isEmpty);
         app.session.file.setStopped(false);
@@ -2182,32 +2187,47 @@ void main() {
       });
     });
 
-    test('no move while something is in flight: a fetch awaited keeps the '
-        'phone until it is answered', () {
+    test('a fetch awaiting its answer does not keep the phone from its '
+        'home; one not taken is dropped there, not sent', () {
       run((async, app, ble) {
         ble.inReach.remove(home);
         async.elapse(round);
         expect(app.links.linkDevice, near);
         final s = app.session;
-        final fetch = OutFetch(
+        OutFetch fetch(int sent) => OutFetch(
           Address(Position.fromDegrees(50, 30), FakeNode.id),
           Uint8List(40),
           at: s.now(),
-          sent: 1,
+          sent: sent,
         );
-        s.sending.queue(fetch);
+        final taken = fetch(1);
+        s.sending.queue(taken);
         async.elapse(const Duration(seconds: 1));
-        expect(fetch.state, OutState.taken);
-        expect(s.sending.fetchWaiting, fetch);
-        expect(app.links.settled, isFalse);
+        expect(taken.state, OutState.taken);
+        expect(s.sending.fetchWaiting, taken);
+        expect(app.links.settled, isTrue);
         ble.inReach.add(home);
         async.elapse(lookAround);
-        expect(ble.connects, [near]);
-        expect(app.links.linkDevice, near);
-        s.sending.fetchAnswered(1, nothingNew: true);
-        expect(app.links.settled, isTrue);
-        async.elapse(lookAround);
         expect(ble.connects, [near, home]);
+        expect(app.links.linkDevice, home);
+
+        // Away from both, a fetch waits for a node; the home's link drops
+        // it, as the mail comes through Inbox there.
+        ble.inReach.removeAll({home, near, strong});
+        ble.drop(home);
+        async.elapse(const Duration(seconds: 6));
+        final untaken = fetch(2);
+        s.sending.queue(untaken);
+        async.flushMicrotasks();
+        expect(s.sending.fetchUntaken, untaken);
+        ble.inReach.add(home);
+        async.elapse(lookRound);
+        expect(app.links.linkDevice, home);
+        expect(s.file.outbox, isNot(contains(untaken)));
+        expect(
+          s.log.map((l) => l.text),
+          contains(contains('dropped, a needless fetch')),
+        );
       });
     });
 

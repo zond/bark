@@ -37,6 +37,9 @@ Situation at({
   String? home,
   List<NodeRecord> nodes = const [],
   LinkNow? link,
+  String? guest,
+  int guestMissed = 0,
+  String? left,
   bool linking = false,
   bool radio = true,
   bool stopped = false,
@@ -53,6 +56,9 @@ Situation at({
   home: home,
   nodes: nodes,
   link: link,
+  guest: guest,
+  guestMissed: guestMissed,
+  left: left,
   linking: linking,
   radio: radio,
   stopped: stopped,
@@ -95,7 +101,7 @@ void main() {
       expect(chooseNode(heard, paired: {'mine'})?.name, 'mine');
       // From a guest's link at a public node, the paired node is higher.
       expect(chooseNode(heard, paired: {'mine'}, on: 'b')?.name, 'mine');
-      // Not heard: the strongest public node, unless a link is up.
+      // Not heard: the strongest public node, unless the phone is on one.
       expect(chooseNode([n('a', -40)], paired: {'mine'})?.name, 'a');
       expect(chooseNode([n('a', -40)], paired: {'mine'}, on: 'b'), isNull);
     });
@@ -193,33 +199,36 @@ void main() {
         n('a', -30),
       ];
       const paired = {'home', 'mine', 'other'};
+      FoundNode? on(Iterable<FoundNode> heard, String node) =>
+          chooseNode(heard, home: 'home', paired: paired, on: node);
       // From a paired node, up to the home.
-      expect(
-        chooseNode(heard, home: 'home', paired: paired, on: 'mine')?.name,
-        'home',
-      );
+      expect(on(heard, 'mine')?.name, 'home');
       // Never sideways to another paired node, however strong.
-      expect(
-        chooseNode(heard.skip(1), home: 'home', paired: paired, on: 'mine'),
-        isNull,
-      );
-      // On the home, nothing is higher.
-      expect(
-        chooseNode(heard, home: 'home', paired: paired, on: 'home'),
-        isNull,
-      );
+      expect(on(heard.skip(1), 'mine'), isNull);
+      // On the home, nothing is higher: the home, as heard.
+      expect(on(heard, 'home')?.name, 'home');
       // A weak home is not worth the link in use.
-      expect(
-        chooseNode(
-          [n('home', -95, public: false)],
-          home: 'home',
-          paired: paired,
-          on: 'mine',
-        ),
-        isNull,
-      );
+      expect(on([n('home', -95, public: false)], 'mine'), isNull);
       // From a guest's link, never sideways to another public node.
       expect(chooseNode([n('b', -30)], on: 'a'), isNull);
+    });
+
+    test('between a guest\'s errands, the public node of the last until it '
+        'is given up', () {
+      final heard = [n('a', -50), n('b', -47)];
+      expect(chooseNode(heard, on: 'a')?.name, 'a');
+      // Heard weak or not at all: no other public node.
+      expect(chooseNode([n('a', weakDbm - 1), n('b', -47)], on: 'a'), isNull);
+      expect(chooseNode(heard.skip(1), on: 'a'), isNull);
+      // A paired node is higher.
+      expect(
+        chooseNode(
+          [...heard, n('mine', -80, public: false)],
+          paired: {'mine'},
+          on: 'a',
+        )?.name,
+        'mine',
+      );
     });
 
     test('no public node heard: none', () {
@@ -487,6 +496,45 @@ void main() {
       'Errand(cafe)',
     ),
     (
+      'between errands, the node of the last heard usable, another 3 dB '
+          'stronger: the node of the last',
+      at(guest: 'a', heard: [h('a', -50), h('b', -47)]),
+      'Errand(a)',
+    ),
+    (
+      'between errands, the node of the last not heard in a round: no '
+          'errand elsewhere',
+      at(guest: 'a', heard: [h('b', -47)]),
+      'Wait(10 s)',
+    ),
+    (
+      'between errands, the node of the last missed in this round too: '
+          'given up, the strongest',
+      at(guest: 'a', guestMissed: 1, heard: [h('b', -47)]),
+      'Errand(b)',
+    ),
+    (
+      'the node given up heard the strongest: another',
+      at(left: 'a', heard: [h('a', -40), h('b', -60)]),
+      'Errand(b)',
+    ),
+    (
+      'the node given up heard alone: it',
+      at(left: 'a', heard: [h('a', -40)]),
+      'Errand(a)',
+    ),
+    (
+      'between errands, the home heard: the home',
+      at(
+        home: 'home',
+        nodes: [paired('home')],
+        missed: 1,
+        guest: 'a',
+        heard: [h('a', -50), h('home', -80, public: false)],
+      ),
+      'Connect(home)',
+    ),
+    (
       'a public node read a minute ago: due',
       at(nodes: [read('cafe', guestCheck)], heard: [h('cafe', -50)]),
       'Errand(cafe)',
@@ -673,6 +721,24 @@ void main() {
         ),
         isFalse,
       );
+    });
+
+    test('a round that does not hear the guest\'s node usable misses it', () {
+      expect(missesGuest(at(guest: 'a', heard: [h('a', -50)])), isFalse);
+      expect(missesGuest(at(guest: 'a', heard: [h('b', -50)])), isTrue);
+      expect(missesGuest(at(guest: 'a', heard: [h('a', weakDbm - 1)])), isTrue);
+      // Heard well, but private now, or passed over since: as if not heard.
+      expect(
+        missesGuest(at(guest: 'a', heard: [h('a', -50, public: false)])),
+        isTrue,
+      );
+      expect(
+        missesGuest(at(nodes: [kept('a')], guest: 'a', heard: [h('a', -50)])),
+        isTrue,
+      );
+      // No guest's node, or no round.
+      expect(missesGuest(at(heard: [h('b', -50)])), isFalse);
+      expect(missesGuest(at(guest: 'a')), isFalse);
     });
 
     test('the paired nodes heard but passed over were heard too weakly', () {

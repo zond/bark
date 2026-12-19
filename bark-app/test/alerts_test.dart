@@ -99,6 +99,10 @@ class FakeNotifier implements Notifier {
   Future<bool> saveFile(String name, Uint8List bytes) async => false;
   @override
   Future<Uint8List?> openFile() async => null;
+  @override
+  Future<void> wakeIn(Duration? after) async {}
+  @override
+  void onWake(Future<void> Function() woken) {}
 }
 
 void main() {
