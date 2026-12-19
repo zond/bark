@@ -91,9 +91,10 @@ it names.
         in the simulator as built. Shown on a bench phone: the app fetching by itself
         as a guest, the home sending mail on, and the phone keeping to one public
         node; and on 2026-12-19, off the charger, the ten-minute check as a guest and
-        mail sent on, 12 of 12 texts read with the phone asleep and unplugged. Not yet
-        shown: the alarm's wake while paired and away from home, and the app's process
-        killed
+        mail sent on, 12 of 12 texts read with the phone asleep and unplugged; and on
+        2026-12-20 the app's process killed with the screen off, connected again 8 s
+        later, and the phone restarted, each fetching a text sent after with the app
+        not opened. Not yet shown: the alarm's wake while paired and away from home
   - [x] the sender told what became of a text (roadmap D316,
         `docs/arrival-confirmation-2026-12-18.md`): arrived, or the recipient not
         there after ten minutes. Simulated over 32 runs: 85 % of a district's
@@ -200,10 +201,9 @@ Each row is open; what is open comes first.
   before staging again and the spaced tries are tested on the host only
   (two rail soaks of 200 rounds and three installs of a 599 888 B image passed,
   2026-12-16).
-- D315: the alarm's wake while paired and away from home, and the app's process
-  killed; the rest is shown on a bench phone off the charger, 2026-12-19.
-- D318: "No path found" on a phone's screen, which the boards tell a laptop; other
-  phones than a Pixel, and whether their Bluetooth chips match the signal
+- D315: the alarm's wake while paired and away from home; the rest is shown on a
+  bench phone, 2026-12-20.
+- D318: other phones than a Pixel, and whether their Bluetooth chips match the signal
   themselves; the watch's cost to the battery.
 - D311: the app's word on a memory chip that fails while the node runs; the fault at
   boot is shown (D309).
