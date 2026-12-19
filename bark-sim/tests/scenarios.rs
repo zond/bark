@@ -1491,3 +1491,91 @@ fn the_anchor_named_by_its_sleepy_node_is_silenced_and_back() {
     assert!(installs("A") && installs("C"), "A and C install");
     assert!(!trace.contains("(S): seek image"), "S takes no image");
 }
+
+/// A sleepy node's texts set the notify bit (spec "Notices"): each delivered one brings
+/// its sender an arrived notice, in its window at its anchor, and none of
+/// the protocol's rules on notices is broken.
+#[test]
+fn a_sleepy_sender_is_told_its_texts_arrived() {
+    let mut sc = Scenario::new("notices", 1, 3600.0)
+        .point("A", RoleSpec::Relay, 0.0, 0.0)
+        .point("LA", RoleSpec::Leaf, 50.0, 0.0)
+        .point("B", RoleSpec::Relay, 400.0, 0.0)
+        .link("A", "LA", -80.0)
+        .link("A", "B", -80.0);
+    sc.settle_s = 390.0;
+    sc.traffic.push(TrafficSpec::Periodic {
+        from: "LA".into(),
+        to: "B".into(),
+        interval_s: 120.0,
+        start_s: Some(600.0),
+        payload_bytes: 40,
+    });
+    let mut sim = Sim::new(&sc).expect("builds");
+    sim.run();
+    let s = sim.summary();
+    let n = s.app.notices.as_ref().expect("texts set the notify bit");
+    assert!(n.delivered >= 10, "{}", s.table());
+    assert_eq!(n.arrived_told, n.delivered, "{}", s.table());
+    assert_eq!(
+        n.passed[0], n.at_origin[0],
+        "each passed once, to the sender"
+    );
+    assert!(n.arrived_delay_s[2].is_some_and(|d| d <= 600.0), "{n:?}");
+    assert_eq!((n.not_there_told, n.not_there_delivered), (0, 0));
+    assert_eq!(
+        (n.arrived_undelivered, n.told_again, n.out_of_order),
+        (0, 0, 0)
+    );
+    assert!(n.frames >= n.at_origin[0] && n.acks >= n.at_origin[0]);
+    assert!(n.airtime_share > 0.0);
+}
+
+/// A relay's texts to a sleepy node away for good: its anchor drops each
+/// it holds at the delivery TTL, and the sender is told it was not there
+/// (spec "Delivery queue", "Notices").
+#[test]
+fn a_sender_is_told_a_text_was_not_there() {
+    let mut sc = Scenario::new("not-there", 1, 3600.0)
+        .point("A", RoleSpec::Relay, 0.0, 0.0)
+        .point("B", RoleSpec::Relay, 400.0, 0.0)
+        .point("LB", RoleSpec::Leaf, 450.0, 0.0)
+        .link("A", "B", -80.0)
+        .link("B", "LB", -80.0);
+    sc.settle_s = 390.0;
+    // Away from just after the settle time to past the end.
+    sc.absent = bark_sim::scenario::Absent {
+        share: 1.0,
+        within_s: 1.0,
+        for_s: [10_000.0, 10_000.0],
+    };
+    sc.traffic.push(TrafficSpec::Periodic {
+        from: "A".into(),
+        to: "LB".into(),
+        interval_s: 300.0,
+        start_s: Some(900.0),
+        payload_bytes: 40,
+    });
+    let mut sim = Sim::new(&sc).expect("builds");
+    sim.run();
+    let s = sim.summary();
+    let n = s.app.notices.as_ref().expect("texts set the notify bit");
+    assert_eq!(s.app.delivered, 0, "{}", s.table());
+    // Each dropped at the TTL is told; one sent once the node has gone
+    // from its anchor's table comes back to the sender as no way.
+    assert!(n.not_there_told >= 3, "{}", s.table());
+    assert_eq!(
+        n.not_there_told,
+        s.app.lost_dropped.queue_expired,
+        "{}",
+        s.table()
+    );
+    assert!(
+        n.not_there_delay_s[1].is_some_and(|d| (600.0..700.0).contains(&d)),
+        "{n:?}"
+    );
+    assert_eq!(
+        (n.at_origin[0], n.arrived_undelivered, n.out_of_order),
+        (0, 0, 0)
+    );
+}

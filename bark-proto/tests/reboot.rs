@@ -96,6 +96,7 @@ fn load(
                 h.command(
                     s,
                     AppCommand::Send {
+                        notify: false,
                         dst_pos,
                         dst_id,
                         payload: &payload,
@@ -246,6 +247,7 @@ fn a_message_held_for_a_dark_node_is_put_back_after_the_reboot() {
     h.command(
         s,
         AppCommand::Send {
+            notify: false,
             dst_pos,
             dst_id: dark,
             payload,
@@ -327,6 +329,7 @@ fn ack_lost_at_the_close() -> (Harness<Node>, MsgId) {
     h.command(
         p,
         AppCommand::Send {
+            notify: false,
             dst_pos,
             dst_id,
             payload,

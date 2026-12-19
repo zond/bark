@@ -45,13 +45,13 @@ fn queue(r: &mut Node, now: Instant, dst: Position, tag: u8, hops: u32) -> MsgId
 
 /// [`queue`], carrying `payload`.
 fn queue_payload(r: &mut Node, now: Instant, dst: Position, payload: &[u8], hops: u32) -> MsgId {
-    let m = Message::new(dst, NOBODY, payload);
+    let m = Message::new(dst, NOBODY, payload, false);
     let parent = Some((NodeId::from_u64(7), Channel::new(6).unwrap()));
     let at = r.record_place().expect("a record's place");
     r.records
         .put(at, Record::new(m.id(), parent, (hops, 0), now));
     let out = r.onward(m, (hops, 0));
-    assert!(r.push_forward(out, 0, now));
+    assert!(r.push_forward(out, 0, now, &mut |_| {}));
     m.id()
 }
 
@@ -312,6 +312,7 @@ fn offer_full(
     use crate::wire::{Ack, Data, Outcome, MAX_PAYLOAD};
     let payload = [from as u8; MAX_PAYLOAD];
     let d = Data {
+        notify: false,
         wrong: 0,
         sender_home: Channel::new(5).unwrap(),
         dst_hop: r.id(),

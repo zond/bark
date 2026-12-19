@@ -73,7 +73,7 @@ class MessageFile {
   /// and [reactionsUsed]. The messages' own forms are [Outgoing.toJson]
   /// and [Received.toJson], which an identity file carries too
   /// ([Messages]).
-  static const version = 6;
+  static const version = 7;
 
   /// Each message's number in the file.
   final _keys = Expando<int>();

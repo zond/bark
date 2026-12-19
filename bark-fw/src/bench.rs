@@ -27,6 +27,7 @@ use bark_driver::{tcxo, Clock, Driver, Outgoing, Ready, Request};
 use bark_fw_logic::bench::{parse, Command, Power, LINE};
 use bark_fw_logic::given_back::why_text;
 use bark_fw_logic::line::Line;
+use bark_fw_logic::notices::kind_text;
 use bark_node::sender::Sender;
 use bark_proto::radio::{time_on_air, Channel, MIN_PREAMBLE_SYMBOLS, SYMBOL_TIME};
 use bark_proto::wire::{BENCH_FIRST, FORMAT, MAX_PAYLOAD};
@@ -116,6 +117,7 @@ struct Asked {
 
 #[derive(Clone, Copy)]
 struct Message {
+    notify: bool,
     dst_pos: Position,
     dst_id: NodeId,
     len: usize,
@@ -362,7 +364,12 @@ fn execute(line: &str) -> Then {
     ASKED.lock(|a| {
         let mut a = a.borrow_mut();
         match command {
-            Command::Send { to, at, payload } => {
+            Command::Send {
+                to,
+                at,
+                payload,
+                notify,
+            } => {
                 // Held in RAM, so lost to a reset before the core takes
                 // it: said, so that no command goes unanswered.
                 if a.message.is_some() {
@@ -373,6 +380,7 @@ fn execute(line: &str) -> Then {
                 let mut bytes = [0; MAX_PAYLOAD];
                 let len = payload.write(&mut bytes);
                 a.message = Some(Message {
+                    notify,
                     dst_pos: at,
                     dst_id: to,
                     len,
@@ -589,6 +597,7 @@ impl<A: bark_driver::App> bark_driver::App for App<A> {
                 dst_pos: t.dst_pos,
                 dst_id: t.dst_id,
                 len: t.len,
+                notify: t.notify,
                 tag: Sender::Bench.tag(),
             })
         })
@@ -612,6 +621,13 @@ impl<A: bark_driver::App> bark_driver::App for App<A> {
                     msg_id.wire().0,
                     why_text(*why),
                     wait.as_micros() / 1000
+                );
+            }
+            AppEvent::Notice { msg_id, kind, tag } if Sender::of(*tag) == Sender::Bench => {
+                log::info!(
+                    "bench: notice id={:08x} kind={}",
+                    msg_id.wire().0,
+                    kind_text(*kind)
                 );
             }
             _ => self.inner.message(event),

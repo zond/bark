@@ -6,7 +6,7 @@ use std::time::Duration;
 
 use bark_app_layer::card::{self, Card};
 use bark_link::Clock;
-use bark_proto::{Why, WireId};
+use bark_proto::{NoticeKind, Why, WireId};
 
 use crate::link::{id_text, Error, Result, Transport};
 use crate::person::{self, hex, Contact, Opened};
@@ -31,9 +31,20 @@ fn given_back(g: &bark_link::GivenBack) -> String {
     format!("given_back {} wait_s {} why {why}", msg(g.msg_id), g.wait_s)
 }
 
+/// The line for a notice of a message this phone sent (spec "Sending",
+/// Notices): it arrived at its node, or its node did not take it.
+fn notice(n: &bark_link::Notice) -> String {
+    let kind = match n.kind {
+        NoticeKind::Arrived => "arrived",
+        NoticeKind::NotThere => "not-there",
+    };
+    format!("notice {} {kind}", msg(n.msg_id))
+}
+
 /// Sends `text` to the contact `to` through the node `sel` names: to where
 /// the app would send it with nobody asked ([`Contact::destination`]), in
-/// as many messages as it takes. A line to `say` for each message as the
+/// as many messages as it takes, each a part of a person's text and so
+/// with its notify bit set. A line to `say` for each message as the
 /// node takes it, so that the parts that went are told when a later one
 /// fails.
 #[allow(clippy::too_many_arguments)]
@@ -65,7 +76,7 @@ pub fn send<T: Transport>(
     // before the node takes a message, so that no `sent` is used twice.
     state.save()?;
     for (k, (payload, sent)) in sealed.iter().enumerate() {
-        let id = phone::send(&mut l, dst, payload).map_err(|e| match k {
+        let id = phone::send(&mut l, dst, payload, true).map_err(|e| match k {
             0 => e,
             _ => Error::Other(format!(
                 "part {} of {} not sent ({e}); those above went, and sending the text again sends them again",
@@ -140,8 +151,9 @@ fn told(state: &State, id: WireId, o: &Opened) -> String {
 /// Reads every message waiting for this person at the node `sel` names,
 /// opens it and keeps what it says, then confirms it; as a guest, it
 /// keeps the ID of the last it kept from the node and writes it first
-/// (spec "Receiving", "Public nodes"). A line for each, and one for a
-/// message the node gave back.
+/// (spec "Receiving", "Public nodes"). A line for each, one for a message
+/// the node gave back, and one for each notice of a message sent, newest
+/// first.
 pub fn inbox<T: Transport>(
     t: &mut T,
     state: &mut State,
@@ -155,6 +167,7 @@ pub fn inbox<T: Transport>(
     if let Some(g) = phone::given_back(&mut l)? {
         lines.push(given_back(&g));
     }
+    lines.extend(phone::notices(&mut l)?.iter().map(|n| notice(&n)));
     let mut keep = |state: &mut State, id: WireId, payload: &[u8]| -> Result<()> {
         let State { me, contacts, .. } = &mut *state;
         let me = me.as_ref().expect("made as the link came up");
@@ -372,6 +385,8 @@ mod tests {
         let sent = radio.nodes[0].borrow().sent.clone();
         assert_eq!(sent.len(), 1);
         let v = bark_link::Send::decode(&sent[0]).unwrap();
+        // A person's text sets the notify bit (spec "Sending", Notices).
+        assert!(v.notify);
         assert_eq!(v.dst_id, NodeId::from_u64(0xfa4e_0000_0003));
         assert_eq!(Form::of(v.payload), Ok(Form::Introduction));
         let f = friend();
@@ -592,6 +607,36 @@ mod tests {
         .unwrap();
         let lines = inbox(&mut radio, &mut state, &sel("01"), SCAN_TIME, CLOCK).unwrap();
         assert_eq!(lines, ["inbox empty"]);
+    }
+
+    /// Each notice of a message sent shows, newest first, after the
+    /// message given back.
+    #[test]
+    fn notices_show_newest_first() {
+        let (mut radio, mut state) = at_node();
+        {
+            let mut n = radio.nodes[0].borrow_mut();
+            n.given_back = Some(bark_link::GivenBack {
+                msg_id: WireId(0x42),
+                wait_s: 0,
+                why: Why::NoWay,
+            });
+            for (id, kind) in [(0x41, NoticeKind::NotThere), (0x43, NoticeKind::Arrived)] {
+                n.notices.told(bark_link::Notice {
+                    msg_id: WireId(id),
+                    kind,
+                });
+            }
+        }
+        let lines = inbox(&mut radio, &mut state, &sel("01"), SCAN_TIME, CLOCK).unwrap();
+        assert_eq!(
+            lines,
+            [
+                "given_back 00000042 wait_s 0 why no-way",
+                "notice 00000043 arrived",
+                "notice 00000041 not-there",
+            ]
+        );
     }
 
     #[test]

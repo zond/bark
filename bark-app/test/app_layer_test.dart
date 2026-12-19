@@ -96,7 +96,7 @@ void main() {
       Header(
         m['greater'] as bool,
         m['sent'] as int,
-        Address.parse(m['address'] as String),
+        address: Address.parse(m['address'] as String),
       ),
       [TextRecord(m['text'] as String)],
     );
@@ -104,7 +104,7 @@ void main() {
     final ab = SivKeys.pair(s, bob.identity, alice.pair.secretKey);
     final payload = sealBox(ab, tag(bob, home), plain);
     expect(hex(payload), m['payload']);
-    expect(payload[0], 0x20);
+    expect(payload[0], 0x30);
     expect(payload[1], at('bob')['recipient_home']);
     final ba = SivKeys.pair(s, alice.identity, bob.pair.secretKey);
     final (hd, rs) = readPlain(openBox(ba, h(m, 'payload')));
@@ -138,6 +138,61 @@ void main() {
       );
     }
     expect(utf8.encode(at('box_kiss')['reaction'] as String).length, 35);
+  });
+
+  // "bits 2 to 4: the attempt, `(flags >> 2) & 7`, 0 to 7, 0 when first
+  // sent; the others zero" (spec "The payload", Plaintext).
+  test('the attempt: bits 2 to 4 of the flags, as the Rust side', () {
+    final m = at('box_attempt');
+    final ab = SivKeys.pair(s, bob.identity, alice.pair.secretKey);
+    final plain = openBox(ab, h(m, 'payload'));
+    expect(hex(plain), m['plaintext']);
+    final (hd, rs) = readPlain(plain);
+    expect((hd.sent, hd.attempt), (m['sent'], m['attempt']));
+    expect((rs.single as TextRecord).text, m['text']);
+    final again = Header(hd.greater, hd.sent, attempt: hd.attempt);
+    expect(
+      hex(writePlain(again, [TextRecord(m['text'] as String)])),
+      m['plaintext'],
+    );
+    // The first send of the same text: the same `sent` and words.
+    expect(readPlain(h(at('box_utf8'), 'plaintext')).$1.attempt, 0);
+    expect(hd.sent, at('box_utf8')['sent']);
+    expect(
+      () => writePlain(Header(false, 7, attempt: 8), [const TextRecord('x')]),
+      throwsA(isA<BadPayload>()),
+    );
+    for (final bit in [5, 6, 7]) {
+      expect(
+        () => readPlain([1 << bit, 0, 0, 0, 7, 1, 0x78]),
+        throwsA(isA<BadPayload>()),
+      );
+    }
+  });
+
+  // "bit 0: an address follows" beside the attempt: a text sent again
+  // that carries the address it is written from (spec "The payload",
+  // Sent again).
+  test('sent again with an address: bit 0 and the attempt, as the Rust '
+      'side', () {
+    final m = at('box_attempt_address');
+    final ab = SivKeys.pair(s, bob.identity, alice.pair.secretKey);
+    final plain = openBox(ab, h(m, 'payload'));
+    expect(hex(plain), m['plaintext']);
+    expect(plain[0], anyOf(0x0d, 0x0f));
+    final (hd, rs) = readPlain(plain);
+    expect((hd.sent, hd.attempt), (m['sent'], m['attempt']));
+    expect(hex(hd.address!.encode()), m['address']);
+    expect((rs.single as TextRecord).text, m['text']);
+    expect(
+      hex(
+        writePlain(
+          Header(hd.greater, hd.sent, address: away, attempt: hd.attempt),
+          [TextRecord(m['text'] as String)],
+        ),
+      ),
+      m['plaintext'],
+    );
   });
 
   test('a reaction is one character, and last', () {
@@ -434,7 +489,10 @@ void main() {
       expect(h(m, 'payload').length, summaryLen);
       final o = openSummary(s, alice.mailbox, round, h(m, 'payload'))!;
       expect((o.items, o.remaining, o.nothingNew), (items, 0, items == 0));
-      expect((o.owner, o.outcome, o.newest), (true, null, m['newest'] ?? 2));
+      expect(
+        (o.owner, o.outcome, o.newest),
+        (true, null, m['newest'] ?? formatVersion),
+      );
       expect(openSummary(s, alice.mailbox, round + 1, h(m, 'payload')), isNull);
       expect(openSummary(s, bob.mailbox, round, h(m, 'payload')), isNull);
       final flipped = h(m, 'payload')..[summaryLen - 1] ^= 1;
@@ -443,7 +501,10 @@ void main() {
   });
 
   test('a summary whose newest version is 15, reserved, is dropped', () {
-    expect(RoundSummary.decode(const RoundSummary(1, 0).encode()).newest, 2);
+    expect(
+      RoundSummary.decode(const RoundSummary(1, 0).encode()).newest,
+      formatVersion,
+    );
     expect(
       () => RoundSummary.decode(const RoundSummary(1, 0, newest: 15).encode()),
       throwsA(isA<BadPayload>()),

@@ -5,9 +5,9 @@
 (() => {
 // What the pictures' labels say, in the page's language.
 const T = {
-  en: { relay: 'relay', sleepy: 'sleepy node', paired: 'paired', open: 'public node', guests: 'guests', place: 'the place', dead: 'dead end', home: 'your home', you: 'you', friend: 'a friend', version: 'new version' },
-  sv: { relay: 'relä', sleepy: 'sömnig nod', paired: 'parkopplad', open: 'publik nod', guests: 'gäster', place: 'platsen', dead: 'återvändsgränd', home: 'ditt hem', you: 'du', friend: 'en vän', version: 'ny version' },
-  uk: { relay: 'ретранслятор', sleepy: 'сонний вузол', paired: 'спарений', open: 'публічний вузол', guests: 'гості', place: 'місце', dead: 'глухий кут', home: 'ваш дім', you: 'ви', friend: 'друг', version: 'нова версія' },
+  en: { relay: 'relay', sleepy: 'pocket node', paired: 'paired', open: 'public node', guests: 'guests', place: 'the place', dead: 'dead end', home: 'your home', you: 'you', friend: 'a friend', version: 'new version' },
+  sv: { relay: 'relä', sleepy: 'ficknod', paired: 'parkopplad', open: 'publik nod', guests: 'gäster', place: 'platsen', dead: 'återvändsgränd', home: 'ditt hem', you: 'du', friend: 'en vän', version: 'ny version' },
+  uk: { relay: 'ретранслятор', sleepy: 'кишеньковий вузол', paired: 'спарений', open: 'публічний вузол', guests: 'гості', place: 'місце', dead: 'глухий кут', home: 'ваш дім', you: 'ви', friend: 'друг', version: 'нова версія' },
 }[document.documentElement.lang];
 const RED = '#c62828', GREY = '#777', PALE = '#c4c4c4', LINK = '#e2e2e2';
 const HOP = .6, ACK = .3, STEP = HOP + ACK;

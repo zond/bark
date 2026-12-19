@@ -235,11 +235,16 @@ class AppLocalizationsUk extends AppLocalizations {
       'вузол не чує жодного іншого, надішлемо, щойно почує';
 
   @override
-  String get sentNoWay => 'шляху туди не знайдено';
+  String get sentNoPath => 'шляху не знайдено';
 
   @override
   String sentPartsSent(int taken, int total) {
     return 'надіслано $taken з $total';
+  }
+
+  @override
+  String sentPartsArrived(int arrived, int total) {
+    return 'дійшло $arrived з $total';
   }
 
   @override
@@ -256,7 +261,20 @@ class AppLocalizationsUk extends AppLocalizations {
 
   @override
   String get sentTakenHelp =>
-      'Вузол отримав його й передає далі. Мережа не каже, чи воно дійде: якщо вузол одержувача вимкнено або перенесено, воно може не дійти ніколи. Воно повернеться, якщо шляху туди не знайдено.';
+      'Вузол отримав його й передає далі. Дві галочки означають, що воно дійшло до вузла одержувача. Одна галочка не означає, що воно загубилося: ця звістка повертається не завжди. Воно повернеться, якщо шляху туди не знайдено.';
+
+  @override
+  String get sentArrived => 'дійшло до вузла одержувача';
+
+  @override
+  String get sentArrivedHome => 'дійшло до дому одержувача';
+
+  @override
+  String get sentArrivedHelp =>
+      'Вузол одержувача його прийняв; телефон одержувача отримає його, коли під\'єднається.';
+
+  @override
+  String get sentArrivedHomeHelp => 'Отримано домом';
 
   @override
   String get sentBusy => 'Мережа зайнята';
@@ -270,8 +288,26 @@ class AppLocalizationsUk extends AppLocalizations {
       'Вузол зараз не чує жодного іншого вузла. Застосунок сам надішле його знову, щойно вузол почує інший.';
 
   @override
-  String get sentNoWayHelp =>
-      'Мережа не знайшла шляху до адреси: можливо, вузол одержувача вимкнено, адреса застаріла або вузли поруч із вами відрізані від решти мережі. «Надіслати знову» пробує ще раз, як нове повідомлення; «Скасувати» видаляє його.';
+  String get sentNoPathHelp =>
+      'Мережа не знайшла шляху до вузла одержувача. Маршрути змінюються.';
+
+  @override
+  String get sentNoPathAgainHelp =>
+      '«Надіслати знову» пробує ще раз; одержувач не побачить його двічі.';
+
+  @override
+  String get sentNotFound => 'одержувача не знайдено';
+
+  @override
+  String get sentNotFoundHelp =>
+      'Вузол одержувача його не взяв: можливо, вузол вимкнено або він деінде. Іноді повідомлення все ж доходить іншим шляхом.';
+
+  @override
+  String get sentNotFoundAgainHelp =>
+      'Спробуйте пізніше через «Надіслати знову»; одержувач не побачить його двічі.';
+
+  @override
+  String get sentAgainNoMore => 'Надіслано стільки разів, скільки можна';
 
   @override
   String get sentRefusedHelp =>
@@ -793,6 +829,10 @@ class AppLocalizationsUk extends AppLocalizations {
   }
 
   @override
+  String get threadTheirAppOld =>
+      'Їхній застосунок надто старий, щоб читати ваші повідомлення. Ви зможете писати, коли його оновлять.';
+
+  @override
   String get name => 'Ім\'я';
 
   @override
@@ -856,8 +896,7 @@ class AppLocalizationsUk extends AppLocalizations {
   String get threadSendAgain => 'Надіслати знову';
 
   @override
-  String get threadTakenMark =>
-      'Надіслано в мережу; вона не каже, чи воно дійде';
+  String get threadTakenMark => 'Надіслано в мережу';
 
   @override
   String threadReactionSeen(String name) {
@@ -906,6 +945,10 @@ class AppLocalizationsUk extends AppLocalizations {
   }
 
   @override
+  String get sendTheirAppOld =>
+      'їхній застосунок надто старий, щоб його прочитати';
+
+  @override
   String sendTooLong(int count, int max) {
     String _temp0 = intl.Intl.pluralLogic(
       count,
@@ -922,23 +965,28 @@ class AppLocalizationsUk extends AppLocalizations {
   String get sendCharTooLong => 'символ задовгий для надсилання';
 
   @override
-  String sendTextNoWay(String name) {
-    return 'Шляху до контакту $name не знайдено: ваше повідомлення не дійшло.';
+  String sendTextNoPath(String name) {
+    return 'Ваше повідомлення до контакту $name не знайшло шляху.';
   }
 
   @override
-  String sendReactionNoWay(String emoji, String name) {
-    return 'Ваша реакція $emoji не дійшла: шляху до контакту $name не знайдено.';
+  String sendTextNotFound(String name) {
+    return 'Ваше повідомлення не знайшло контакт $name.';
   }
 
   @override
-  String sendCardNoWay(String name) {
-    return 'Шляху до контакту $name не знайдено: ваша картка не дійшла.';
+  String sendReactionNoPath(String emoji, String name) {
+    return 'Ваша реакція $emoji не знайшла шляху до контакту $name.';
   }
 
   @override
-  String sendHomeNoWay(String name) {
-    return 'Дім, який ви дали контакту $name, не дійшов: шляху туди не знайдено.';
+  String sendCardNoPath(String name) {
+    return 'Ваша картка не знайшла шляху до контакту $name.';
+  }
+
+  @override
+  String sendHomeNoPath(String name) {
+    return 'Дім, який ви дали контакту $name, не знайшов до нього шляху.';
   }
 
   @override
@@ -2491,12 +2539,12 @@ class AppLocalizationsUk extends AppLocalizations {
   }
 
   @override
-  String homeNoWay(String node) {
+  String homeNoPath(String node) {
     return 'Шляху до вузла $node не знайдено. Нічого не змінилося.';
   }
 
   @override
-  String get mailboxFetchNoWay => 'Шляху до вашого дому не знайдено';
+  String get mailboxFetchNoPath => 'Шляху до вашого дому не знайдено';
 
   @override
   String homeAsking(String node) {
@@ -2612,15 +2660,14 @@ class AppLocalizationsUk extends AppLocalizations {
   String get mailboxAtHome => 'Удома пошта приходить сама';
 
   @override
-  String get mailboxStillWaiting =>
-      'Ще чекаємо, щоб надіслати попередню перевірку';
+  String get mailboxStillWaiting => 'Ще чекаємо на відповідь';
 
   @override
   String get mailboxNoPlace =>
       'Цей вузол ще не має місця, тож пошта не зможе сюди повернутися';
 
   @override
-  String get mailboxFetching => 'Забираємо вашу пошту';
+  String get mailboxFetching => 'Запитуємо пошту у вашого дому';
 
   @override
   String get mailboxNotConnected => 'Немає підключення до вузла';

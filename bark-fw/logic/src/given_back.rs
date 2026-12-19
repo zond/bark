@@ -176,19 +176,25 @@ impl<const N: usize> GivenBacks<N> {
         }
     }
 
-    /// The core gave back a message sent with `tag`: the phone to tell,
-    /// or `None` for a tag no pairing and no guest's link holds, one whose
-    /// pairing or link has ended, or the node's own.
-    pub fn give_back(&mut self, tag: u8, given: Given) -> Option<To> {
+    /// The phone whose messages are sent with `tag`, or `None` for a tag
+    /// no pairing and no guest's link holds, one whose pairing or link has
+    /// ended, or the node's own.
+    pub fn whose(&self, tag: u8) -> Option<To> {
         let held = |p: &Phone| p.tag == Some(tag);
-        let to = match self.records.iter().position(held) {
-            Some(i) => To::Record(i),
-            None => To::Guest(
-                self.guests
-                    .iter()
-                    .position(|g| g.as_ref().is_some_and(held))?,
-            ),
-        };
+        match self.records.iter().position(held) {
+            Some(i) => Some(To::Record(i)),
+            None => self
+                .guests
+                .iter()
+                .position(|g| g.as_ref().is_some_and(held))
+                .map(To::Guest),
+        }
+    }
+
+    /// The core gave back a message sent with `tag`: the phone to tell
+    /// ([`GivenBacks::whose`]).
+    pub fn give_back(&mut self, tag: u8, given: Given) -> Option<To> {
+        let to = self.whose(tag)?;
         let phone = match to {
             To::Record(i) => Some(&mut self.records[i]),
             To::Guest(slot) => self.guests[slot].as_mut(),

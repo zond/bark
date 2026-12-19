@@ -1,15 +1,17 @@
-//! The messages a node holds, kept across a reboot into a new image and put
-//! back where they were (spec "Updates over the mesh"): one slot per
-//! [`Held`] message.
+//! The messages and notices a node holds, kept across a reboot into a new
+//! image and put back where they were (spec "Updates over the mesh"): one
+//! slot per [`Held`].
 //!
 //! A slot is a flash page written once. The message's ID, stored with it,
 //! checks the destination and payload, a CRC-8 checks the rest, so a slot
 //! a power cut tore fails one of them. The long ID the node knows the
-//! message by is computed again from the message ([`Held::msg_id`]).
+//! message by is computed again from the message ([`Held::msg_id`]). A
+//! notice keeps the long ID of the message it tells of where a message
+//! keeps its destination node.
 
 use bark_proto::tables::delivery::{DELIVERY_QUEUE, INBOX};
 use bark_proto::tables::send_queue::{HOP_SLOTS, SEND_QUEUE};
-use bark_proto::wire::MAX_PAYLOAD;
+use bark_proto::wire::{NoticeKind, MAX_PAYLOAD};
 use bark_proto::{Channel, Duration, Held, HeldAt, Instant, MsgId, Node, NodeId, Position, WireId};
 
 /// Bytes of a slot: a program page of the external flash (ZD25WQ16B
@@ -32,10 +34,13 @@ const LEN: usize = 0;
 const AT: usize = LEN + 1;
 const ID: usize = AT + 1;
 const POS: usize = ID + 4;
+/// A message's destination node; a notice's message, its long ID.
 const DST: usize = POS + Position::WIRE_LEN;
 const HOPS: usize = DST + NodeId::LEN;
+const _: () = assert!(NodeId::LEN == MsgId::LEN);
 /// The count in three bytes, big-endian: the most it can be
-/// ([`bark_proto::wire::MAX_HOPS`]) takes 21 bits.
+/// ([`bark_proto::wire::MAX_HOPS`]) takes 21 bits, and what the slot keeps
+/// ([`FORM_SHIFT`]) the high two, as the page has no byte left.
 const WRONG: usize = HOPS + 3;
 /// A forward's parent, the neighbour a delivery waits for, or the sleepy
 /// parent a return is for; never two.
@@ -46,7 +51,7 @@ const MORE: usize = NODE + NodeId::LEN;
 const PAYLOAD: usize = MORE + 2;
 const CHECK: usize = PAYLOAD + MAX_PAYLOAD;
 const _: () = assert!(CHECK < SLOT_LEN);
-const _: () = assert!(bark_proto::wire::MAX_HOPS < 1 << 24);
+const _: () = assert!(bark_proto::wire::MAX_HOPS < 1 << FORM_SHIFT);
 
 const OWN: u8 = 0;
 const FORWARD: u8 = 1;
@@ -56,9 +61,17 @@ const FLUSHED: u8 = 4;
 /// A delivery that returns to the sleepy parent in `NODE`.
 const RETURN: u8 = 8;
 
+/// What it is, in the count's high two bits: a message with its notify bit
+/// clear or set (spec "Notices"), or an arrived or a not-there notice.
+const FORM_SHIFT: u32 = 22;
+const PLAIN: u8 = 0;
+const NOTIFY: u8 = 1;
+const ARRIVED: u8 = 2;
+const NOT_THERE: u8 = 3;
+
 /// The page's layout, in `AT`'s high four bits; a page of another layout
 /// is not taken. Raised by a change to the page.
-const LAYOUT: u8 = 1;
+const LAYOUT: u8 = 2;
 const LAYOUT_SHIFT: u32 = 4;
 
 /// An age in whole seconds, rounded up so that nothing kept is taken as
@@ -74,10 +87,11 @@ fn age_of(b: &[u8]) -> Duration {
 }
 
 /// CRC-8 with the polynomial x⁸ + x² + x + 1 of what the ID does not
-/// cover: where it was, its counts, the node and the rest.
+/// cover in full: where it was and what it is, the destination or the
+/// notice's message, its counts, the node and the rest.
 fn check(s: &[u8; SLOT_LEN]) -> u8 {
     let mut c = 0u8;
-    for &b in core::iter::once(&s[AT]).chain(&s[HOPS..PAYLOAD]) {
+    for &b in core::iter::once(&s[AT]).chain(&s[DST..PAYLOAD]) {
         c ^= b;
         for _ in 0..8 {
             c = if c & 0x80 != 0 { c << 1 ^ 0x07 } else { c << 1 };
@@ -95,8 +109,15 @@ pub fn encode(m: &Held<'_>) -> Option<[u8; SLOT_LEN]> {
     s[LEN] = m.payload.len() as u8;
     s[ID..POS].copy_from_slice(&m.msg_id().wire().0.to_be_bytes());
     s[POS..DST].copy_from_slice(&m.dst_pos.encode());
-    s[DST..HOPS].copy_from_slice(&m.dst_id.0);
-    s[HOPS..WRONG].copy_from_slice(&m.hops.to_be_bytes()[1..]);
+    let (form, dst) = match m.notice {
+        Some((NoticeKind::Arrived, of)) => (ARRIVED, of.to_bytes()),
+        Some((NoticeKind::NotThere, of)) => (NOT_THERE, of.to_bytes()),
+        None if m.notify => (NOTIFY, m.dst_id.0),
+        None => (PLAIN, m.dst_id.0),
+    };
+    s[DST..HOPS].copy_from_slice(&dst);
+    let count = m.hops | u32::from(form) << FORM_SHIFT;
+    s[HOPS..WRONG].copy_from_slice(&count.to_be_bytes()[1..]);
     s[WRONG] = m.wrong;
     let (at, node, more) = match m.at {
         HeldAt::Own { tag } => (OWN, NodeId::NONE, [tag, 0]),
@@ -139,8 +160,8 @@ pub fn erased(s: &[u8; SLOT_LEN]) -> bool {
     s.iter().all(|&b| b == 0xFF)
 }
 
-/// The message a slot keeps: `None` for an erased slot and one that fails
-/// its check.
+/// The message or notice a slot keeps: `None` for an erased slot and one
+/// that fails its check.
 pub fn decode(s: &[u8; SLOT_LEN]) -> Option<Held<'_>> {
     let len = usize::from(s[LEN]);
     if len > MAX_PAYLOAD || s[CHECK] != check(s) || s[AT] >> LAYOUT_SHIFT != LAYOUT {
@@ -177,12 +198,21 @@ pub fn decode(s: &[u8; SLOT_LEN]) -> Option<Held<'_>> {
         },
         _ => HeldAt::Inbox { age: age_of(more) },
     };
+    let count = u32::from_be_bytes([0, s[HOPS], s[HOPS + 1], s[HOPS + 2]]);
+    let notice = |kind| Some((kind, MsgId::from_bytes(dst)));
+    let (notify, notice, dst_id) = match (count >> FORM_SHIFT) as u8 {
+        PLAIN => (false, None, NodeId(dst)),
+        NOTIFY => (true, None, NodeId(dst)),
+        ARRIVED => (false, notice(NoticeKind::Arrived), NodeId::NONE),
+        _ => (false, notice(NoticeKind::NotThere), NodeId::NONE),
+    };
     let m = Held {
+        notify,
+        notice,
         dst_pos: Position::decode(&pos),
-        dst_id: NodeId(dst),
+        dst_id,
         payload: &s[PAYLOAD..PAYLOAD + len],
-        hops: u32::from_be_bytes([0, s[HOPS], s[HOPS + 1], s[HOPS + 2]])
-            .min(bark_proto::wire::MAX_HOPS),
+        hops: (count & ((1 << FORM_SHIFT) - 1)).min(bark_proto::wire::MAX_HOPS),
         wrong: s[WRONG],
         at,
     };
@@ -283,6 +313,8 @@ mod tests {
         let dst_pos = Position::from_degrees(50.45, 30.52);
         let dst_id = NodeId([1, 2, 3, 4, 5, 6]);
         Held {
+            notify: false,
+            notice: None,
             wrong: 9,
             dst_pos,
             dst_id,
@@ -332,23 +364,72 @@ mod tests {
             },
         ];
         for payload in [&b""[..], b"a text", &[7; MAX_PAYLOAD]] {
-            for at in ats {
-                let m = held(payload, at);
+            for (at, notify) in ats.into_iter().flat_map(|at| [(at, false), (at, true)]) {
+                let m = Held {
+                    notify,
+                    ..held(payload, at)
+                };
                 let s = encode(&m).expect("fits");
                 let back = match at {
                     // Kept to 18 h, which is past any delivery TTL.
-                    HeldAt::Inbox { .. } => held(
-                        payload,
-                        HeldAt::Inbox {
+                    HeldAt::Inbox { .. } => Held {
+                        at: HeldAt::Inbox {
                             age: Duration::from_secs(65_535),
                         },
-                    ),
+                        ..m
+                    },
                     _ => m,
                 };
                 assert_eq!(decode(&s), Some(back));
             }
         }
         assert!(encode(&held(&[0; MAX_PAYLOAD + 1], HeldAt::Own { tag: 3 })).is_none());
+        // The highest count beside what the slot keeps, in the same bytes.
+        let most = Held {
+            notify: true,
+            hops: bark_proto::wire::MAX_HOPS,
+            ..held(b"far", HeldAt::Own { tag: 3 })
+        };
+        assert_eq!(decode(&encode(&most).unwrap()), Some(most));
+    }
+
+    /// A notice queued to send or held for a sleepy parent keeps its kind
+    /// and the message it tells of (spec "Notices").
+    #[test]
+    fn a_slot_keeps_a_notice() {
+        let of = MsgId::of(Position::default(), NodeId([3; 6]), b"told of");
+        let ats = [
+            HeldAt::Forward {
+                parent: None,
+                place: 0,
+            },
+            HeldAt::Return {
+                parent: NodeId([6; 6]),
+                age: Duration::from_secs(30),
+                flushed: true,
+            },
+        ];
+        for kind in [NoticeKind::Arrived, NoticeKind::NotThere] {
+            for at in ats {
+                let m = Held {
+                    dst_pos: Position::default(),
+                    dst_id: NodeId::NONE,
+                    payload: &[],
+                    notify: false,
+                    notice: Some((kind, of)),
+                    hops: 0,
+                    wrong: 0,
+                    at,
+                };
+                let s = encode(&m).expect("fits");
+                assert_eq!(decode(&s), Some(m));
+                assert_eq!(decode(&s).unwrap().msg_id(), of.notice(kind));
+                // The message it tells of is checked.
+                let mut torn = s;
+                torn[DST + 5] ^= 1;
+                assert_eq!(decode(&torn), None);
+            }
+        }
     }
 
     #[test]
@@ -374,14 +455,16 @@ mod tests {
         assert!(!erased(&torn), "a torn slot does not end the slots");
     }
 
-    /// A page of another layout is not taken.
+    /// A page of another layout is not taken: the layout has the high four
+    /// bits of `AT`, so that fourteen more layouts can follow before the
+    /// erased value, 15.
     #[test]
     fn a_page_of_another_layout_is_not_taken() {
         let m = held(b"a text", HeldAt::Own { tag: 9 });
         let mut s = encode(&m).unwrap();
-        assert_eq!(s[AT] >> LAYOUT_SHIFT, LAYOUT);
-        for layout in [LAYOUT - 1, LAYOUT + 1] {
-            s[AT] = OWN | layout << LAYOUT_SHIFT;
+        assert_eq!(s[AT] >> 4, LAYOUT);
+        for layout in (0..16).filter(|&l| l != LAYOUT) {
+            s[AT] = OWN | layout << 4;
             s[CHECK] = check(&s);
             assert_eq!(decode(&s), None, "layout {layout}");
         }

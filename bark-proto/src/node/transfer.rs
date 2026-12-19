@@ -288,11 +288,24 @@ pub(crate) struct Take {
     /// known only on arrival, since that hand-over then ends
     /// (spec "Receiving DATA", case 5).
     pub(crate) returned: bool,
+    /// The place it takes, which it holds until the reply has gone or
+    /// been given up (spec "The ACK").
+    pub(crate) holds: Option<Promised>,
+}
+
+/// Where a DATA a reply takes holds its place meanwhile.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Promised {
+    /// The regular room of the send queue.
+    Regular,
+    /// The delivery queue.
+    Delivery,
 }
 
 impl Take {
-    /// What `d` gives to take; `returned` as for [`Take::returned`].
-    pub(crate) fn of(d: &Data<'_>, returned: bool) -> Take {
+    /// What `d` gives to take; `returned` and `holds` as for
+    /// [`Take::returned`] and [`Take::holds`].
+    pub(crate) fn of(d: &Data<'_>, returned: bool, holds: Option<Promised>) -> Take {
         Take {
             message: Message::of(d),
             from: d.src_hop,
@@ -300,6 +313,7 @@ impl Take {
             hops: d.hops,
             wrong: d.wrong,
             returned,
+            holds,
         }
     }
 
@@ -307,6 +321,7 @@ impl Take {
     pub(crate) fn data(&self, me: NodeId) -> Data<'_> {
         Data {
             sender_home: self.home,
+            notify: self.message.notify(),
             dst_hop: me,
             src_hop: self.from,
             dst_pos: self.message.dst_pos(),
@@ -484,6 +499,12 @@ impl Replies {
         self.owed.iter().filter_map(Owed::taken)
     }
 
+    /// Whether an owed reply takes a DATA into `room`, whose place it holds
+    /// meanwhile (spec "The ACK").
+    pub(crate) fn holds(&self, room: Promised) -> bool {
+        self.owed.and_then(|o| o.takes).and_then(|t| t.holds) == Some(room)
+    }
+
     /// The reply to start sending now; asked only while
     /// the radio is free.
     pub(crate) fn due(&mut self, now: Instant) -> Option<Owed> {
@@ -539,7 +560,7 @@ mod tests {
         use crate::position::Position;
         use crate::radio::MIN_PREAMBLE_SYMBOLS;
         use crate::tables::send_queue::Kind;
-        let message = Message::new(Position::default(), NodeId::NONE, &id.to_be_bytes());
+        let message = Message::new(Position::default(), NodeId::NONE, &id.to_be_bytes(), false);
         let out = Outgoing::new(
             message,
             1,
@@ -897,6 +918,7 @@ mod tests {
             hops: out.hops,
             wrong: out.wrong,
             returned: false,
+            holds: Some(Promised::Regular),
         };
         let mut a = Replies::new();
         a.owe(

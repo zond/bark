@@ -12,7 +12,7 @@ use trouble_host::att::AttErrorCode;
 
 use super::state::{
     notify, notify_one, Followed, From, Notify, Request, ADVERTISE, ANSWERING, ASKING, LINK,
-    NEIGHBOURS, PUBLISHED, READ_LEN, REQUEST, TOLD,
+    NEIGHBOURS, NOTICES, PUBLISHED, READ_LEN, REQUEST, TOLD,
 };
 use super::LINKS;
 
@@ -147,6 +147,40 @@ pub fn given_back(tag: u8, given: Given) {
     }
 }
 
+/// The node's side: a notice of a phone's message ended here, for the
+/// phone its `tag` names, as a give-back is ([`given_back`]): put first in
+/// that phone's Notices, which is notified (spec "Phone link", Notices).
+pub fn notice(tag: u8, notice: bark_link::Notice) {
+    let to = LINK.lock(|l| {
+        let l = l.borrow();
+        let to = l.given_back.whose(tag);
+        if let Some(to) = to {
+            NOTICES.lock(|n| n.borrow_mut().told(to, notice));
+        }
+        match to {
+            Some(To::Record(i)) => l.slots_of(i).next(),
+            Some(To::Guest(slot)) => Some(slot),
+            None => {
+                log::info!(
+                    "ble: notice id={:08x} tag={}: no pairing or guest's link holds the tag; dropped",
+                    notice.msg_id.0,
+                    tag
+                );
+                None
+            }
+        }
+    });
+    if let Some(slot) = to {
+        notify_one(
+            slot,
+            Notify {
+                notices: true,
+                ..Notify::default()
+            },
+        );
+    }
+}
+
 /// The node's side: a neighbour told its status, for every paired phone
 /// (spec "Phone link", Ask).
 pub fn told_status(answer: bark_link::Answer) {
@@ -207,18 +241,26 @@ pub fn waiting<R>(f: impl FnOnce(From, &Request) -> R) -> Option<R> {
 }
 
 /// The node's side: take the phone's message if one waits, as `f` hands
-/// it to the core with the tag of its sender (`bark_fw_logic::given_back`).
-pub fn take_send<R>(f: impl FnOnce(Position, NodeId, &[u8], u8) -> R) -> Option<R> {
+/// it to the core with its notify bit and the tag of its
+/// sender (`bark_fw_logic::given_back`).
+pub fn take_send<R>(f: impl FnOnce(Position, NodeId, &[u8], bool, u8) -> R) -> Option<R> {
     let from = waiting(|from, _| from)?;
     let tag = LINK.lock(|l| l.borrow_mut().given_back.tag(from.slot, from.record))?;
     take_request(|_, r| match r {
         Request::Send {
+            notify,
             dst_pos,
             dst_id,
             len,
             payload,
         } => Some((
-            f(*dst_pos, *dst_id, &payload[..usize::from(*len)], tag),
+            f(
+                *dst_pos,
+                *dst_id,
+                &payload[..usize::from(*len)],
+                *notify,
+                tag,
+            ),
             true,
         )),
         _ => None,
@@ -343,12 +385,14 @@ pub fn records_changed() {
     });
     let (was, renumbered) = LINK.lock(|l| {
         let mut l = l.borrow_mut();
-        // A message given back to a record's phone is not a new record's.
+        // A message given back to a record's phone, or a notice, is not a
+        // new record's.
         let l = &mut *l;
         let mut renumbered = false;
         for (i, (was, now)) in l.numbers.iter().zip(numbers).enumerate() {
             if *was != now {
                 l.given_back.record_changed(i);
+                NOTICES.lock(|n| n.borrow_mut().record_changed(i));
                 renumbered = true;
             }
         }

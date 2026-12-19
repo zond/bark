@@ -106,6 +106,7 @@ fn send(h: &mut Harness<Node>, from: usize, to: usize, text: &[u8]) -> MsgId {
     h.command(
         from,
         AppCommand::Send {
+            notify: false,
             dst_pos,
             dst_id,
             payload: text,
@@ -296,10 +297,12 @@ fn a_relay_whose_battery_is_low_flushes_and_turns_sleepy() {
             }));
         }
         power(&mut h, r, false);
-        // Long enough for S, out of R's reach, to give R up for O: in a
-        // widened watch, or at the latest in the listen after the widest.
-        h.run_for(secs(2200));
+        // Long enough for S, out of R's reach, to give R up for O, in a
+        // widened watch, and short of the delivery TTL, which would drop
+        // the message R holds for S.
+        h.run_for(secs(450));
         assert!(!h.nodes[r].core.leaving());
+        assert!(h.nodes[r].core.delivery_queue().any(|(m, _)| m == id));
         low(&mut h, r);
         assert!(h.run_until(h.now + secs(60), |h| h.nodes[r].core.sleepy()));
         assert_eq!(traced(&h, r, Trace::BatteryLow), 1);

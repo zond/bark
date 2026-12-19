@@ -42,12 +42,35 @@ proptest! {
     }
 
     #[test]
-    fn send_round_trips(dst_pos in pos(), dst_id in id(), payload in payload()) {
-        let s = Send { dst_pos, dst_id, payload: &payload };
+    fn send_round_trips(notify: bool, dst_pos in pos(), dst_id in id(), payload in payload()) {
+        let s = Send { notify, dst_pos, dst_id, payload: &payload };
         let mut b = [0; Send::MAX_LEN];
         let n = s.encode(&mut b);
         prop_assert_eq!(n, Send::HEADER + payload.len());
         prop_assert_eq!(Send::decode(&b[..n]), Ok(s));
+        // The notify bit is not the message's: its ID is the same either way.
+        prop_assert_eq!(Send { notify: !notify, ..s }.msg_id(), s.msg_id());
+    }
+
+    #[test]
+    fn notices_round_trip(told in proptest::collection::vec((any::<u32>(), any::<bool>()), 0..=Notices::MAX)) {
+        let mut n = Notices::EMPTY;
+        let told: std::vec::Vec<_> = told
+            .into_iter()
+            .map(|(id, arrived)| Notice {
+                msg_id: WireId(id),
+                kind: if arrived { NoticeKind::Arrived } else { NoticeKind::NotThere },
+            })
+            .collect();
+        for t in &told {
+            n.told(*t);
+        }
+        let b = n.encode(value_room(ATT_MTU));
+        prop_assert_eq!(b.len(), told.len() * Notice::LEN);
+        let read = Notices::decode(b).unwrap();
+        prop_assert_eq!(read, n);
+        // Newest first.
+        prop_assert!(read.iter().eq(told.iter().rev().copied()));
     }
 
     #[test]
@@ -120,6 +143,7 @@ fn vectors() {
     assert_eq!(kyiv.encode(), [0x47, 0xc0, 0x49, 0x0a, 0xd9, 0xff, 0x80]);
     let to = NodeId([1, 2, 3, 4, 5, 6]);
     let send = Send {
+        notify: true,
         dst_pos: kyiv,
         dst_id: to,
         payload: b"hello",
@@ -129,10 +153,16 @@ fn vectors() {
     assert_eq!(
         &b[..n],
         [
-            0x47, 0xc0, 0x49, 0x0a, 0xd9, 0xff, 0x80, 1, 2, 3, 4, 5, 6, b'h', b'e', b'l', b'l',
+            1, 0x47, 0xc0, 0x49, 0x0a, 0xd9, 0xff, 0x80, 1, 2, 3, 4, 5, 6, b'h', b'e', b'l', b'l',
             b'o'
         ]
     );
+    let plain = Send {
+        notify: false,
+        ..send
+    };
+    assert_eq!(plain.encode(&mut b), n);
+    assert_eq!(b[0], 0);
     assert_eq!(send.msg_id(), MsgId::of(kyiv, to, b"hello").wire());
     assert_eq!(send.msg_id(), WireId(0x357b_6010));
 
@@ -165,6 +195,22 @@ fn vectors() {
         why: Why::Busy,
     };
     assert_eq!(given.encode(), [0x35, 0x7b, 0x60, 0x10, 0, 200, 0]);
+
+    // The message above arrived, after an older one was not there.
+    let mut notices = Notices::EMPTY;
+    assert_eq!(notices.encode(value_room(ATT_MTU)), []);
+    notices.told(Notice {
+        msg_id: WireId(0x0102_0304),
+        kind: NoticeKind::NotThere,
+    });
+    notices.told(Notice {
+        msg_id: WireId(0x357b_6010),
+        kind: NoticeKind::Arrived,
+    });
+    assert_eq!(
+        notices.encode(value_room(ATT_MTU)),
+        [0x35, 0x7b, 0x60, 0x10, 13, 1, 2, 3, 4, 14]
+    );
     for (why, code) in [(Why::NoNeighbour, 1), (Why::NoWay, 2)] {
         let given = GivenBack {
             msg_id: WireId(0x357b_6010),
@@ -182,7 +228,7 @@ fn vectors() {
         room: 3,
         faults: Faults { flash_fails: true },
     };
-    assert_eq!(node.encode(), [4, 4, 1, 2, 3, 4, 5, 6, 0, 0, 0, 7, 3, 1]);
+    assert_eq!(node.encode(), [5, 5, 1, 2, 3, 4, 5, 6, 0, 0, 0, 7, 3, 1]);
     // The faults' other bits are for later faults, and ignored.
     let mut later = node.encode();
     later[Node::LEN - 1] = 0xfe;
@@ -289,10 +335,11 @@ fn uuids_are_one_base_counted() {
         uuid::PUBLIC,
         uuid::ASK,
         uuid::PHONES,
+        uuid::NOTICES,
     ];
     // In the table's order, `000f` unused: the characteristic it was is
     // gone (roadmap D257).
-    let counted = (0x0001..=0x0011).filter(|&n| n != 0x000f);
+    let counted = (0x0001..=0x0012).filter(|&n| n != 0x000f);
     assert_eq!(all.len(), counted.clone().count());
     for (u, n) in all.into_iter().zip(counted) {
         assert_eq!(u & !(0xffff << 96), uuid::SERVICE & !(0xffff << 96));
@@ -307,8 +354,12 @@ fn uuids_are_one_base_counted() {
 
 #[test]
 fn writes_are_taken_only_whole() {
-    assert_eq!(Send::decode(&[0; 12]), Err(Malformed::Length));
-    assert!(Send::decode(&[0; 13]).is_ok());
+    assert_eq!(Send::decode(&[0; 13]), Err(Malformed::Length));
+    assert!(Send::decode(&[0; 14]).is_ok());
+    assert!(Send::decode(&[1; 14]).is_ok_and(|s| s.notify));
+    let mut asks_two = [0; 14];
+    asks_two[0] = 2;
+    assert_eq!(Send::decode(&asks_two), Err(Malformed::Value));
     assert!(Send::decode(&[0; Send::MAX_LEN]).is_ok());
     assert_eq!(
         Send::decode(&[0; Send::MAX_LEN + 1]),
@@ -449,6 +500,37 @@ fn versions_serve_each_other_when_each_meets_the_other_s_oldest() {
     );
 }
 
+/// Notices keeps the newest 48, and a notification carries the newest
+/// whole entries that fit: 4 in the 20 bytes of the default MTU, 48 in
+/// the 244 of the node's (spec "Sending", Notices).
+#[test]
+fn notices_keep_the_newest_and_a_notification_the_newest_that_fit() {
+    let notice = |i: u32| Notice {
+        msg_id: WireId(i),
+        kind: NoticeKind::Arrived,
+    };
+    let mut n = Notices::default();
+    assert!(n.is_empty());
+    assert_eq!(Notices::decode(&[]), Ok(n));
+    for i in 0..60 {
+        n.told(notice(i));
+    }
+    let ids = |n: &Notices| n.iter().map(|e| e.msg_id.0).collect::<std::vec::Vec<_>>();
+    assert_eq!(ids(&n), (12..60).rev().collect::<std::vec::Vec<_>>());
+    let all = n.encode(value_room(ATT_MTU));
+    assert_eq!(all.len(), 240);
+    let few = n.encode(value_room(DEFAULT_ATT_MTU));
+    assert_eq!(few.len(), 20);
+    assert_eq!(ids(&Notices::decode(few).unwrap()), [59, 58, 57, 56]);
+    // Not whole entries, too many, or a kind there is not.
+    assert_eq!(Notices::decode(&all[..21]), Err(Malformed::Length));
+    assert_eq!(Notices::decode(&[0; 245]), Err(Malformed::Length));
+    let mut b = [0, 0, 0, 1, 13];
+    assert!(Notices::decode(&b).is_ok());
+    b[4] = 15;
+    assert_eq!(Notices::decode(&b), Err(Malformed::Value));
+}
+
 #[test]
 fn every_value_fits_its_pdu() {
     assert_eq!(value_room(ATT_MTU), 244);
@@ -487,14 +569,14 @@ fn recipient_and_public_are_taken_whole() {
     // The tag, the versions and the person's name; a guest's, no name.
     let named = Recipient {
         tag: 0xab,
-        version: 4,
-        oldest: 4,
+        version: 5,
+        oldest: 5,
         name: phones::Name::new("Åsa".as_bytes()).unwrap(),
     };
     assert!(named.compatible());
     let mut b = [0; Recipient::MAX_LEN];
     let n = named.encode(&mut b);
-    assert_eq!(&b[..n], &[0xab, 4, 4, 0xc3, 0x85, b's', b'a']);
+    assert_eq!(&b[..n], &[0xab, 5, 5, 0xc3, 0x85, b's', b'a']);
     assert_eq!(Recipient::decode(&b[..n]), Ok(named));
     assert_eq!(
         Recipient::decode(&b[..3]).map(|r| r.name),

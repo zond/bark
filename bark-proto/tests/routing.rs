@@ -91,6 +91,7 @@ fn send(h: &mut Harness<Node>, from: usize, to: usize, text: &[u8]) -> MsgId {
     h.command(
         from,
         AppCommand::Send {
+            notify: false,
             dst_pos,
             dst_id,
             payload: text,
@@ -918,6 +919,7 @@ fn a_child_offered_the_message_again_by_a_parent_it_forgot_answers_seen() {
         h.command(
             from,
             AppCommand::Send {
+                notify: false,
                 dst_pos: pq,
                 dst_id: l,
                 payload: text,
@@ -1105,6 +1107,7 @@ fn a_return_does_not_go_back_and_forth() {
     h.command(
         p,
         AppCommand::Send {
+            notify: false,
             dst_pos,
             dst_id: NOBODY,
             payload: text,
@@ -1185,6 +1188,7 @@ fn a_split_met_again_merges() {
         h.command(
             from,
             AppCommand::Send {
+                notify: false,
                 dst_pos: pp,
                 dst_id: l,
                 payload: text,
@@ -1763,6 +1767,7 @@ fn a_relay_with_only_banned_neighbours_waits_for_the_ban() {
         h.command(
             from,
             AppCommand::Send {
+                notify: false,
                 dst_pos: pf,
                 dst_id: l,
                 payload: text,
@@ -1862,6 +1867,7 @@ fn a_relay_origin_alone_with_its_refuser_offers_once_a_told_wait() {
         h.command(
             from,
             AppCommand::Send {
+                notify: false,
                 dst_pos: pf,
                 dst_id: l,
                 payload: text,
@@ -2379,6 +2385,7 @@ fn replies_stay_within_the_reserve() {
         for (i, &s) in senders.iter().enumerate() {
             let text = k.to_be_bytes();
             let data = Data {
+                notify: false,
                 wrong: 0,
                 sender_home: ch(2 + (i % 11) as u8),
                 dst_hop: pf,
@@ -2780,6 +2787,7 @@ fn duty_budget_defers_forwarding_and_never_drops() {
         .filter_map(|(t, e)| match e {
             AppEvent::Message { msg_id, .. } => Some(t.since(sent_at[msg_id])),
             AppEvent::GivenBack { .. }
+            | AppEvent::Notice { .. }
             | AppEvent::Boot { .. }
             | AppEvent::Heard
             | AppEvent::Status { .. }
@@ -2793,6 +2801,7 @@ fn duty_budget_defers_forwarding_and_never_drops() {
         .filter_map(|(t, e)| match e {
             AppEvent::Message { msg_id, .. } => Some(t.since(taken_at[msg_id])),
             AppEvent::GivenBack { .. }
+            | AppEvent::Notice { .. }
             | AppEvent::Boot { .. }
             | AppEvent::Heard
             | AppEvent::Status { .. }
@@ -3180,6 +3189,7 @@ fn waiting_for_a_silent_parent_drops_the_return_at_its_third_failure() {
     h.command(
         p,
         AppCommand::Send {
+            notify: false,
             dst_pos,
             dst_id: NOBODY,
             payload: text,

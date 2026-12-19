@@ -1335,6 +1335,7 @@ fn a_skip_after_a_busy_check_is_for_what_held_it() {
     let send = |r: &mut Node, now: Instant| {
         let mut pending = Vec::new();
         let send = AppCommand::Send {
+            notify: false,
             dst_pos: far,
             dst_id: name(70),
             payload: b"held",

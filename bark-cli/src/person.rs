@@ -187,6 +187,8 @@ pub struct Contact {
     pub sent_mine: Option<Address>,
     /// Where they were last known, and when, as `sent`.
     pub place: Option<(Address, u32)>,
+    /// The newest `sent` of their messages opened here.
+    pub heard: Option<u32>,
 }
 
 impl Contact {
@@ -201,6 +203,7 @@ impl Contact {
             knows_mine: None,
             sent_mine: None,
             place: c.now.map(|n| (n.address, n.at)),
+            heard: None,
         })
     }
 
@@ -252,8 +255,9 @@ impl Contact {
         let place = self
             .place
             .map_or("- 0".into(), |(a, t)| format!("{} {t}", address_hex(&a)));
+        let heard = self.heard.map_or("-".into(), |h| h.to_string());
         format!(
-            "{}\t{}\t{}\t{}\t{}\t{}\t{place}",
+            "{}\t{}\t{}\t{}\t{}\t{}\t{place}\t{heard}",
             self.name.replace(['\t', '\n'], " "),
             hex(&self.card),
             u8::from(self.has_mine),
@@ -265,7 +269,7 @@ impl Contact {
 
     pub fn load(line: &str) -> Option<Contact> {
         let f: Vec<&str> = line.split('\t').collect();
-        let [name, card, has, ver, knows, sent, place] = f[..] else {
+        let [name, card, has, ver, knows, sent, place, heard] = f[..] else {
             return None;
         };
         let mut c = Contact::of_card(name, &unhex(card)?).ok()?;
@@ -275,6 +279,10 @@ impl Contact {
         c.sent_mine = address_of_hex(sent);
         let (a, t) = place.split_once(' ')?;
         c.place = address_of_hex(a).and_then(|a| Some((a, t.parse().ok()?)));
+        c.heard = match heard {
+            "-" => None,
+            h => Some(h.parse().ok()?),
+        };
         Some(c)
     }
 }
@@ -352,6 +360,7 @@ pub fn seal_text(
         let header = Header {
             greater: plain::greater(&keys.identity, &c.identity()),
             sent,
+            attempt: 0,
             address,
         };
         let mut buf = [0u8; MAX_PAYLOAD];
@@ -547,9 +556,15 @@ pub fn open(me: &Me, contacts: &mut Vec<Contact>, payload: &[u8]) -> Opened {
     c.has_mine = true;
     c.verified |= verified;
     c.knows_mine = c.sent_mine.or(c.knows_mine);
-    if let Some(a) = header.address {
+    // An address only from their newest message: one sent again keeps
+    // its old `sent` (spec "The payload", Sent again).
+    if let Some(a) = header
+        .address
+        .filter(|_| c.heard.is_none_or(|h| header.sent > h))
+    {
         c.place = Some((a, header.sent));
     }
+    c.heard = c.heard.max(Some(header.sent));
     // A home given is what the message is for; a text beside it is
     // shown by the app.
     if let Some(node) = home {
@@ -726,6 +741,7 @@ mod tests {
         let header = Header {
             greater: plain::greater(&friend.keys().identity, &me.keys().identity),
             sent: 50,
+            attempt: 0,
             address: Some(Address {
                 position: Position::from_degrees(1.0, 1.0),
                 node: NodeId::from_u64(0xdead),
@@ -753,6 +769,44 @@ mod tests {
         assert_eq!(contacts, before);
     }
 
+    /// An address is taken only from a message newer than any heard from
+    /// its sender: one sent again keeps its old `sent` (spec "The
+    /// payload", Sent again).
+    #[test]
+    fn an_address_only_from_a_newer_message() {
+        let me = person(1, "Me");
+        let friend = person(2, "Friend");
+        let mut contacts = vec![Contact::of_card("", &friend.card()).unwrap()];
+        contacts[0].verified = true;
+        contacts[0].has_mine = true;
+        let at = |node| Address {
+            position: Position::from_degrees(1.0, 1.0),
+            node: NodeId::from_u64(node),
+        };
+        let mut boxed = |sent, attempt, node| {
+            let header = Header {
+                greater: plain::greater(&friend.keys().identity, &me.keys().identity),
+                sent,
+                attempt,
+                address: Some(at(node)),
+            };
+            let text = Record::Text {
+                encoding: Encoding::Utf8,
+                part: None,
+                bytes: b"hi",
+            };
+            let p = sealed(&friend, &me, true, &header, &[text]);
+            assert!(matches!(open(&me, &mut contacts, &p), Opened::Text { .. }));
+            contacts[0].clone()
+        };
+        assert_eq!(boxed(5000, 0, 0xa).place, Some((at(0xa), 5000)));
+        // Sent again, older than the newest heard: its address is not taken.
+        assert_eq!(boxed(4000, 1, 0xb).place, Some((at(0xa), 5000)));
+        let c = boxed(6000, 0, 0xc);
+        assert_eq!((c.place, c.heard), (Some((at(0xc), 6000)), Some(6000)));
+        assert_eq!(Contact::load(&c.save()), Some(c));
+    }
+
     /// A message the direction check drops keeps nothing: not a card it
     /// carries.
     #[test]
@@ -766,6 +820,7 @@ mod tests {
         let header = Header {
             greater: plain::greater(&me.keys().identity, &friend.keys().identity),
             sent: 50,
+            attempt: 0,
             address: None,
         };
         let card = other.card();
@@ -794,6 +849,7 @@ mod tests {
         let header = Header {
             greater: plain::greater(&keys.identity, &me.keys().identity),
             sent: 7,
+            attempt: 0,
             address: None,
         };
         let mut buf = [0u8; MAX_PAYLOAD];

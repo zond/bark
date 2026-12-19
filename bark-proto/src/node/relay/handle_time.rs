@@ -133,6 +133,7 @@ impl Bench {
                 section: None,
             }),
             false => Packet::Data(Data {
+                notify: false,
                 wrong: 0,
                 sender_home: home,
                 dst_hop: self.relay.id(),
@@ -218,7 +219,7 @@ impl Bench {
             let mut payload = [0x5au8; MAX_PAYLOAD];
             payload[..4].copy_from_slice(&(0x8000_0000 | k).to_be_bytes());
             let far = b.far[k as usize % b.far.len()];
-            let message = Message::new(far, NodeId([9; 6]), &payload[..b.payload]);
+            let message = Message::new(far, NodeId([9; 6]), &payload[..b.payload], false);
             let r = &mut b.relay;
             let at = r
                 .records
@@ -234,7 +235,7 @@ impl Bench {
                 toward: 0,
                 ..template
             };
-            assert!(r.push_forward(out, place, b.now), "room");
+            assert!(r.push_forward(out, place, b.now, &mut |_| {}), "room");
         };
         while self.relay.queue.regular() < SEND_QUEUE {
             add(self, 0);

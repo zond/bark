@@ -127,7 +127,7 @@ class HomeSection extends StatelessWidget {
             t.waits
                 ? tr.homeAskWaits(nodeLabel(t.home.id))
                 : t.noWay
-                ? tr.homeNoWay(nodeLabel(t.home.id))
+                ? tr.homeNoPath(nodeLabel(t.home.id))
                 : t.over
                 ? tr.homeNoAnswer(nodeLabel(t.home.id))
                 : tr.homeAsking(nodeLabel(t.home.id)),

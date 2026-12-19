@@ -238,11 +238,16 @@ class AppLocalizationsSv extends AppLocalizations {
       'noden hör ingen annan, skickar när den gör det';
 
   @override
-  String get sentNoWay => 'hittade ingen väg dit';
+  String get sentNoPath => 'ingen väg hittades';
 
   @override
   String sentPartsSent(int taken, int total) {
     return '$taken av $total skickade';
+  }
+
+  @override
+  String sentPartsArrived(int arrived, int total) {
+    return '$arrived av $total framme';
   }
 
   @override
@@ -259,7 +264,20 @@ class AppLocalizationsSv extends AppLocalizations {
 
   @override
   String get sentTakenHelp =>
-      'Noden har det och skickar det vidare. Nätet säger inte om det kommer fram: är mottagarens nod avstängd eller flyttad kanske det aldrig gör det. Det kommer tillbaka om ingen väg dit hittas.';
+      'Noden har det och skickar det vidare. Två bockar visar att det nått mottagarens nod. En bock betyder inte att det gått förlorat: det beskedet kommer inte alltid tillbaka. Det kommer tillbaka om ingen väg dit hittas.';
+
+  @override
+  String get sentArrived => 'framme vid mottagarens nod';
+
+  @override
+  String get sentArrivedHome => 'framme vid mottagarens hem';
+
+  @override
+  String get sentArrivedHelp =>
+      'Mottagarens nod tog emot det; deras telefon får det när den ansluter.';
+
+  @override
+  String get sentArrivedHomeHelp => 'Mottaget av hem';
 
   @override
   String get sentBusy => 'Nätet är upptaget';
@@ -273,8 +291,26 @@ class AppLocalizationsSv extends AppLocalizations {
       'Noden hör ingen annan nod just nu. Appen skickar det igen av sig själv så fort noden hör en.';
 
   @override
-  String get sentNoWayHelp =>
-      'Nätet hittade ingen väg till adressen: mottagarens nod kan vara avstängd, adressen inaktuell, eller noderna nära dig avskurna från resten. Skicka igen försöker en gång till, som ett nytt meddelande; Avbryt tar bort det.';
+  String get sentNoPathHelp =>
+      'Nätet hittade ingen väg till mottagarens nod. Vägarna ändras.';
+
+  @override
+  String get sentNoPathAgainHelp =>
+      'Skicka igen försöker en gång till; mottagaren ser det inte två gånger.';
+
+  @override
+  String get sentNotFound => 'mottagaren hittades inte';
+
+  @override
+  String get sentNotFoundHelp =>
+      'Mottagarens nod tog inte emot det: den kan vara avstängd eller borta. Ibland nådde det fram en annan väg.';
+
+  @override
+  String get sentNotFoundAgainHelp =>
+      'Försök igen senare med Skicka igen; mottagaren ser det inte två gånger.';
+
+  @override
+  String get sentAgainNoMore => 'Skickat maximalt antal gånger';
 
   @override
   String get sentRefusedHelp =>
@@ -792,6 +828,10 @@ class AppLocalizationsSv extends AppLocalizations {
   }
 
   @override
+  String get threadTheirAppOld =>
+      'Deras app är för gammal för att läsa dina meddelanden. Du kan skriva när de har uppdaterat den.';
+
+  @override
   String get name => 'Namn';
 
   @override
@@ -851,8 +891,7 @@ class AppLocalizationsSv extends AppLocalizations {
   String get threadSendAgain => 'Skicka igen';
 
   @override
-  String get threadTakenMark =>
-      'Skickat ut i nätet, som inte säger om det kommer fram';
+  String get threadTakenMark => 'Skickat ut i nätet';
 
   @override
   String threadReactionSeen(String name) {
@@ -901,6 +940,9 @@ class AppLocalizationsSv extends AppLocalizations {
   }
 
   @override
+  String get sendTheirAppOld => 'deras app är för gammal för att läsa det';
+
+  @override
   String sendTooLong(int count, int max) {
     String _temp0 = intl.Intl.pluralLogic(
       count,
@@ -915,22 +957,27 @@ class AppLocalizationsSv extends AppLocalizations {
   String get sendCharTooLong => 'ett tecken är för långt för att skickas';
 
   @override
-  String sendTextNoWay(String name) {
-    return 'Ditt meddelande till $name hittade ingen väg dit.';
+  String sendTextNoPath(String name) {
+    return 'Ditt meddelande till $name hittade ingen väg.';
   }
 
   @override
-  String sendReactionNoWay(String emoji, String name) {
+  String sendTextNotFound(String name) {
+    return 'Ditt meddelande hittade inte $name.';
+  }
+
+  @override
+  String sendReactionNoPath(String emoji, String name) {
     return 'Din reaktion $emoji hittade ingen väg till $name.';
   }
 
   @override
-  String sendCardNoWay(String name) {
+  String sendCardNoPath(String name) {
     return 'Ditt kort hittade ingen väg till $name.';
   }
 
   @override
-  String sendHomeNoWay(String name) {
+  String sendHomeNoPath(String name) {
     return 'Hemmet du gav $name hittade ingen väg fram.';
   }
 
@@ -2478,12 +2525,12 @@ class AppLocalizationsSv extends AppLocalizations {
   }
 
   @override
-  String homeNoWay(String node) {
+  String homeNoPath(String node) {
     return 'Ingen väg hittades till $node. Inget ändrades.';
   }
 
   @override
-  String get mailboxFetchNoWay => 'Ingen väg hittades till ditt hem';
+  String get mailboxFetchNoPath => 'Ingen väg hittades till ditt hem';
 
   @override
   String homeAsking(String node) {
@@ -2566,7 +2613,7 @@ class AppLocalizationsSv extends AppLocalizations {
 
   @override
   String get homePeopleHelp =>
-      'Som ägare väljer du, var du än är, vem som har ett hem här: ge en kontakt ett hem här från menyn i samtalet med kontakten, ta bort en persons hem eller gör någon annan till ägare.\n\nVarje ändring går till ditt hem med en hämtning av din post, och svaret kommer tillbaka med posten.';
+      'Som ägare väljer du, var du än är, vem som har ett hem här: ge en kontakt ett hem här från menyn i samtalet med kontakten, ta bort en persons hem eller gör någon annan till ägare.\n\nVarje ändring går till ditt hem tillsammans med en fråga efter din post, och svaret kommer tillbaka med posten.';
 
   @override
   String get homeAddressTitle => 'Adressen till ditt hem';
@@ -2597,15 +2644,14 @@ class AppLocalizationsSv extends AppLocalizations {
   String get mailboxAtHome => 'Hemma kommer posten av sig själv';
 
   @override
-  String get mailboxStillWaiting =>
-      'Väntar fortfarande på att skicka förra hämtningen';
+  String get mailboxStillWaiting => 'Väntar fortfarande på svar';
 
   @override
   String get mailboxNoPlace =>
       'Den här noden har ingen plats än, så posten kan inte komma tillbaka hit';
 
   @override
-  String get mailboxFetching => 'Hämtar din post';
+  String get mailboxFetching => 'Frågar ditt hem efter din post';
 
   @override
   String get mailboxNotConnected => 'Inte ansluten till en nod';

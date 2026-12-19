@@ -36,7 +36,7 @@ use bark_proto::{NodeId, Position};
 
 /// The format's version, the high four bits of a payload's first byte
 /// (spec "The payload").
-pub const VERSION: u8 = 2;
+pub const VERSION: u8 = 3;
 
 /// The version and the form kept for saying that the number follows in a
 /// byte of its own (spec "The payload", Forms): never a version or a form.

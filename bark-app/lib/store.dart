@@ -31,14 +31,16 @@ abstract class Store {
   /// What happened to a file set aside at the last load, for the log.
   String? fault;
 
-  /// The file read by `parse` if it is of `version`; null if there is
-  /// none. A file of another version, or one that does not parse,
-  /// is set aside and null returned. `parse` reads the whole file before
-  /// it changes anything, so a fault leaves nothing half loaded.
+  /// The file read by `parse` if it is of `version`, or by `older`'s
+  /// reader of its version; null if there is none. A file of another
+  /// version, or one that does not parse, is set aside and null returned.
+  /// `parse` reads the whole file before it changes anything, so a fault
+  /// leaves nothing half loaded.
   Future<T?> load<T>(
     int version,
-    T Function(Map<String, dynamic>) parse,
-  ) async {
+    T Function(Map<String, dynamic>) parse, {
+    Map<int, T Function(Map<String, dynamic>)> older = const {},
+  }) async {
     final text = await read();
     if (text == null) return null;
     Object? v;
@@ -47,6 +49,7 @@ abstract class Store {
       v = j['version'];
       if (v is! int) throw FormatException('version $v');
       if (v == version) return parse(j);
+      if (older[v] case final p?) return p(j);
     } catch (e) {
       // A parse fault of any kind: a cast, a missing field, bad JSON.
       await _setAside('bad', 'did not read: $e');

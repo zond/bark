@@ -1,5 +1,5 @@
 //! A neighbour that shares no format with this node, here one sending
-//! 0x02, format 2 alone, against this node's format 1: not live, so no
+//! 0x03, format 3 alone, against this node's format 2: not live, so no
 //! next hop, no owner's rival, no anchor, asked nothing and its anchorless
 //! beats unanswered; its pings answered and its heartbeats read as any
 //! (spec "Neighbour table", Live; "Packet formats"; roadmap D295).
@@ -12,11 +12,11 @@ use super::*;
 use crate::event::Listened;
 use crate::wire::Formats;
 
-/// Format 2 alone: shares nothing with a node of format 1.
-const TWO: Formats = Formats(0x02);
+/// Format 3 alone: shares nothing with a node of format 2.
+const THREE: Formats = Formats(0x03);
 
-/// Formats 2 and 1, as a bench build that tests the rule sends.
-const TWO_AND_ONE: Formats = Formats(0x22);
+/// Formats 3 and 2, as a bench build that tests the rule sends.
+const THREE_AND_TWO: Formats = Formats(0x23);
 
 /// A relay past its first rotation, at home on channel 3, its heartbeats
 /// an hour apart, so that it sends nothing a test does not ask for.
@@ -92,15 +92,16 @@ fn hear_at(
 fn a_neighbour_that_shares_no_format_is_no_next_hop() {
     let (mut r, mut now) = quiet_relay();
     let relay = HeartbeatRole::Relay;
-    hear_at(&mut r, &mut now, 10_000, relay, TWO, false);
+    hear_at(&mut r, &mut now, 10_000, relay, THREE, false);
     assert!(!r.accepts_send(now), "no live way on");
     assert_eq!(r.neighbour_counts(now).heard, 0, "Status's heard");
     assert_eq!(r.load(now).candidates, 0);
-    let (b, _) = hear_at(&mut r, &mut now, 5_000, relay, TWO_AND_ONE, false);
+    let (b, _) = hear_at(&mut r, &mut now, 5_000, relay, THREE_AND_TWO, false);
     assert!(r.accepts_send(now));
     assert_eq!(r.neighbour_counts(now).heard, 1, "Status's heard");
     assert_eq!(r.relays_known(now), 2, "the boot counts every relay heard");
     let send = AppCommand::Send {
+        notify: false,
         dst_pos: north(&r, 100_000),
         dst_id: NOBODY,
         payload: b"far",
@@ -129,7 +130,7 @@ fn a_relay_that_shares_no_format_lets_no_message_in_in_the_first_rotation() {
         Formats::OURS,
         false,
     );
-    hear_at(&mut r, &mut now, 10_000, HeartbeatRole::Relay, TWO, false);
+    hear_at(&mut r, &mut now, 10_000, HeartbeatRole::Relay, THREE, false);
     assert!(r.neighbours.ways_on(now).next().is_some(), "a live way on");
     assert_eq!(r.relays_known(now), 1);
     assert!(!r.accepts_send(now), "no live relay");
@@ -138,7 +139,7 @@ fn a_relay_that_shares_no_format_lets_no_message_in_in_the_first_rotation() {
         &mut now,
         20_000,
         HeartbeatRole::Relay,
-        TWO_AND_ONE,
+        THREE_AND_TWO,
         false,
     );
     assert!(r.booting());
@@ -153,11 +154,12 @@ fn a_neighbour_that_shares_no_format_does_not_keep_a_relay_from_owning() {
     use crate::tables::records::Record;
     use crate::tables::send_queue::{Kind, Outgoing};
     use crate::wire::Data;
-    for (formats, owns) in [(Formats::OURS, false), (TWO, true)] {
+    for (formats, owns) in [(Formats::OURS, false), (THREE, true)] {
         let (mut r, mut now) = quiet_relay();
         // The destination about 6 m north; the other relay nearer it.
         let (c, _) = hear_at(&mut r, &mut now, 12, HeartbeatRole::Relay, formats, false);
         let data = Data {
+            notify: false,
             wrong: 0,
             sender_home: r.home,
             dst_hop: name(0),
@@ -197,7 +199,7 @@ fn a_neighbour_that_shares_no_format_does_not_keep_a_relay_from_owning() {
 #[test]
 fn a_node_that_shares_no_format_has_its_ping_answered_and_not_its_beat() {
     let alone = HeartbeatRole::Anchorless;
-    for (formats, answered) in [(Formats::OURS, true), (TWO, false)] {
+    for (formats, answered) in [(Formats::OURS, true), (THREE, false)] {
         let (mut r, mut now) = quiet_relay();
         let (id, _) = hear_at(&mut r, &mut now, 5_000, alone, formats, false);
         assert!(r.neighbours.get(id).unwrap().in_anchorless_mode());
@@ -208,7 +210,7 @@ fn a_node_that_shares_no_format_has_its_ping_answered_and_not_its_beat() {
         );
     }
     let (mut r, mut now) = quiet_relay();
-    let (_, mut sent) = hear_at(&mut r, &mut now, 5_000, alone, TWO, true);
+    let (_, mut sent) = hear_at(&mut r, &mut now, 5_000, alone, THREE, true);
     let until = now + Duration::from_secs(4);
     sent.extend(drive(&mut r, &mut now, until));
     let answers = sent
@@ -228,9 +230,9 @@ fn a_relay_that_shares_no_format_is_no_first_choice() {
     let mut now = Instant::ZERO;
     run(&mut r, &mut now, Instant::ZERO + secs(1000), pending);
     assert!(r.in_anchorless_mode());
-    hear_speaking(&mut r, &mut now, name(81), true, false, None, TWO);
+    hear_speaking(&mut r, &mut now, name(81), true, false, None, THREE);
     assert!(r.anchor().is_none() && r.in_anchorless_mode());
-    hear_speaking(&mut r, &mut now, name(82), true, false, None, TWO_AND_ONE);
+    hear_speaking(&mut r, &mut now, name(82), true, false, None, THREE_AND_TWO);
     assert_eq!(r.anchor().map(|a| a.id), Some(name(82)));
 }
 
@@ -244,7 +246,7 @@ fn a_relay_that_shares_no_format_does_not_end_a_sleepy_boot() {
     let mut now = Instant::ZERO;
     run(&mut r, &mut now, Instant::ZERO + secs(10), pending);
     assert!(r.sleepy() && r.booting());
-    hear_speaking(&mut r, &mut now, name(81), false, false, None, TWO);
+    hear_speaking(&mut r, &mut now, name(81), false, false, None, THREE);
     assert!(r.booting() && r.anchor().is_none());
     hear_speaking(
         &mut r,
@@ -263,7 +265,7 @@ fn a_relay_that_shares_no_format_does_not_end_a_sleepy_boot() {
 /// end only if it shares a format with it (spec "Relay choice").
 #[test]
 fn a_stronger_relay_that_shares_no_format_is_not_switched_to() {
-    for (formats, to) in [(Formats::OURS, 81), (TWO, 80)] {
+    for (formats, to) in [(Formats::OURS, 81), (THREE, 80)] {
         let (mut r, taken) = anchored_by_its_burst(true, 7);
         let mut now = taken + secs(10);
         let t = now;
@@ -309,7 +311,7 @@ fn a_node_that_turns_sleepy_takes_only_a_relay_it_shares_a_format_with() {
         let power = Event::Platform(Platform::Power { external: true });
         r.handle(power, now, &mut |a| pending.push(a));
         run(&mut r, &mut now, Instant::ZERO + secs(300), pending);
-        hear_speaking(&mut r, &mut now, name(81), false, false, None, TWO);
+        hear_speaking(&mut r, &mut now, name(81), false, false, None, THREE);
         if also {
             hear_speaking(
                 &mut r,
@@ -337,10 +339,10 @@ fn an_anchor_that_shares_no_format_is_left_at_once() {
     let mut now = heard + secs(30);
     let t = now;
     run(&mut r, &mut now, t, Vec::new());
-    hear_speaking(&mut r, &mut now, name(80), false, false, None, TWO);
+    hear_speaking(&mut r, &mut now, name(80), false, false, None, THREE);
     let since = r.listen_since().expect("listens at once");
     now += secs(30);
-    hear_speaking(&mut r, &mut now, name(80), false, false, None, TWO);
+    hear_speaking(&mut r, &mut now, name(80), false, false, None, THREE);
     assert_eq!(
         r.listen_since(),
         Some(since),
@@ -364,7 +366,7 @@ fn an_anchor_that_shares_no_format_is_left_at_once() {
         None,
         Formats::OURS,
     );
-    hear_speaking(&mut r, &mut now, name(80), false, false, None, TWO);
+    hear_speaking(&mut r, &mut now, name(80), false, false, None, THREE);
     assert_eq!(r.anchor().map(|a| a.id), Some(name(81)));
     assert!(r.listen_since().is_none());
 }
@@ -376,7 +378,7 @@ fn an_anchor_that_shares_no_format_is_left_at_once() {
 #[test]
 fn a_stored_anchor_that_shares_no_format_is_not_taken_at_a_boot() {
     let away = secs(60);
-    for (formats, taken) in [(Formats::OURS, true), (TWO, false)] {
+    for (formats, taken) in [(Formats::OURS, true), (THREE, false)] {
         let (mut r, heard) = watching(109);
         let mut now = heard + secs(1);
         hear_speaking(&mut r, &mut now, name(80), false, false, None, formats);
@@ -415,7 +417,7 @@ fn a_stored_anchor_that_shares_no_format_is_not_taken_at_a_boot() {
 /// (spec "Relay choice").
 #[test]
 fn a_relay_that_shares_no_format_is_not_taken_at_a_second_miss() {
-    for (formats, takes) in [(Formats::OURS, true), (TWO, false)] {
+    for (formats, takes) in [(Formats::OURS, true), (THREE, false)] {
         let (mut r, heard) = watching(111);
         let mut now = heard;
         let mut seen = Vec::new();
@@ -440,7 +442,10 @@ fn a_relay_that_shares_no_format_is_not_taken_at_a_second_miss() {
 /// (spec "Relay choice").
 #[test]
 fn a_listen_takes_no_relay_that_shares_no_format() {
-    for (formats, outcome) in [(Formats::OURS, Listened::Took), (TWO, Listened::Anchorless)] {
+    for (formats, outcome) in [
+        (Formats::OURS, Listened::Took),
+        (THREE, Listened::Anchorless),
+    ] {
         let (mut r, since) = listening(75);
         let rotation = r.config.numbers.boot_listen;
         let mut now = since + secs(60);
@@ -457,7 +462,10 @@ fn a_listen_takes_no_relay_that_shares_no_format() {
 /// format (spec "Relay choice", after a reboot).
 #[test]
 fn a_reboot_s_listen_takes_no_relay_that_shares_no_format() {
-    for (formats, outcome) in [(Formats::OURS, Listened::Took), (TWO, Listened::Anchorless)] {
+    for (formats, outcome) in [
+        (Formats::OURS, Listened::Took),
+        (THREE, Listened::Anchorless),
+    ] {
         let mut r = stored(true, 123);
         let pending = on_battery(&mut r);
         let mut now = Instant::ZERO;

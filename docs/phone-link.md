@@ -131,7 +131,8 @@ The node also takes long writes and serves long reads (Vol 3 Part F
 carries at the default MTU of 23 (Vol 3 Part F §3.4.7.1; roadmap D119),
 except Ask's, 31: at that MTU its notification lacks what the neighbour
 gathers and its address, which the app shows as nothing gathered and no
-address (roadmap D158, D276).
+address (roadmap D158, D276); and Notices', whose notification carries
+the newest whole entries that fit, 4 at that MTU.
 
 The service has one random UUID, its second 16 bits counting the service
 and its characteristics in the order of this table, `000f` unused:
@@ -141,7 +142,7 @@ and its characteristics in the order of this table, `000f` unused:
 | service | `28bc0001-a1b8-4893-9537-2ee3559d7644` | | | |
 | Node | `28bc0002-…` | read | version(1) oldest(1) id(6) image(4) room(1) faults(1) | 14 |
 | Status | `28bc0003-…` | read, notify | flags(1) address(7) battery(2) relays(1) heard(1) boot_left(2) installing(2) inbox(1) phones(1) gps(1) gps_age(1) | 20 |
-| Send | `28bc0004-…` | write | dst_pos(7) dst_id(6) payload(0–224) | 13–237 |
+| Send | `28bc0004-…` | write | notify(1) dst_pos(7) dst_id(6) payload(0–224) | 14–238 |
 | Inbox | `28bc0005-…` | read | msg_id(4) payload(0–224), empty when none | 0, 4–228 |
 | | | write | msg_id(4) | 4 |
 | Given back | `28bc0006-…` | read, notify | msg_id(4) wait(2) why(1), empty when none | 0, 7 |
@@ -162,6 +163,7 @@ and its characteristics in the order of this table, `000f` unused:
 | | | read, notify | id(6) status(25), empty when none | 0, 31 |
 | Phones | `28bc0011-…` | write | 0 then slot(1) to read from; 1 for a code; 2 then number(2) what(1) code(3) to remove | 2, 1, 7 |
 | | | read | next(1), then per record number(2) flags(1) day(2) tag(1) name_len(1) name(0–32) | 1–244 |
+| Notices | `28bc0012-…` | read, notify | msg_id(4) kind(1) for each of up to 48, newest first, kind 13 arrived, 14 not there; empty when none | 0, 5–240 |
 
 Positions and IDs are in the radio's encodings
 ([positions on the wire](protocol.md#positions-on-the-wire),
@@ -309,11 +311,58 @@ one's as the node does, and tells the person why:
   wait is over, after no neighbour once Status says ready or counts a
   neighbour heard;
 - no way: it offers it again only on the person's word, and as a message
-  with another ID ([message records](protocol.md#message-records)). A text goes
-  again whole, as a new text with a new `sent`
-  ([the payload](#the-payload); roadmap D126, D244).
+  with another ID ([message records](protocol.md#message-records);
+  [the payload](#the-payload), Sent again; roadmap D244).
 
 The person may give up a message given back for any reason.
+
+**Notices.** When the node is told by an arrived or a not-there notice
+what became of a message of its application's
+([notices](protocol.md#notices)), it puts the message's ID and the
+notice's kind, as on the air, first in Notices for the phone the
+record's tag names, and notifies it. Notices keeps as many entries as one
+notification carries at an MTU of 247: the MTU less 3 (Vol 3 Part F
+§3.4.7.1), 244 bytes, so 48 of 5 bytes, 240 bytes; a notification carries
+the newest whole entries that fit ([the service](#the-service)). The
+value is that phone's own, by the same tag as Given back's, and a notice
+of a message whose pairing or guest's link has ended since it was taken
+is told to no one. A guest's link lasts 30 s
+([public nodes](#public-nodes)), and most notices come later, so a guest
+is seldom told. A paired phone's value stays in RAM across its links
+([implementation notes](node.md#implementation-notes), RAM). Any reboot
+empties it, an install's too, which keeps Given back (above), and a phone
+away while more than 48 notices come misses the older ones.
+
+The app reads Notices at every link, as it reads Given back. Reading a
+value twice changes nothing. Below an MTU of 247 a read takes several
+parts, and a notice put first between them moves the value by whole
+entries: the read still decodes, but the entry across the tear may join
+one message's ID to another's kind. So the app reads the value until two
+reads agree, at most three times, and else reports the read failed. It
+writes Send's `notify` 1, which sets the message's notify bit
+([notices](protocol.md#notices)), for every text and text part a
+person writes to a contact, and 0 for any other message: a fetch, a
+reaction, a card or a home's setting. A `notify` byte other than 0 or 1
+is answered 0x13, a field the node does not take
+([the service](#the-service)).
+
+- **Arrived.** It marks as arrived each message whose ID comes with an
+  arrived notice, earlier attempts of a text sent again included, even one
+  given back for no way or named by a not-there notice; that mark stays,
+  whatever comes after.
+- **A text's mark.** It shows a sent text arrived, at their node, or at
+  their home for a text that went to a home, once every part has arrived,
+  and how many parts have while only some have. It shows "Recipient not
+  found", and offers Send again on the person's word ([the payload](#the-payload),
+  Sent again), when a not-there notice names the newest attempt of a part
+  and not every part has arrived; a not-there notice for an attempt
+  already sent again changes nothing shown. Otherwise it shows the text as
+  sent, never as lost: notices are sometimes lost
+  ([notices](protocol.md#notices), Losses), and a text without a mark
+  has most often arrived (roadmap D316).
+- **What it keeps.** For each part of a text: its attempt, the message ID
+  of each attempt sent, and whether an arrived or a not-there notice named
+  each (`bark.json`, version 7).
 
 ### Receiving
 
@@ -539,8 +588,8 @@ An app and a node serve each other when each side's version is at least
 the other's oldest. When they do not, the node answers Recipient's write
 with the ATT error 0x82, incompatible, and ends the link, and the app
 tells the person which side to update (roadmap D177). This specification
-is link version 4, and each side's oldest is its own version (roadmap
-D188).
+is link version 5, and each side's oldest is its own version (roadmap
+D188, D316).
 
 A later version may add characteristics and append fields to the values
 the node writes: Node, Status, Given back, Clock, Home, Update, Ask, and
@@ -584,9 +633,9 @@ On a public node:
 - *The advertisement* holds, in place of the service's UUID, the public
   node's, `28bc1001-a1b8-4893-9537-2ee3559d7644`, which no attribute has.
   The scan response is the same.
-- *Node, Status, Send, Inbox, Given back and Recipient* take any
-  link, encrypted or not, and so do the subscriptions to Status and Given
-  back. Map point, Clock, Home, Neighbours, Update, Image, Public, Ask and
+- *Node, Status, Send, Inbox, Given back, Notices and Recipient* take
+  any link, encrypted or not, and so do the subscriptions to Status, Given
+  back and Notices. Map point, Clock, Home, Neighbours, Update, Image, Public, Ask and
   Phones stay the paired phones'.
 - *Its one link more is a guest's* ([pairing](#pairing)); the node keeps
   no state for a guest beyond its link. A guest connects, writes its
@@ -687,14 +736,19 @@ from a 128-bit random seed, backed up as 12 words: the seed and the first
 
 No signatures; keys do not change.
 
-*Forms.* A payload's first byte is its format: the version, 2, in the high
+*Forms.* A payload's first byte is its format: the version, 3, in the high
 four bits, the form in the low four. Its second is the recipient tag
 (below), in every version. A receiver drops a payload of a version or form
 it does not know. A sender writes each payload in a version its receiver
 is known to read: to a contact, at most the newest their card says (*the
 card*, below); to the home, at most the newest its summaries say
 ([mailbox](#mailbox), The answer); before either is known, the oldest
-version it writes. Version 2 is the only one (roadmap D238).
+version it writes. Version 3 is the only one, which the app and the home's
+mailbox write and read. The app does not write to a contact whose card
+says an older version, and says so in the conversation, until a card of
+theirs says 3 or newer. It fetches from its home whatever version the last summary
+said, and drops a summary it cannot read as any payload it cannot read
+(roadmap D238, D316).
 
 Version 15 and form 15 are reserved to say that the number follows in a
 byte of its own; nothing writes them, and a receiver drops them as
@@ -752,8 +806,8 @@ its card and its address change nothing. Payloads are not padded.
 
 | field | bytes | |
 |---|---|---|
-| flags | 1 | bit 0: an address follows; bit 1: the sender's identity is the greater of the two, byte by byte; the others zero |
-| sent | 4 | the sender's clock, seconds since 2026-01-01 00:00 UTC, on each phone later than any it sent before |
+| flags | 1 | bit 0: an address follows; bit 1: the sender's identity is the greater of the two, byte by byte; bits 2 to 4: the attempt, `(flags >> 2) & 7`, 0 to 7, 0 when first sent; the others zero |
+| sent | 4 | the sender's clock, seconds since 2026-01-01 00:00 UTC, on each phone later than any it sent before, but for a text sent again (below) |
 | address | 0 or 13 | the address of the node the sender writes from |
 
 | record | bytes | |
@@ -772,14 +826,41 @@ its card and its address change nothing. Payloads are not padded.
   every payload it takes, for good (roadmap D296). Two phones of one
   identity that send the same content in the same second make the same
   bytes, and one copy is dropped, which loses nothing.
+- A receiver shows a text or part once: a later one with the same sender,
+  `sent`, part's number and count and words as a text it holds, whatever
+  its attempt, is taken and neither shown nor told of, and is not new to
+  the app ([mailbox](#mailbox), When the app fetches).
 - The address is that of the node the sender's phone is connected to or
   was last; included until the contact has answered a message that carried
-  it and whenever it changes.
+  it and whenever it changes. A receiver takes an address only from a
+  message whose `sent` is newer than any it has heard from that sender.
 - The app makes no message by itself but its fetches
   ([mailbox](#mailbox), When the app fetches): a reaction is sent by the person's
   choice, and a text the node's first hop took is sent again only when the
   person says so (roadmap D126). One given back busy or for no neighbour
   never left the node, and the app offers it again ([sending](#sending)).
+- **Sent again.** A text given back for no way, or marked "Recipient not
+  found", is sent again on the person's word ([sending](#sending), Given
+  back, Notices): those of its parts not known to have reached the node
+  they are addressed to, each with the same records and `sent` and one
+  attempt above the highest among the text's parts, so that the parts of
+  one resend share it, sealed in the form the contact takes now, to where
+  a new text would go. A part sent again carries the address by the rule
+  above where its words leave the 13 bytes free, as all but a full part
+  of a long text do. It never counts as having told the address, as its
+  `sent` is old; the next message carries it. A first message sent again
+  whose card, grown since, no longer fits whole carries no address and
+  its card less the node it names, only where the card has a home, so
+  that the card always holds an address, then with its name shortened,
+  in whole characters, as far as it must, and wholly only where nothing
+  else fits. The first carried a home or a node, so this fits, but where
+  the first went from a node with no address under a name of fewer than
+  4 bytes and the card's home has since been cleared: Send again then
+  refuses it as too long. A receiver never lets the card of a first
+  message sent again, its attempt above 0, replace the name it holds with
+  a shorter one. The app offers it while
+  the highest attempt among the parts is below 7. Send again sends texts
+  alone.
 - A reaction names the text by its first part's `sent`; the newest by its
   message's `sent` stands. A reader drops a message whose reaction is no
   character, more than one, or longer than the bound (roadmap D185, D187).
@@ -810,9 +891,9 @@ recipient tag; the card says that node is **temporary** (roadmap D162).
 
 A message has no ID field: the network identifies it by a hash of its
 destination and payload ([packet formats](protocol.md#packet-formats)). The app must
-make every payload unique ([message records](protocol.md#message-records)): `sent`,
-which `siv` hashes, the introduction's ephemeral key, and a reply's round
-and place do that.
+make every payload unique ([message records](protocol.md#message-records)): `sent`
+and a text's attempt, which `siv` hashes, the introduction's ephemeral
+key, and a reply's round and place do that.
 
 ## Mailbox
 
@@ -877,6 +958,12 @@ their last fetch said they are (roadmap D315).
   once its round's places are used, waits for the next fetch.
 - A reply given back to the mailbox as busy or for no neighbour goes
   again; one given back for no way does not.
+- A reply that the node owning the person's address
+  ([owner](protocol.md#owner)) drops after the delivery TTL
+  ([delivery queue](protocol.md#delivery-queue)) comes again in a later
+  round: after the app's 10 minutes for a place not come, or at worst
+  after 6 hours when it was the round's last (When the app fetches,
+  below).
 
 A fetch taken under a removed key ([pairing](#pairing)) is answered by its
 summary alone: no item, none remaining, the owner's bit clear, outcome 5,
@@ -950,7 +1037,7 @@ twice, and the app takes a payload once ([the payload](#the-payload)).
 it reads the mail there through Inbox ([receiving](#receiving)).
 Elsewhere it fetches by itself, and the person may also fetch at once
 (Check now). The phone uses the node it is linked to or, as a guest, the
-public node of its latest errand ([public nodes](#public-nodes)), and is
+public node it last linked to as a guest ([public nodes](#public-nodes)), and is
 **in reach** while that node has an address and a live neighbour, as
 Status shows: bit 5, and `heard` above 0 ([the service](#the-service)).
 
@@ -973,7 +1060,7 @@ keeps it and its latest fetch's round. The app fetches when:
 | | why |
 |---|---|
 | where its mail should go has not changed for 10 minutes and differs from the address its latest fetch named, the phone in reach; with no fetch sent, or after a link to its home, which ends the home's round, every address differs | the person has stopped somewhere: the mail at home comes there, and what arrives next follows. While the person moves, from relay to relay, the app fetches nothing: a fetch would name an address about to be left. A node that keeps changing between relays without resting 10 minutes at one fetches by this rule only when it does rest. 10 minutes is a choice: fetching after 1 minute read one point more of the mail for 4 more fetches a day (`docs/mail-by-itself-2026-12-17.md`) |
-| the phone is in reach again after 10 minutes or more in which the node it used had no address or no live neighbour, or it used no node and found none to use | what was sent on meanwhile may have waited longer than the delivery TTL, 600 s, the least time the network keeps what it holds for a node ([nodes](protocol.md#nodes)). Time apart from a node that stayed in the mesh does not count, as that node kept what was sent on. The app sees Status only while linked: linking again after time apart, it cannot tell whether the node was out of reach meanwhile, and counts none |
+| the phone is in reach again after 10 minutes or more in which the node it used had no address or no live neighbour, or it used no node and found none to use | what was sent on meanwhile may have waited longer than the delivery TTL, 600 s, the longest the network keeps a message it holds for a node ([delivery queue](protocol.md#delivery-queue)). Time apart from a node that stayed in the mesh does not count, as that node kept what was sent on. The app sees Status only while linked: linking again after time apart, it cannot tell whether the node was out of reach meanwhile, and counts none |
 | the app starts, the phone in reach, and its latest fetch is 10 minutes old or more, by its `sent` | the app knows nothing of the time it did not run |
 | a place of the live round has not yet come, 10 minutes after a higher place came or after a summary whose count includes it | its reply is most likely lost, as a round's replies go one after another; the home sends it again only in a later round. 10 minutes is a choice: a reply may take longer (below), and one that comes later still opens under the round kept |
 | 24 of the live round's places have come, once any of its items was new to the app | the app learns that a place is used only when its reply comes, so a count below 32 lets any of the last eight call for the next fetch, where waiting for the 32nd would hang on one lost reply. 24 is a choice; its cost is that the items still on their way are sent again in the next round. A round that only repeats what the app has calls for no fetch |

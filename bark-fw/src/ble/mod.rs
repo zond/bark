@@ -67,13 +67,13 @@ use fmt::{HostError, StackError};
 use gatt::{server, Cccd, Gatt, Server};
 pub use node_side::{
     answer, booting, given_back, given_backs_hold, given_backs_kept, given_backs_restore,
-    linked_records, phones_moved, publish, records_changed, refuse_taken, serve_read, status,
-    take_request, take_send, told_status, waiting,
+    linked_records, notice, phones_moved, publish, records_changed, refuse_taken, serve_read,
+    status, take_request, take_send, told_status, waiting,
 };
 use node_side::{asking, public, turn_moved};
 use serving::Serving;
 pub use state::{init, Request, MAY_START};
-use state::{notify, Notify, Peer, ADVERTISE, INBOXES, LINK, NOTIFY};
+use state::{notify, Notify, Peer, ADVERTISE, INBOXES, LINK, NOTICES, NOTIFY};
 
 /// Links at once: one for each phone the node keeps a record for and one
 /// more, for a phone that pairs or a guest (spec "Phone link", Pairing;
@@ -330,6 +330,7 @@ async fn serve(
             l.turn.ended(i);
             INBOXES.lock(|v| v.borrow_mut()[i].clear());
             l.given_back.ended(i);
+            NOTICES.lock(|n| n.borrow_mut().ended(i));
         });
         phones_moved();
         // A message waiting for this guest alone is now nobody's, and its

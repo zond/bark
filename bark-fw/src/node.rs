@@ -17,6 +17,7 @@ use core::mem::MaybeUninit;
 
 use bark_driver::{App, Board, Driver, Host, Outgoing, Ready, Request, Updates};
 use bark_fw_logic::given_back::{why_text, Given};
+use bark_fw_logic::notices::kind_text;
 use bark_link::Status;
 use bark_node::app::{Parts, Placed};
 pub use bark_node::battery::Battery as Cell;
@@ -144,19 +145,21 @@ impl Parts for OnBoard {
 
     /// The phone's message, if it wrote one (`ble/`, Send).
     fn person(&mut self, payload: &mut [u8; MAX_PAYLOAD]) -> Option<Outgoing> {
-        crate::ble::take_send(|dst_pos, dst_id, p, tag| {
+        crate::ble::take_send(|dst_pos, dst_id, p, notify, tag| {
             payload[..p.len()].copy_from_slice(p);
             let id = bark_proto::MsgId::of(dst_pos, dst_id, p);
             log::info!(
-                "ble: send id={:08x} len={} taken tag={}",
+                "ble: send id={:08x} len={} taken tag={} notify={}",
                 id.wire().0,
                 p.len(),
-                tag
+                tag,
+                notify
             );
             Outgoing {
                 dst_pos,
                 dst_id,
                 len: p.len(),
+                notify,
                 tag,
             }
         })
@@ -185,6 +188,7 @@ impl Parts for OnBoard {
             dst_pos: out.address.position,
             dst_id: out.address.node,
             len: out.len,
+            notify: false,
             tag: Sender::Mailbox.tag(),
         })
     }
@@ -422,6 +426,21 @@ impl App for LinkApp<'_> {
                 crate::ble::booting(*ends);
             }
             AppEvent::Heard => crate::update::heard(),
+            AppEvent::Notice { msg_id, kind, tag } => {
+                log::info!(
+                    "notice id={:08x} kind={} tag={}",
+                    msg_id.wire().0,
+                    kind_text(*kind),
+                    tag
+                );
+                crate::ble::notice(
+                    *tag,
+                    bark_link::Notice {
+                        msg_id: msg_id.wire(),
+                        kind: *kind,
+                    },
+                );
+            }
             AppEvent::ScanRefused(why) => {
                 log::info!(
                     "scan refused: {}",

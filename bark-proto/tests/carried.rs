@@ -96,6 +96,7 @@ fn send(
     h.command(
         from,
         AppCommand::Send {
+            notify: false,
             dst_pos,
             dst_id,
             payload: text,

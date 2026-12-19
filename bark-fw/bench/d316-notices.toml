@@ -1,0 +1,72 @@
+# D316, notices (docs/arrival-confirmation-2026-12-18.md): a text along a
+# line A, B, C asks for notices, as a person's does; C takes it from B, B
+# begins an arrived notice as C's ACK comes, and it goes back to A, whose
+# bench logs it, once. Nobody begins one for a notice, and no not-there
+# notice follows (spec "Notices").
+#
+# A and C are built deaf to each other, B between them, as in A2. D stays
+# in its bootloader, else it would be a fourth relay every board hears.
+
+about = "a text from A to C through B; its arrived notice back at A"
+duration_s = 420.0
+waits_for = ["D316's protocol: notices begun, passed and told (bark-proto)"]
+
+[[boards]]
+name = "A"
+place_m = -150.0
+deaf_to = "C"
+
+[[boards]]
+name = "B"
+place_m = 0.0
+
+[[boards]]
+name = "C"
+place_m = 150.0
+deaf_to = "A"
+
+[[boards]]
+name = "D"
+silent = true
+
+# After every first rotation, 195 s from the boots, which the runner puts
+# within a minute of the start (spec "Channel at boot").
+[[actions]]
+at_s = 240.0
+board = "A"
+do = "say"
+command = "text ${C.id} ${C.lat} ${C.lon} from A, tell me"
+name = "ac"
+expect = '^bench: send id=(?P<id>[0-9a-f]{8}) .*taken'
+
+[[pass]]
+board = "C"
+line = '^message id=${ac.id}$'
+after = "ac"
+within_s = 6.3
+why = "at C within two hand-overs of at most 3.15 s each (spec \"Bounds\")"
+
+[[pass]]
+board = "B"
+line = '^NoticeBegun \{ of: MsgId\(${ac.id}:[0-9a-f]{4}\), kind: Arrived \}'
+after = "ac"
+within_s = 6.3
+count = 1
+most = 1
+why = "begun at B as C took it"
+
+[[pass]]
+board = "A"
+line = '^bench: notice id=${ac.id} kind=arrived$'
+after = "ac"
+within_s = 9.45
+count = 1
+most = 1
+why = "back at A within a third hand-over"
+
+[[pass]]
+boards = ["A", "B", "C"]
+line = 'not-there|NotThere'
+after = "ac"
+absent = true
+why = "no not-there notice of a delivered text on a quiet line"

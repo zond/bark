@@ -29,7 +29,12 @@ void main() {
       '"at":"2026-12-12T10:00:00.000Z"';
   const tail = '"retryAt":null,"error":null';
 
-  test('a text part, with its reaction and the IDs it replaced', () {
+  /// The stored attempt of `dst` and `payload`.
+  String own(int attempt, String toward) =>
+      '{"attempt":$attempt,"id":${msgId(dst, payload)},"toward":"$toward",'
+      '"arrived":false,"notThere":false}';
+
+  test('a text part sent again, with its reaction and its attempts', () {
     final o = OutText(
       dst,
       payload,
@@ -42,14 +47,21 @@ void main() {
       of: 3,
       reaction: '👍',
       reactionSent: 4,
-      replaced: [5, 6],
+      attempt: 2,
+      earlier: [Attempt(0, 5, Toward.there, notThere: true)],
     );
+    expect(o.attempts.map((a) => a.id), [5, o.id]);
     expect(
       stored(o),
       '{$head,"kind":"text","to":"ab","sent":9,"body":"hello",'
       '"toward":"home","part":2,"of":3,"answered":false,"reaction":"👍",'
-      '"reactionSent":4,"state":"queued",$tail,"replaced":[5,6]}',
+      '"reactionSent":4,"state":"queued",$tail,"attempts":['
+      '{"attempt":0,"id":5,"toward":"there","arrived":false,"notThere":true},'
+      '${own(2, 'home')}]}',
     );
+    // Stored, the last attempt is the message's own.
+    final j = o.toJson()..['attempts'] = [(o.toJson()['attempts'] as List)[0]];
+    expect(() => Outgoing.fromJson(j), throwsFormatException);
   });
 
   test('a text given back, kept with why and its wait', () {
@@ -69,7 +81,8 @@ void main() {
       '{$head,"kind":"text","to":"ab","sent":9,"body":"hi",'
       '"toward":"there","part":1,"of":1,"answered":false,"reaction":null,'
       '"reactionSent":0,"state":"givenBack","why":"busy",'
-      '"retryAt":"2026-12-12T10:00:30.000Z","error":null}',
+      '"retryAt":"2026-12-12T10:00:30.000Z","error":null,'
+      '"attempts":[${own(0, 'there')}]}',
     );
   });
 

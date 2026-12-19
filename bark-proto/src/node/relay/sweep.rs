@@ -247,6 +247,7 @@ impl Node {
         let me = self.id;
         let own = match packet {
             Some(Packet::Data(d)) => d.dst_hop == me,
+            Some(Packet::Notice(n)) => n.dst_hop == me,
             Some(Packet::Ack(a)) => self.in_flight().is_some_and(|o| o.answered_by(a, me)),
             // A piece names no node: its holder sends it where a gatherer
             // listens.

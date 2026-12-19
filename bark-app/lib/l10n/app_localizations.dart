@@ -466,17 +466,23 @@ abstract class AppLocalizations {
   /// **'the node hears no other, sending when it does'**
   String get sentNoNeighbour;
 
-  /// No description provided for @sentNoWay.
+  /// No description provided for @sentNoPath.
   ///
   /// In en, this message translates to:
-  /// **'found no way there'**
-  String get sentNoWay;
+  /// **'no path found'**
+  String get sentNoPath;
 
   /// How many of a long text's parts the node has taken.
   ///
   /// In en, this message translates to:
   /// **'{taken} of {total} sent'**
   String sentPartsSent(int taken, int total);
+
+  /// How many of a long text's parts have reached their node.
+  ///
+  /// In en, this message translates to:
+  /// **'{arrived} of {total} arrived'**
+  String sentPartsArrived(int arrived, int total);
 
   /// The state of one part of a long text, such as 'refused by the node'.
   ///
@@ -499,8 +505,32 @@ abstract class AppLocalizations {
   /// No description provided for @sentTakenHelp.
   ///
   /// In en, this message translates to:
-  /// **'The node has it and passes it on. The network does not say whether it arrives: if their node is off or has moved, it may never. It comes back if no way there is found.'**
+  /// **'The node has it and passes it on. Two checks show it reached their node. One check does not mean it is lost: that news does not always come back. It comes back if no path is found.'**
   String get sentTakenHelp;
+
+  /// The mark of a sent text, two checks, once the node it is addressed to took it; lower case, as it may follow other words.
+  ///
+  /// In en, this message translates to:
+  /// **'arrived at their node'**
+  String get sentArrived;
+
+  /// No description provided for @sentArrivedHome.
+  ///
+  /// In en, this message translates to:
+  /// **'arrived at their home'**
+  String get sentArrivedHome;
+
+  /// No description provided for @sentArrivedHelp.
+  ///
+  /// In en, this message translates to:
+  /// **'Their node took it; their phone gets it when it connects.'**
+  String get sentArrivedHelp;
+
+  /// No description provided for @sentArrivedHomeHelp.
+  ///
+  /// In en, this message translates to:
+  /// **'Received by home'**
+  String get sentArrivedHomeHelp;
 
   /// No description provided for @sentBusy.
   ///
@@ -520,11 +550,41 @@ abstract class AppLocalizations {
   /// **'The node hears no other node now. The app sends it again by itself once it does.'**
   String get sentNoNeighbourHelp;
 
-  /// Send again and Cancel are the buttons under the text.
+  /// What sentNoPath means; sentNoPathAgainHelp or sentAgainNoMore follows it.
   ///
   /// In en, this message translates to:
-  /// **'The network found no way to their address: their node may be off, their address old, or the nodes near you cut off from the rest. Send again tries once more, as a new message; Cancel removes it.'**
-  String get sentNoWayHelp;
+  /// **'The network found no path to their node. Routes change.'**
+  String get sentNoPathHelp;
+
+  /// Send again is the button under the text.
+  ///
+  /// In en, this message translates to:
+  /// **'Send again tries once more; they will not see it twice.'**
+  String get sentNoPathAgainHelp;
+
+  /// No description provided for @sentNotFound.
+  ///
+  /// In en, this message translates to:
+  /// **'recipient not found'**
+  String get sentNotFound;
+
+  /// What sentNotFound means; sentNotFoundAgainHelp or sentAgainNoMore follows it.
+  ///
+  /// In en, this message translates to:
+  /// **'Their node did not take it: it may be off or away. Now and then it reached them another way.'**
+  String get sentNotFoundHelp;
+
+  /// Send again is the button under the text.
+  ///
+  /// In en, this message translates to:
+  /// **'Try again later with Send again; they will not see it twice.'**
+  String get sentNotFoundAgainHelp;
+
+  /// In place of Send again under a text sent the most times a text can be; also, with a full stop, the last sentence of its help.
+  ///
+  /// In en, this message translates to:
+  /// **'Sent as many times as it can be'**
+  String get sentAgainNoMore;
 
   /// Cancel is the button under the text; Debug is the screen of the app's log.
   ///
@@ -1300,6 +1360,12 @@ abstract class AppLocalizations {
   /// **'{name}\'s card names no node yet: ask them for a new one.'**
   String threadNoNode(String name);
 
+  /// No description provided for @threadTheirAppOld.
+  ///
+  /// In en, this message translates to:
+  /// **'Their app is too old to read your messages. You can write once they update.'**
+  String get threadTheirAppOld;
+
   /// A contact's name: the title of the dialog that renames one, and the label of the field in Add contact.
   ///
   /// In en, this message translates to:
@@ -1372,7 +1438,7 @@ abstract class AppLocalizations {
   /// **'React'**
   String get threadReact;
 
-  /// The button under a sent text whose search found no way: it sends the text once more.
+  /// The button under a sent text that found no path or did not find its recipient: it sends the text once more.
   ///
   /// In en, this message translates to:
   /// **'Send again'**
@@ -1381,7 +1447,7 @@ abstract class AppLocalizations {
   /// The mark on a sent text the node has taken.
   ///
   /// In en, this message translates to:
-  /// **'Sent into the network, which does not say whether it arrives'**
+  /// **'Sent into the network'**
   String get threadTakenMark;
 
   /// No description provided for @threadReactionSeen.
@@ -1468,6 +1534,12 @@ abstract class AppLocalizations {
   /// **'{name} has no address yet'**
   String sendNoAddress(String name);
 
+  /// Why a text was not sent; lower case, as it follows other words, such as threadNotSent's.
+  ///
+  /// In en, this message translates to:
+  /// **'their app is too old to read it'**
+  String get sendTheirAppOld;
+
   /// Why a text was not sent; lower case, as it follows other words.
   ///
   /// In en, this message translates to:
@@ -1480,29 +1552,35 @@ abstract class AppLocalizations {
   /// **'a character too long to send'**
   String get sendCharTooLong;
 
-  /// A notice: the network found no way to a contact's address for a text, which waits in its thread for Send again or Cancel.
+  /// A notice: the network found no path to a contact's address for a text, which waits in its thread for Send again or Cancel.
   ///
   /// In en, this message translates to:
-  /// **'Your text to {name} found no way there.'**
-  String sendTextNoWay(String name);
+  /// **'Your text to {name} found no path.'**
+  String sendTextNoPath(String name);
 
-  /// A notice: the network found no way to a contact's address for the person's reaction; it is not sent again by itself.
+  /// A notice: the contact's node did not take a text, which waits in its thread for Send again.
   ///
   /// In en, this message translates to:
-  /// **'Your reaction {emoji} found no way to {name}.'**
-  String sendReactionNoWay(String emoji, String name);
+  /// **'Your text did not find {name}.'**
+  String sendTextNotFound(String name);
 
-  /// A notice: the network found no way to a contact's address for the person's card; it is not sent again by itself.
+  /// A notice: the network found no path to a contact's address for the person's reaction; it is not sent again by itself.
   ///
   /// In en, this message translates to:
-  /// **'Your card found no way to {name}.'**
-  String sendCardNoWay(String name);
+  /// **'Your reaction {emoji} found no path to {name}.'**
+  String sendReactionNoPath(String emoji, String name);
 
-  /// A notice: the network found no way to a contact's address for the home the person gave them; it is not sent again by itself.
+  /// A notice: the network found no path to a contact's address for the person's card; it is not sent again by itself.
   ///
   /// In en, this message translates to:
-  /// **'The home you gave {name} found no way to them.'**
-  String sendHomeNoWay(String name);
+  /// **'Your card found no path to {name}.'**
+  String sendCardNoPath(String name);
+
+  /// A notice: the network found no path to a contact's address for the home the person gave them; it is not sent again by itself.
+  ///
+  /// In en, this message translates to:
+  /// **'The home you gave {name} found no path to them.'**
+  String sendHomeNoPath(String name);
 
   /// No description provided for @sessionBadValue.
   ///
@@ -4062,14 +4140,14 @@ abstract class AppLocalizations {
   /// The network found no way to the home the person named with homeUseExisting.
   ///
   /// In en, this message translates to:
-  /// **'No way found to {node}. Nothing changed.'**
-  String homeNoWay(String node);
+  /// **'No path found to {node}. Nothing changed.'**
+  String homeNoPath(String node);
 
   /// What became of a fetch of the mail whose search for the home node found no way.
   ///
   /// In en, this message translates to:
-  /// **'No way found to your home'**
-  String get mailboxFetchNoWay;
+  /// **'No path found to your home'**
+  String get mailboxFetchNoPath;
 
   /// While the home named with homeUseExisting has not answered.
   ///
@@ -4188,7 +4266,7 @@ abstract class AppLocalizations {
   /// The help of homePeople. 'Each' is each of those changes.
   ///
   /// In en, this message translates to:
-  /// **'As the owner you choose who has a home here, from anywhere: give a contact a home here from their conversation\'s menu, remove a person\'s home, or make someone else the owner.\n\nEach goes to your home with a fetch of your mail, and its answer comes back with it.'**
+  /// **'As the owner you choose who has a home here, from anywhere: give a contact a home here from their conversation\'s menu, remove a person\'s home, or make someone else the owner.\n\nEach goes to your home with a request for your mail, and its answer comes back with the mail.'**
   String get homePeopleHelp;
 
   /// The title of the dialog opened by homeUseExisting.
@@ -4248,7 +4326,7 @@ abstract class AppLocalizations {
   /// No description provided for @mailboxStillWaiting.
   ///
   /// In en, this message translates to:
-  /// **'Still waiting to send the last check'**
+  /// **'Still waiting for an answer'**
   String get mailboxStillWaiting;
 
   /// No description provided for @mailboxNoPlace.
@@ -4260,7 +4338,7 @@ abstract class AppLocalizations {
   /// No description provided for @mailboxFetching.
   ///
   /// In en, this message translates to:
-  /// **'Fetching your mail'**
+  /// **'Asking your home for your mail'**
   String get mailboxFetching;
 
   /// No description provided for @mailboxNotConnected.

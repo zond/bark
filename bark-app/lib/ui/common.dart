@@ -173,16 +173,30 @@ String gpsReading(String reading, int age) => switch (gpsAgeMinutes(age)) {
 
 /// What a sent text's state means to the person, in words that claim no
 /// more than the app knows: once the node has taken a message the network
-/// says nothing more unless it gives it back (spec "Addresses").
+/// says nothing more unless it gives it back (spec "Addresses") or a
+/// notice comes (spec "Phone link", Sending, Notices).
 /// Lower case, as it follows other words; [capital] for a line of its own.
-String stateLabel(Session s, Outgoing o) => switch (o.state) {
+String stateLabel(Session s, Outgoing o) => switch (o) {
+  OutText(arrivedAt: final a?) => arrivedLabel(a.toward),
+  OutText(notFound: true) => tr.sentNotFound,
+  _ => _stateLabel(s, o),
+};
+
+/// Arrived at their node, or at their home for an attempt that went
+/// there.
+String arrivedLabel(Toward t) => switch (t) {
+  Toward.there => tr.sentArrived,
+  Toward.home => tr.sentArrivedHome,
+};
+
+String _stateLabel(Session s, Outgoing o) => switch (o.state) {
   OutState.queued => tr.sentQueued,
   OutState.writing => tr.sentWriting,
   OutState.taken => tr.sentTaken,
   // Given back, it always has a why.
   OutState.givenBack => switch (o.why!) {
     Why.noNeighbour => noNeighbourLabel(s),
-    Why.noWay => tr.sentNoWay,
+    Why.noWay => tr.sentNoPath,
     Why.busy => switch (s.sending.waitLeftS(o)) {
       0 => tr.sentBusyNow,
       final w => tr.sentBusyIn(clock(w)),
@@ -222,16 +236,23 @@ enum SentMark {
   queued,
   writing,
   taken,
+  arrived,
+  arrivedHome,
   busy,
   noNeighbour,
-  noWay,
+  noPath,
+  notFound,
   refused,
   reaction,
 }
 
 /// A mark's icon, its title and what it means, for the sheet a tap on the
-/// text opens.
-(IconData, String, String) sentMarkHelp(SentMark m) => switch (m) {
+/// text opens; with `again` false, for a text that cannot be sent again,
+/// what it means does not offer Send again.
+(IconData, String, String) sentMarkHelp(
+  SentMark m, {
+  bool again = true,
+}) => switch (m) {
   SentMark.queued => (
     Icons.schedule,
     capital(tr.sentQueued),
@@ -239,16 +260,31 @@ enum SentMark {
   ),
   SentMark.writing => (Icons.sync, capital(tr.sentWriting), tr.sentWritingHelp),
   SentMark.taken => (Icons.check, capital(tr.sentTaken), tr.sentTakenHelp),
+  SentMark.arrived => (
+    Icons.done_all,
+    capital(tr.sentArrived),
+    tr.sentArrivedHelp,
+  ),
+  SentMark.arrivedHome => (
+    Icons.done_all,
+    capital(tr.sentArrivedHome),
+    tr.sentArrivedHomeHelp,
+  ),
   SentMark.busy => (Icons.hourglass_bottom, tr.sentBusy, tr.sentBusyHelp),
   SentMark.noNeighbour => (
     Icons.wifi_tethering_off,
     capital(tr.sentNoNeighbour),
     tr.sentNoNeighbourHelp,
   ),
-  SentMark.noWay => (
+  SentMark.noPath => (
     Icons.wrong_location,
-    capital(tr.sentNoWay),
-    tr.sentNoWayHelp,
+    capital(tr.sentNoPath),
+    '${tr.sentNoPathHelp} ${again ? tr.sentNoPathAgainHelp : '${tr.sentAgainNoMore}.'}',
+  ),
+  SentMark.notFound => (
+    Icons.person_off_outlined,
+    capital(tr.sentNotFound),
+    '${tr.sentNotFoundHelp} ${again ? tr.sentNotFoundAgainHelp : '${tr.sentAgainNoMore}.'}',
   ),
   SentMark.refused => (
     Icons.block,
@@ -262,15 +298,23 @@ enum SentMark {
   ),
 };
 
-/// The state mark of one part of a sent text.
-SentMark sentMarkOf(Outgoing o) => switch (o.state) {
+/// The state mark of one part of a sent text: arrived, by an arrived
+/// notice of any attempt, wins over every other.
+SentMark sentMarkOf(Outgoing o) => switch (o) {
+  OutText(arrivedAt: Attempt(toward: Toward.there)) => SentMark.arrived,
+  OutText(arrivedAt: Attempt(toward: Toward.home)) => SentMark.arrivedHome,
+  OutText(notFound: true) => SentMark.notFound,
+  _ => _stateMarkOf(o),
+};
+
+SentMark _stateMarkOf(Outgoing o) => switch (o.state) {
   OutState.queued => SentMark.queued,
   OutState.writing => SentMark.writing,
   OutState.taken => SentMark.taken,
   // Given back, it always has a why.
   OutState.givenBack => switch (o.why!) {
     Why.noNeighbour => SentMark.noNeighbour,
-    Why.noWay => SentMark.noWay,
+    Why.noWay => SentMark.noPath,
     Why.busy => SentMark.busy,
   },
   OutState.refused => SentMark.refused,
@@ -403,24 +447,39 @@ Future<void> explainMessage(
   },
 );
 
-/// Whether a sent text's parts are all here and all in one state, for one
-/// reason, so that one part's marks stand for them all: a text whose
-/// other parts were cancelled is not sent whole.
-bool partsAgree(List<OutText> outs) =>
-    outs.length == outs.first.of &&
-    outs.every((o) => o.state == outs.first.state && o.why == outs.first.why);
+/// Whether a sent text's parts are all here and all bear one mark, so
+/// that one part's marks stand for them all: a text whose other parts
+/// were cancelled is not sent whole. Arrived at their node and at their
+/// home agree: the text has arrived.
+bool partsAgree(List<OutText> outs) {
+  SentMark mark(OutText o) => switch (sentMarkOf(o)) {
+    SentMark.arrivedHome => SentMark.arrived,
+    final m => m,
+  };
+  return outs.length == outs.first.of &&
+      outs.every((o) => mark(o) == mark(outs.first));
+}
 
 /// A sent text's parts' states in words when they differ: how many of its
-/// parts the node has taken and the first problem.
+/// parts have arrived, once one has, else how many the node has taken;
+/// and the first problem of a part not arrived.
 String partsLabel(Session s, List<OutText> outs) {
-  final taken = outs.where((o) => o.state == OutState.taken);
+  final arrived = outs.where((o) => o.arrived).length;
+  final taken = outs.where((o) => o.state == OutState.taken).length;
   final problem = outs
       .where(
-        (o) => o.state == OutState.givenBack || o.state == OutState.refused,
+        (o) =>
+            !o.arrived &&
+            (o.notFound ||
+                o.state == OutState.givenBack ||
+                o.state == OutState.refused),
       )
       .firstOrNull;
   return [
-    tr.sentPartsSent(taken.length, outs.first.of),
+    if (arrived > 0)
+      tr.sentPartsArrived(arrived, outs.first.of)
+    else
+      tr.sentPartsSent(taken, outs.first.of),
     if (problem != null)
       tr.sentPartProblem(problem.part, stateLabel(s, problem)),
   ].join(', ');

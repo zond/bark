@@ -980,6 +980,7 @@ fn a_deaf_radio_drops_every_frame_of_its_node() {
         }))
     };
     let data = encode(Packet::Data(Data {
+        notify: false,
         wrong: 0,
         sender_home: ch(3),
         dst_hop: other,
@@ -1494,6 +1495,7 @@ fn a_relay_runs_through_the_loop() {
     let mut d = driver(relay, &world, Duration::ZERO);
     d.app_mut().outgoing = Some((
         Outgoing {
+            notify: false,
             dst_pos: me,
             dst_id: my_id,
             len: 5,
@@ -2242,6 +2244,29 @@ fn a_message_offered_goes_at_once() {
     assert_eq!(sends(&d), [0, 0]);
 }
 
+/// The application's message goes to the core with its notify bit as the
+/// application set it (spec "Notices").
+#[test]
+fn a_message_offered_keeps_its_notify_bit() {
+    for notify in [false, true] {
+        let world = World::default();
+        let mut core = Scripted::new(ch(3), &[at_ms(100)]);
+        core.accepts = true;
+        let mut d = driver(core, &world, Duration::ZERO);
+        step(&mut d, &world);
+        d.app_mut().outgoing = Some((Outgoing { notify, ..out() }, vec![4, 5]));
+        d.app_mut().signal();
+        step(&mut d, &world);
+        let sent: Vec<&str> = seen(&d)
+            .into_iter()
+            .map(|(_, s)| s)
+            .filter(|s| s.contains("Send"))
+            .collect();
+        assert_eq!(sent.len(), 1, "{sent:?}");
+        assert!(sent[0].contains(&format!("notify: {notify},")), "{sent:?}");
+    }
+}
+
 /// What the application asks before the core's first step, that it takes
 /// no messages, reaches the core with its first wakeup, before a message
 /// of its own is offered or the radio is served (spec "Receiving DATA").
@@ -2261,6 +2286,7 @@ fn the_application_s_first_word_reaches_the_core_before_any_work() {
 
 fn out() -> Outgoing {
     Outgoing {
+        notify: false,
         dst_pos: Position::default(),
         dst_id: NodeId([7; 6]),
         len: 2,

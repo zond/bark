@@ -38,7 +38,7 @@ import 'package:bark_app/me.dart';
 import 'package:bark_app/node_admin.dart';
 import 'package:bark_app/node_link.dart';
 import 'package:bark_app/outgoing.dart';
-import 'package:bark_app/session.dart';
+import 'package:bark_app/session.dart' hide Notice;
 import 'package:bark_app/store.dart';
 import 'package:bark_app/ui/common.dart';
 import 'package:bark_app/ui/node_section.dart' show pairedState;
@@ -133,7 +133,18 @@ class HiddenNode extends UniversalBlePlatform {
   /// How long the person takes to type the code.
   final Duration typing;
   bool scanned = false;
+
+  /// The values Notices gives, one a read.
+  final List<Uint8List> notices = [];
   HiddenNode(this.id, {this.advertises = true, this.typing = Duration.zero});
+
+  @override
+  Future<Uint8List> readValue(
+    String deviceId,
+    String service,
+    String characteristic, {
+    Duration? timeout,
+  }) async => notices.removeAt(0);
 
   @override
   Future<void> startScan({
@@ -301,6 +312,36 @@ void main() {
     UniversalBle.setInstance(node);
     final (link, _) = await BleLink.connect(device, name: 'bark-7572482fc367');
     expect(node.discoveries, hasLength(1));
+    await link.close();
+  });
+
+  // "A read that a notice put first tears still decodes, but may join one
+  // message's ID to another's kind: the app reads the value until two
+  // reads agree, at most three times, and else reports the read failed."
+  test('Notices torn by a notice between the parts of a read is read until '
+      'two reads agree', () async {
+    final node = HiddenNode(device)..scanned = true;
+    UniversalBle.setInstance(node);
+    final (link, _) = await BleLink.connect(device, name: 'bark-7572482fc367');
+    const e0 = Notice(0x22222222, NoticeKind.arrived);
+    const e1 = Notice(0x11111111, NoticeKind.notThere);
+    const e2 = Notice(0x33333333, NoticeKind.arrived);
+    final old = Notice.encode([e1, e0]), now = Notice.encode([e2, e1, e0]);
+    // Torn at e0's kind: e0's ID with e1's kind.
+    final torn = Uint8List.fromList([...old.take(9), ...now.skip(9)]);
+    expect(Notice.decode(torn).map((n) => (n.msgId, n.kind)), [
+      (e1.msgId, e1.kind),
+      (e0.msgId, NoticeKind.notThere),
+      (e0.msgId, e0.kind),
+    ]);
+    node.notices.addAll([torn, now, now]);
+    expect(
+      (await link.readNotices()).map((n) => (n.msgId, n.kind)),
+      [e2, e1, e0].map((n) => (n.msgId, n.kind)),
+    );
+    expect(node.notices, isEmpty);
+    node.notices.addAll([old, torn, now]);
+    await expectLater(link.readNotices(), throwsA(isA<Malformed>()));
     await link.close();
   });
 

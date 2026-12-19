@@ -71,6 +71,10 @@ class PersonCard {
     this.reads = formatVersion,
   }) : identity = Uint8List.fromList(identity);
 
+  /// The same card, its app reading payload versions up to `v`.
+  PersonCard reading(int v) =>
+      PersonCard(identity, home, time, name, now: now, nowAt: nowAt, reads: v);
+
   /// The identity in hex: what a contact and a conversation are known by.
   String get key => hex(identity);
 

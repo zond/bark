@@ -29,6 +29,7 @@ mod forward;
 mod gps;
 mod heartbeat;
 mod motion;
+mod notice;
 mod power;
 mod radio;
 mod reboot;
@@ -151,8 +152,12 @@ enum Timer {
     /// A node that turned sleepy hands on what its delivery queue still
     /// holds (spec "Sleepy nodes").
     HandOn,
-    /// A sleepy node not heard for its time leaves the heard table (spec
-    /// "Heard table").
+    /// A message for a node has waited the delivery TTL in the delivery
+    /// queue, and is dropped (spec "Delivery queue").
+    DeliveryAge,
+    /// A sleepy node not heard for its time leaves the heard table, and
+    /// what is held for it as its parent is dropped (spec "Heard table",
+    /// "Delivery queue").
     HeardExpiry,
     /// A neighbour a message in the delivery queue waits for expires: its
     /// entry goes, and the message waits for it no longer (spec "Delivery
@@ -171,9 +176,11 @@ enum Timer {
 /// it frees the choices and the move, which wait for it. The ACK's wait
 /// comes before the role, as its end can end the flush; the role before
 /// the GPS, the watch for the anchor and the application's message, which
-/// a turn to sleepy changes; the hand-on after the hand-overs' ends that
-/// make room for it.
-const TIMERS: [Timer; 16] = [
+/// a turn to sleepy changes; the delivery queue's age after the
+/// hand-overs' ends, which end a delivery under way, and before the
+/// hand-on, so that nothing past it is handed on; the hand-on after the
+/// hand-overs' ends that make room for it.
+const TIMERS: [Timer; 17] = [
     Timer::SlotEdge,
     Timer::BurstEnd,
     Timer::BootEnd,
@@ -181,6 +188,10 @@ const TIMERS: [Timer; 16] = [
     Timer::AnchorChoice,
     Timer::Move,
     Timer::AckWait,
+    // Before the turn to sleepy, which hands on what the node holds: a
+    // message aged in the flush is dropped, with its notice (spec
+    // "Delivery queue", "Notices").
+    Timer::DeliveryAge,
     Timer::Role,
     // After the watch, whose miss may leave the anchor not heard, which
     // starts a search of a node with no place (spec "Beats").
@@ -806,7 +817,11 @@ impl Node {
             neighbours: self.neighbours.len(),
             hop_places: self.queue_use().1,
             waiting: self.queue.iter().filter(|o| o.not_before > now).count(),
-            returns: self.queue.iter().filter(|o| o.kind == Kind::Return).count(),
+            returns: self
+                .queue
+                .iter()
+                .filter(|o| o.kind == Kind::Return && o.message.notice().is_none())
+                .count(),
             candidates: self
                 .neighbours
                 .ways_on(now)
@@ -879,6 +894,7 @@ impl Node {
             Timer::Gps => self.gps_at(),
             Timer::AckWait => self.ack_wait_ends(),
             Timer::OwnAlone => self.own_alone_at(),
+            Timer::DeliveryAge => self.age_at(),
             Timer::HandOn => self.hand_on_at(),
             Timer::HeardExpiry => self.heard.next_expiry(),
             Timer::WaitedExpiry => self.waited_expiry(),
@@ -912,10 +928,11 @@ impl Node {
             Timer::Gps => self.gps_fire(now, emit),
             Timer::AckWait => self.ack_wait_over(now, emit),
             Timer::OwnAlone => self.own_alone(now, emit),
+            Timer::DeliveryAge => self.expire(now, emit),
             Timer::HandOn => self.hand_on(now, emit),
-            Timer::HeardExpiry => self.heard.expire(now),
+            Timer::HeardExpiry => self.heard_expired(now, emit),
             Timer::WaitedExpiry => self.neighbours.expire(now),
-            Timer::DeliveryRetry => self.delivery_retry(now),
+            Timer::DeliveryRetry => self.delivery_retry(now, emit),
             Timer::Seek => self.seek_step(now, emit),
         }
     }
@@ -985,7 +1002,7 @@ impl Node {
             self.release_held(now, emit);
             self.release(now, emit);
             if self.forwarding.feed_due || self.forwarding.feed_at.is_some_and(|t| t <= now) {
-                self.feed(false, now);
+                self.feed(false, now, emit);
             }
         }
         while self.radio.idle() {
@@ -1150,6 +1167,16 @@ impl Node {
             }
             Ok(Packet::Update(u)) => self.update_heard(u, now, emit),
             Ok(Packet::Status(f)) => self.status_heard(f, now, emit),
+            // Noted as a DATA is, its `channel` for `aux` (spec "Notices").
+            Ok(Packet::Notice(n)) => {
+                self.neighbours.home_heard(n.src_hop, n.channel);
+                self.neighbours.frame_heard(n.src_hop, rssi);
+                self.heard.sent(n.src_hop, n.channel, now);
+                if n.dst_hop == self.id {
+                    self.answer_from(n.src_hop, now, emit);
+                    self.notice_heard(n, now, emit);
+                }
+            }
             Ok(Packet::Data(d)) => {
                 let here = d.dst_hop == self.id;
                 if here {
@@ -1205,6 +1232,7 @@ impl Node {
                 dst_pos,
                 dst_id,
                 payload,
+                notify,
                 tag,
             } => {
                 // A person waits: a node in doubt of its anchor asks who
@@ -1212,7 +1240,7 @@ impl Node {
                 if self.anchor_in_doubt() {
                     self.burst_at_once(now, emit);
                 }
-                self.originate((dst_pos, dst_id), payload, tag, now, emit)
+                self.originate((dst_pos, dst_id), payload, (notify, tag), now, emit)
             }
             AppCommand::ClearMapPoint => self.clear_map_point(),
             AppCommand::Ask { neighbour } => self.ask(neighbour, now),

@@ -230,11 +230,16 @@ class AppLocalizationsEn extends AppLocalizations {
   String get sentNoNeighbour => 'the node hears no other, sending when it does';
 
   @override
-  String get sentNoWay => 'found no way there';
+  String get sentNoPath => 'no path found';
 
   @override
   String sentPartsSent(int taken, int total) {
     return '$taken of $total sent';
+  }
+
+  @override
+  String sentPartsArrived(int arrived, int total) {
+    return '$arrived of $total arrived';
   }
 
   @override
@@ -251,7 +256,20 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get sentTakenHelp =>
-      'The node has it and passes it on. The network does not say whether it arrives: if their node is off or has moved, it may never. It comes back if no way there is found.';
+      'The node has it and passes it on. Two checks show it reached their node. One check does not mean it is lost: that news does not always come back. It comes back if no path is found.';
+
+  @override
+  String get sentArrived => 'arrived at their node';
+
+  @override
+  String get sentArrivedHome => 'arrived at their home';
+
+  @override
+  String get sentArrivedHelp =>
+      'Their node took it; their phone gets it when it connects.';
+
+  @override
+  String get sentArrivedHomeHelp => 'Received by home';
 
   @override
   String get sentBusy => 'The network is busy';
@@ -265,8 +283,26 @@ class AppLocalizationsEn extends AppLocalizations {
       'The node hears no other node now. The app sends it again by itself once it does.';
 
   @override
-  String get sentNoWayHelp =>
-      'The network found no way to their address: their node may be off, their address old, or the nodes near you cut off from the rest. Send again tries once more, as a new message; Cancel removes it.';
+  String get sentNoPathHelp =>
+      'The network found no path to their node. Routes change.';
+
+  @override
+  String get sentNoPathAgainHelp =>
+      'Send again tries once more; they will not see it twice.';
+
+  @override
+  String get sentNotFound => 'recipient not found';
+
+  @override
+  String get sentNotFoundHelp =>
+      'Their node did not take it: it may be off or away. Now and then it reached them another way.';
+
+  @override
+  String get sentNotFoundAgainHelp =>
+      'Try again later with Send again; they will not see it twice.';
+
+  @override
+  String get sentAgainNoMore => 'Sent as many times as it can be';
 
   @override
   String get sentRefusedHelp =>
@@ -778,6 +814,10 @@ class AppLocalizationsEn extends AppLocalizations {
   }
 
   @override
+  String get threadTheirAppOld =>
+      'Their app is too old to read your messages. You can write once they update.';
+
+  @override
   String get name => 'Name';
 
   @override
@@ -837,8 +877,7 @@ class AppLocalizationsEn extends AppLocalizations {
   String get threadSendAgain => 'Send again';
 
   @override
-  String get threadTakenMark =>
-      'Sent into the network, which does not say whether it arrives';
+  String get threadTakenMark => 'Sent into the network';
 
   @override
   String threadReactionSeen(String name) {
@@ -887,6 +926,9 @@ class AppLocalizationsEn extends AppLocalizations {
   }
 
   @override
+  String get sendTheirAppOld => 'their app is too old to read it';
+
+  @override
   String sendTooLong(int count, int max) {
     String _temp0 = intl.Intl.pluralLogic(
       count,
@@ -901,23 +943,28 @@ class AppLocalizationsEn extends AppLocalizations {
   String get sendCharTooLong => 'a character too long to send';
 
   @override
-  String sendTextNoWay(String name) {
-    return 'Your text to $name found no way there.';
+  String sendTextNoPath(String name) {
+    return 'Your text to $name found no path.';
   }
 
   @override
-  String sendReactionNoWay(String emoji, String name) {
-    return 'Your reaction $emoji found no way to $name.';
+  String sendTextNotFound(String name) {
+    return 'Your text did not find $name.';
   }
 
   @override
-  String sendCardNoWay(String name) {
-    return 'Your card found no way to $name.';
+  String sendReactionNoPath(String emoji, String name) {
+    return 'Your reaction $emoji found no path to $name.';
   }
 
   @override
-  String sendHomeNoWay(String name) {
-    return 'The home you gave $name found no way to them.';
+  String sendCardNoPath(String name) {
+    return 'Your card found no path to $name.';
+  }
+
+  @override
+  String sendHomeNoPath(String name) {
+    return 'The home you gave $name found no path to them.';
   }
 
   @override
@@ -2449,12 +2496,12 @@ class AppLocalizationsEn extends AppLocalizations {
   }
 
   @override
-  String homeNoWay(String node) {
-    return 'No way found to $node. Nothing changed.';
+  String homeNoPath(String node) {
+    return 'No path found to $node. Nothing changed.';
   }
 
   @override
-  String get mailboxFetchNoWay => 'No way found to your home';
+  String get mailboxFetchNoPath => 'No path found to your home';
 
   @override
   String homeAsking(String node) {
@@ -2536,7 +2583,7 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get homePeopleHelp =>
-      'As the owner you choose who has a home here, from anywhere: give a contact a home here from their conversation\'s menu, remove a person\'s home, or make someone else the owner.\n\nEach goes to your home with a fetch of your mail, and its answer comes back with it.';
+      'As the owner you choose who has a home here, from anywhere: give a contact a home here from their conversation\'s menu, remove a person\'s home, or make someone else the owner.\n\nEach goes to your home with a request for your mail, and its answer comes back with the mail.';
 
   @override
   String get homeAddressTitle => 'Your home\'s address';
@@ -2567,14 +2614,14 @@ class AppLocalizationsEn extends AppLocalizations {
   String get mailboxAtHome => 'At your home, your mail comes by itself';
 
   @override
-  String get mailboxStillWaiting => 'Still waiting to send the last check';
+  String get mailboxStillWaiting => 'Still waiting for an answer';
 
   @override
   String get mailboxNoPlace =>
       'This node has no place yet, so mail cannot come back to it';
 
   @override
-  String get mailboxFetching => 'Fetching your mail';
+  String get mailboxFetching => 'Asking your home for your mail';
 
   @override
   String get mailboxNotConnected => 'Not connected to a node';

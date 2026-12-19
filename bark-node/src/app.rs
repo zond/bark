@@ -18,6 +18,9 @@ pub struct Outgoing {
     pub dst_id: NodeId,
     /// Payload bytes copied into the buffer given with the ask.
     pub len: usize,
+    /// Its notify bit (spec "Notices"), never set in the mailbox's
+    /// replies.
+    pub notify: bool,
     /// Which of the application's senders it is from
     /// ([`Sender`]), which the core hands back with a give-back.
     pub tag: u8,
@@ -193,6 +196,7 @@ impl<S: Copy> App<S> {
                         dst_pos: m.dst_pos,
                         dst_id: m.dst_id,
                         len: m.payload.len(),
+                        notify: m.notify,
                         tag,
                     });
                 }
@@ -201,6 +205,7 @@ impl<S: Copy> App<S> {
         }
         parts.person(payload).or_else(|| {
             parts.reply(payload).map(|o| Outgoing {
+                notify: false,
                 tag: Sender::Mailbox.tag(),
                 ..o
             })
@@ -309,6 +314,8 @@ mod tests {
 
     fn slot(payload: &[u8]) -> [u8; SLOT_LEN] {
         encode(&Held {
+            notify: false,
+            notice: None,
             wrong: 0,
             dst_pos: Position::from_degrees(50.45, 30.52),
             dst_id: DST,
@@ -430,6 +437,7 @@ mod tests {
 
     fn out(sender: Sender) -> Outgoing {
         Outgoing {
+            notify: false,
             dst_pos: Position::from_degrees(1.0, 2.0),
             dst_id: DST,
             len: 1,
@@ -459,6 +467,24 @@ mod tests {
         assert_eq!((o.tag, payload[0]), (Sender::Mailbox.tag(), b'r'));
         assert_eq!(app.take(&mut node, &mut payload), None);
         assert_eq!(node.said, ["kept offered"]);
+    }
+
+    /// The kept message is offered again with its notify bit as it was
+    /// (spec "Notices": the bit is kept across an install's reboot).
+    #[test]
+    fn a_kept_message_offered_again_keeps_its_notify_bit() {
+        let plain = slot(b"kept");
+        for notify in [false, true] {
+            let kept = Held {
+                notify,
+                ..decode(&plain).expect("whole")
+            };
+            let mut app = App::new();
+            app.keep(encode(&kept).expect("fits"), true);
+            let mut payload = [0; MAX_PAYLOAD];
+            let o = app.take(&mut Node::default(), &mut payload);
+            assert_eq!(o.map(|o| (o.notify, o.tag)), Some((notify, PHONE)));
+        }
     }
 
     /// The kept message, given back busy or for no neighbour, goes again

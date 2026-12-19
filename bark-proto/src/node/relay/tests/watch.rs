@@ -753,6 +753,7 @@ fn an_anchor_turned_carried_with_no_other_is_listened_for() {
 /// A text of the node's application.
 fn send(r: &mut Node, now: Instant) -> Vec<Action> {
     let send = AppCommand::Send {
+        notify: false,
         dst_pos: r.config.node.position,
         dst_id: name(78),
         payload: b"for another",
@@ -1510,6 +1511,7 @@ pub(super) fn listens_ended_at(seen: &[(Instant, Action)]) -> Vec<Instant> {
 /// `r` hears its anchor 80 hand it a DATA for it at `now`.
 fn hear_data_from_anchor(r: &mut Node, now: &mut Instant) {
     let data = crate::wire::Data {
+        notify: false,
         wrong: 0,
         sender_home: r.home,
         dst_hop: r.id(),

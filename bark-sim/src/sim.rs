@@ -115,6 +115,9 @@ pub(crate) enum Ev {
     Fix(u32),
     /// A group of sleepy nodes goes dark, or comes back (group, dark).
     Group(u32, bool),
+    /// A sleepy node goes out of reach for hours, or comes back (node,
+    /// away; `scenario::Absent`).
+    Absent(u32, bool),
     /// A member of a group of sleepy nodes reboots (group, node;
     /// `scenario::RebootGroup`).
     Reboots(u32, u32),
@@ -180,7 +183,8 @@ pub(crate) struct NodeState {
     /// In radio reach (false while a leaf is dark).
     pub present: bool,
     /// Dark by its own availability process, and in how many groups that
-    /// are dark (`scenario::DarkGroup`): present only when neither.
+    /// are dark (`scenario::DarkGroup`), or away (`scenario::Absent`), as
+    /// one more: present only when neither.
     pub avail_dark: bool,
     pub group_dark: u32,
     /// The dark group it is in whose members stay in reach of each other,
@@ -457,6 +461,8 @@ pub struct Sim {
     reboot_groups: Vec<(bool, bool)>,
     /// What became of each text (`texts.rs`).
     pub(crate) texts: Texts,
+    /// The texts' notices (`notices.rs`).
+    pub(crate) notices: crate::notices::Notices,
     /// Each node's application above its core (`app.rs`).
     pub(crate) app: Applications,
     /// The beats of sleepy nodes at the holders of messages for them
@@ -795,6 +801,7 @@ impl Sim {
             availability: None,
             avail_rng: Vec::new(),
             texts: Texts::default(),
+            notices: Default::default(),
             app,
             holder_beats: Default::default(),
             script: Script::default(),
@@ -1082,7 +1089,36 @@ impl Sim {
         self.power_setup(&sc.power, sc.seed)?;
         self.battery_setup(&sc.battery, sc.seed)?;
         // After the power: a home is a fixed relay.
-        self.homes_setup(&sc.homes_of_people)
+        self.homes_setup(&sc.homes_of_people)?;
+        // After the homes and the walks, which keep a node from going.
+        self.absent_setup(&sc.absent, sc.seed);
+        Ok(())
+    }
+
+    /// Draw the sleepy nodes that go away for hours (`scenario::Absent`).
+    fn absent_setup(&mut self, a: &crate::scenario::Absent, seed: u64) {
+        if a.share <= 0.0 {
+            return;
+        }
+        for i in self.relays()..self.nodes.len() as u32 {
+            let mut r = Stream::new(seed, Purpose::Absent, u64::from(i));
+            if !r.chance(a.share) {
+                continue;
+            }
+            let homed = self
+                .person(i)
+                .and_then(|p| self.homes.as_ref()?.home(p))
+                .is_some();
+            let walks = self.walks.as_ref().is_some_and(|w| w.walker(i).is_some());
+            if homed || walks {
+                continue;
+            }
+            let at = self.settle + secs(r.uniform() * a.within_s);
+            let [least, most] = a.for_s;
+            let back = at + secs(least + r.uniform() * (most - least));
+            self.push(at, Ev::Absent(i, true));
+            self.push(back, Ev::Absent(i, false));
+        }
     }
 
     pub(crate) fn push(&mut self, t: Instant, ev: Ev) {
@@ -1302,6 +1338,14 @@ impl Sim {
                 self.carried_walk(node, walking);
                 self.gps_moved(node);
                 self.push(until, Ev::Leg(w));
+            }
+            Ev::Absent(n, away) => {
+                let st = &mut self.nodes[n as usize];
+                match away {
+                    true => st.group_dark += 1,
+                    false => st.group_dark -= 1,
+                }
+                self.set_presence(n);
             }
             Ev::Group(k, dark) => {
                 let members = self.metrics.research.groups[k as usize].members.clone();
@@ -1632,6 +1676,7 @@ impl Sim {
         self.holders_trace(node, &t);
         self.sleepy_data_trace(node, &t);
         self.update_trace(node, &t);
+        self.notices_trace(&t);
         if let Trace::Role { sleepy } = t {
             self.battery_turn(sleepy);
         }

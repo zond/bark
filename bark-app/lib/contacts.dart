@@ -156,6 +156,11 @@ class Contact {
 
   String get key => card.key;
 
+  /// Their app reads the payload version this app writes, as their card
+  /// says; else the app does not write to them until a newer card says so
+  /// (spec "Phone link", The payload, Forms).
+  bool get readsOurs => card.reads >= formatVersion;
+
   Contact copyWith({
     PersonCard? card,
     String? name,
@@ -225,30 +230,36 @@ class Contact {
     if (gift != null) 'gift': _sharedHomeJson(gift),
   };
 
-  static Contact fromJson(Map<String, dynamic> j) => Contact(
-    PersonCard.parse(j['card'] as String),
-    j['name'] as String,
-    verified: j['verified'] as bool,
-    knowsMine: j['knowsMine'] as String?,
-    sentMine: j['sentMine'] as String?,
-    place: switch (j['place']) {
-      null => null,
-      final a => Address.parse(a as String),
-    },
-    placeAt: switch (j['placeAt']) {
-      null => null,
-      final t => DateTime.parse(t as String),
-    },
-    heardSent: j['heardSent'] as int?,
-    heardAt: j['heardAt'] == null
-        ? null
-        : DateTime.parse(j['heardAt'] as String),
-    archived: j['archived'] as bool,
-    cameByMessage: j['cameByMessage'] as bool,
-    // Absent from a contact without one.
-    share: _sharedHomeOf(j['share']),
-    gift: _sharedHomeOf(j['gift']),
-  );
+  /// With `readsNow`, the card is taken as one whose app reads this app's
+  /// payload version ([Contacts.parse]).
+  static Contact fromJson(Map<String, dynamic> j, {bool readsNow = false}) =>
+      Contact(
+        switch (PersonCard.parse(j['card'] as String)) {
+          final c when readsNow => c.reading(formatVersion),
+          final c => c,
+        },
+        j['name'] as String,
+        verified: j['verified'] as bool,
+        knowsMine: j['knowsMine'] as String?,
+        sentMine: j['sentMine'] as String?,
+        place: switch (j['place']) {
+          null => null,
+          final a => Address.parse(a as String),
+        },
+        placeAt: switch (j['placeAt']) {
+          null => null,
+          final t => DateTime.parse(t as String),
+        },
+        heardSent: j['heardSent'] as int?,
+        heardAt: j['heardAt'] == null
+            ? null
+            : DateTime.parse(j['heardAt'] as String),
+        archived: j['archived'] as bool,
+        cameByMessage: j['cameByMessage'] as bool,
+        // Absent from a contact without one.
+        share: _sharedHomeOf(j['share']),
+        gift: _sharedHomeOf(j['gift']),
+      );
 }
 
 class Contacts extends ChangeNotifier {
@@ -298,18 +309,32 @@ class Contacts extends ChangeNotifier {
 
   /// The version of `contacts.json`'s format, which an identity file
   /// carries too.
-  static const version = 2;
+  static const version = 3;
+
+  /// The versions before [version] that [parse] still reads.
+  static const older = [2];
+
+  /// The contacts and the archived conversations of `contacts.json`'s
+  /// contents `j`, of [version] or one of [older]. Version 3 came with
+  /// payload version 3 alone: the cards a version 2 file holds are read
+  /// as cards of apps that read it, as every phone takes that release
+  /// together (spec "Phone link", Versions).
+  static (List<Contact>, List<String>) parse(Map<String, dynamic> j) {
+    final before = j['version'] != version;
+    return (
+      [
+        for (final e in j['contacts'] as List)
+          Contact.fromJson(e as Map<String, dynamic>, readsNow: before),
+      ],
+      [for (final k in j['archived'] as List) k as String],
+    );
+  }
 
   Future<void> load() async {
     final l = await store.load(
       version,
-      (j) => (
-        [
-          for (final e in j['contacts'] as List)
-            Contact.fromJson(e as Map<String, dynamic>),
-        ],
-        [for (final k in j['archived'] as List) k as String],
-      ),
+      parse,
+      older: {for (final v in older) v: parse},
     );
     if (l == null) return;
     list.addAll(l.$1);

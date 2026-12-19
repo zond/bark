@@ -138,6 +138,7 @@ impl Sim {
                 self.app.nodes[node as usize] = app;
                 return;
             }
+            AppEvent::Notice { msg_id, kind, .. } => return self.notice_told(msg_id, kind),
             AppEvent::Boot { .. }
             | AppEvent::Heard
             | AppEvent::Status { .. }
@@ -167,6 +168,7 @@ impl Sim {
             return;
         };
         let cmd = AppCommand::Send {
+            notify: o.notify,
             dst_pos: o.dst_pos,
             dst_id: o.dst_id,
             payload: &payload[..o.len],
@@ -224,6 +226,8 @@ impl Sim {
             return false;
         };
         let cmd = AppCommand::Send {
+            // As the traffic model's texts.
+            notify: true,
             dst_pos,
             dst_id: self.node_id(dst),
             payload,
@@ -299,6 +303,7 @@ impl bark_node::app::Parts for Parts<'_> {
         let o = h.mailbox.next(payload)?;
         self.sim.reply_sent(o.msg_id, o.number == 0);
         Some(Outgoing {
+            notify: false,
             dst_pos: o.address.position,
             dst_id: o.address.node,
             len: o.len,

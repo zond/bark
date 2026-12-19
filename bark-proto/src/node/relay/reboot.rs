@@ -11,13 +11,14 @@ use crate::position::Position;
 use crate::radio::Channel;
 use crate::tables::delivery::{Holds, Pushed, Queued};
 use crate::tables::records::Record;
-use crate::tables::send_queue::{Message, State, SEND_QUEUE};
+use crate::tables::send_queue::{Kind, Message, Outgoing, State, SEND_QUEUE};
 use crate::time::{Duration, Instant};
-use crate::wire::MAX_PAYLOAD;
+use crate::wire::{NoticeKind, MAX_PAYLOAD};
 
 /// A message the node holds, as a driver keeps it across a reboot: what
 /// [`MsgId::of`] is taken of, so it is the same message after, and where it
-/// was.
+/// was. Or a notice queued or held for a sleepy parent (spec "Notices"):
+/// its kind and the message it tells of, the message's fields then empty.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Held<'a> {
     /// Its destination's position.
@@ -26,6 +27,10 @@ pub struct Held<'a> {
     pub dst_id: NodeId,
     /// Its payload.
     pub payload: &'a [u8],
+    /// Its notify bit (spec "Notices").
+    pub notify: bool,
+    /// A notice of this kind of this message, in place of a message.
+    pub notice: Option<(NoticeKind, MsgId)>,
     /// The count it goes on from (spec "Hop count").
     pub hops: crate::wire::Hops,
     /// The wrong-hop count it goes on from.
@@ -44,7 +49,7 @@ pub enum HeldAt {
         /// Its sender's tag (`docs/core-interface.md`, "Application").
         tag: u8,
     },
-    /// A forward or a return in the send queue.
+    /// A forward, a return or a notice in the send queue.
     Forward {
         /// The neighbour it came from and its home channel then (spec
         /// "Return to parent"); `None` where the search began here.
@@ -68,8 +73,8 @@ pub enum HeldAt {
         /// How long it had been queued.
         age: Duration,
     },
-    /// A return held for a sleepy parent, to hand it in its window (spec
-    /// "Return to parent").
+    /// A return or a notice held for a sleepy parent, to hand it in its
+    /// window (spec "Return to parent").
     Return {
         /// The sleepy parent.
         parent: NodeId,
@@ -86,9 +91,25 @@ pub enum HeldAt {
 }
 
 impl Held<'_> {
-    /// Its long ID, taken of the message, as after the reboot.
+    /// What a notice's fields of a message hold.
+    const NONE: Held<'static> = Held {
+        dst_pos: Position { lat: 0, lon: 0 },
+        dst_id: NodeId::NONE,
+        payload: &[],
+        notify: false,
+        notice: None,
+        hops: 0,
+        wrong: 0,
+        at: HeldAt::Own { tag: 0 },
+    };
+
+    /// Its long ID, taken of the message, as after the reboot; a notice's
+    /// own.
     pub fn msg_id(&self) -> MsgId {
-        MsgId::of(self.dst_pos, self.dst_id, self.payload)
+        match self.notice {
+            Some((kind, of)) => of.notice(kind),
+            None => MsgId::of(self.dst_pos, self.dst_id, self.payload),
+        }
     }
 }
 
@@ -130,6 +151,20 @@ impl Node {
             .filter(|o| !o.kind.delivers())
             .map(move |o| {
                 let id = o.msg_id();
+                let notice = o.message.notice().map(|k| (k, o.message.record_id()));
+                if let Some(notice) = notice {
+                    // Routed by its message's record, kept with the tables.
+                    return Held {
+                        notice: Some(notice),
+                        hops: 0,
+                        wrong: 0,
+                        at: HeldAt::Forward {
+                            parent: None,
+                            place: o.place,
+                        },
+                        ..Held::NONE
+                    };
+                }
                 let record = self.records.get(id);
                 let at = match self.own.id == Some(id) {
                     true => HeldAt::Own {
@@ -144,6 +179,8 @@ impl Node {
                     dst_pos: o.message.dst_pos(),
                     dst_id: o.message.dst_id(),
                     payload: o.message.payload(),
+                    notify: o.message.notify(),
+                    notice: None,
                     // It carries the count received plus one until its
                     // hand-over stamps it (`relay/forward.rs`).
                     hops: record.map_or(o.hops.saturating_sub(1), Record::highest_hops),
@@ -156,6 +193,8 @@ impl Node {
                 dst_pos: q.dst_pos,
                 dst_id: q.dst_id,
                 payload: q.payload(),
+                notify: q.notify(),
+                notice: q.notice().map(|k| (k, q.record_id())),
                 hops: q.hops,
                 wrong: q.wrong,
                 at,
@@ -164,7 +203,7 @@ impl Node {
         let delivery = self.delivery.iter().map(move |q| {
             let age = now.since(q.enqueued);
             let at = match q.holds {
-                Holds::Here { flushed, .. } if q.returns() => HeldAt::Return {
+                Holds::Here { flushed, .. } if q.for_parent() => HeldAt::Return {
                     parent: q.node,
                     age,
                     flushed,
@@ -201,6 +240,7 @@ impl Node {
                 m.dst_pos,
                 node,
                 m.payload,
+                m.notify,
                 Instant::from_micros(enqueued),
             )
             .map(|mut q| {
@@ -215,6 +255,9 @@ impl Node {
             flushed,
             relay_home: None,
         };
+        if let Some((kind, of)) = m.notice {
+            return self.put_back_notice((of, kind), m.at, ago, now);
+        }
         match m.at {
             HeldAt::Own { .. } => false,
             HeldAt::Forward { parent, place } => {
@@ -222,7 +265,7 @@ impl Node {
                     return false;
                 }
                 let out = self.onward(
-                    Message::new(m.dst_pos, m.dst_id, m.payload),
+                    Message::new(m.dst_pos, m.dst_id, m.payload, m.notify),
                     (m.hops, m.wrong),
                 );
                 let free = match place {
@@ -244,6 +287,10 @@ impl Node {
                         }
                     }
                 };
+                // What it held fitted: a notice gives no place to it.
+                if place == 0 && self.queue.regular() >= SEND_QUEUE {
+                    return false;
+                }
                 if self.records.get(id).is_none() {
                     // The table outnumbers what a node holds
                     // (`tables/records.rs`).
@@ -253,7 +300,7 @@ impl Node {
                     self.records
                         .put(at, Record::new(id, parent, (m.hops, m.wrong), now));
                 }
-                self.push_forward(out, place, now)
+                self.push_forward(out, place, now, &mut |_| {})
             }
             HeldAt::Delivery { age, flushed } => {
                 self.put_back_delivery(queued(age, m.dst_id, here(flushed)))
@@ -289,12 +336,54 @@ impl Node {
         self.radio.set_budget(level_us, now);
     }
 
+    /// Put back at `now` a notice of `kind` of `of` that was at `at`, kept
+    /// `ago`: whether it was. One queued to send goes back to the regular
+    /// room, routed by its message's record, which the tables kept; with
+    /// none it is not put back.
+    fn put_back_notice(
+        &mut self,
+        (of, kind): (MsgId, NoticeKind),
+        at: HeldAt,
+        ago: Duration,
+        now: Instant,
+    ) -> bool {
+        match at {
+            HeldAt::Forward { .. } => {
+                let out = Outgoing::new(
+                    Message::notice_of(of, kind),
+                    0,
+                    NodeId::NONE,
+                    self.home,
+                    self.forward_preamble(),
+                    Kind::Forward,
+                );
+                let room = self.queue.regular() < SEND_QUEUE;
+                room && self.records.get(of).is_some()
+                    && self.push_forward(out, 0, now, &mut |_| {})
+            }
+            HeldAt::Return {
+                parent,
+                age,
+                flushed,
+            } => {
+                let enqueued = now.as_micros().saturating_sub((ago + age).as_micros());
+                let mut q = Queued::notice_of(of, kind, parent, Instant::from_micros(enqueued));
+                q.holds = Holds::Here {
+                    flushed,
+                    relay_home: None,
+                };
+                self.put_back_delivery(Some(q))
+            }
+            _ => false,
+        }
+    }
+
     /// Put `q` back in the delivery queue: whether there was room.
     fn put_back_delivery(&mut self, q: Option<Queued>) -> bool {
         let Some(q) = q else {
             return false;
         };
-        let pushed = self.delivery.push(q) == Pushed::Queued;
+        let pushed = self.delivery.push(q, self.delivery_claims()) == Pushed::Queued;
         self.forwarding.feed_due |= pushed;
         pushed
     }
@@ -312,8 +401,8 @@ mod tests {
     }
 
     /// A message queued 100 s before it was kept and put back 59 s later
-    /// has been queued 159 s: it turns stale at the delivery TTL from its
-    /// queueing, and not before.
+    /// has been queued 159 s: it is dropped at the delivery TTL from its
+    /// queueing, and not before (spec "Delivery queue").
     #[test]
     fn a_queued_message_put_back_expires_on_time() {
         let config = Config::default();
@@ -322,9 +411,10 @@ mod tests {
         let node = NodeId([9; 6]);
         let dst_pos = Position::default();
         let id = |i: u32| MsgId::of(dst_pos, node, &i.to_be_bytes());
-        let q =
-            |i: u32, t: Instant| Queued::new(id(i), dst_pos, node, &i.to_be_bytes(), t).unwrap();
-        r.delivery.push(q(1, at(1_000)));
+        let q = |i: u32, t: Instant| {
+            Queued::new(id(i), dst_pos, node, &i.to_be_bytes(), false, t).unwrap()
+        };
+        r.delivery.push(q(1, at(1_000)), Default::default());
         let held: std::vec::Vec<_> = r.held(at(1_100)).collect();
         let HeldAt::Delivery { age, .. } = held[0].at else {
             panic!("not in the delivery queue");
@@ -338,15 +428,118 @@ mod tests {
         };
         back.rebooted(exactly, None, at(5_000));
         assert!(back.put_back(&held[0], at(5_000)));
-        let stale = at(5_000) + ttl - Duration::from_secs(159);
-        assert_eq!(back.delivery.stale_from(), Some(stale));
-        for i in 2..=crate::tables::delivery::DELIVERY_QUEUE as u32 {
-            back.delivery.push(q(i, at(5_000)));
-        }
-        let just_before = stale - Duration::from_millis(1);
-        assert_eq!(back.delivery.make_room(just_before), None);
-        let gone = back.delivery.make_room(stale).map(|q| q.msg_id);
+        let expires = at(5_000) + ttl - Duration::from_secs(159);
+        assert_eq!(back.delivery.expires_at(None), Some(expires));
+        let just_before = expires - Duration::from_millis(1);
+        assert_eq!(back.delivery.expired(just_before, None), None);
+        let gone = back.delivery.expired(expires, None).map(|q| q.msg_id);
         assert_eq!(gone, Some(id(1)));
+    }
+
+    /// A message with its notify bit set, kept in the delivery queue to
+    /// deliver, waiting for a neighbour or held as a return for a sleepy
+    /// parent, is put back with it set (spec "Notices": a node keeps the
+    /// bit with each copy).
+    #[test]
+    fn a_message_put_back_in_the_delivery_queue_keeps_its_notify_bit() {
+        let config = Config::default();
+        let node = NodeId([9; 6]);
+        let age = Duration::from_secs(5);
+        let ats = [
+            HeldAt::Delivery {
+                age,
+                flushed: false,
+            },
+            HeldAt::Waiting {
+                waits_for: NodeId([8; 6]),
+                age,
+            },
+            HeldAt::Return {
+                parent: NodeId([7; 6]),
+                age,
+                flushed: false,
+            },
+        ];
+        for at_ in ats {
+            for notify in [false, true] {
+                let m = Held {
+                    dst_pos: Position::default(),
+                    dst_id: node,
+                    payload: b"asks",
+                    notify,
+                    at: at_,
+                    ..Held::NONE
+                };
+                let mut back = Node::new(config, 2);
+                let away = Duration::from_secs(10);
+                let exactly = crate::Away {
+                    shorter: away,
+                    longer: Some(away),
+                };
+                back.rebooted(exactly, None, at(5_000));
+                assert!(back.put_back(&m, at(5_000)), "{at_:?}");
+                let q = back.delivery.iter().find(|q| q.msg_id == m.msg_id());
+                assert_eq!(q.map(Queued::notify), Some(notify), "{at_:?}");
+            }
+        }
+    }
+
+    /// A message with its notify bit set, queued for a node, kept across an install
+    /// whose time away passes the delivery TTL: it is dropped at the first
+    /// step, and as its record, active no later than its queueing, was not
+    /// kept either, no not-there notice begins (spec "Updates over the
+    /// mesh", the install; "Notices", Where one begins). With a time away
+    /// short of it, the notice begins at the age.
+    #[test]
+    fn a_time_away_past_the_ttl_drops_a_queued_message_and_begins_no_notice() {
+        use crate::event::{Action, DropReason, Event, Trace};
+        use crate::node::Core;
+        let config = Config::default();
+        let ttl = config.numbers.delivery_ttl;
+        let parent = NodeId([4; 6]);
+        let node = NodeId([9; 6]);
+        let dst_pos = Position::default();
+        for away in [Duration::from_secs(400), Duration::from_secs(700)] {
+            let mut r = Node::new(config, 1);
+            let id = MsgId::of(dst_pos, node, b"asks");
+            let place = r.record_place().unwrap();
+            r.records.put(
+                place,
+                Record::new(id, Some((parent, r.home)), (2, 0), at(1_000)),
+            );
+            let q = Queued::new(id, dst_pos, node, b"asks", true, at(1_000)).unwrap();
+            r.delivery.push(q, Default::default());
+            let now = at(1_100);
+            let held: std::vec::Vec<_> = r.held(now).collect();
+            let kept: std::vec::Vec<_> = r.remembered(now).collect();
+            let mut back = Node::new(config, 2);
+            let later = at(5_000);
+            let exactly = crate::Away {
+                shorter: away,
+                longer: Some(away),
+            };
+            back.rebooted(exactly, None, later);
+            let restored = kept.iter().filter(|k| back.remember(k, later)).count();
+            assert!(back.put_back(&held[0], later));
+            let mut traces = std::vec::Vec::new();
+            let ages = later + ttl - Duration::from_secs(100) - away;
+            let t = later.max(ages);
+            back.handle(Event::Wakeup, t, &mut |a| {
+                if let Action::Trace(x) = a {
+                    traces.push(x)
+                }
+            });
+            let expired = Trace::Dropped {
+                msg_id: id,
+                reason: DropReason::QueueExpired,
+            };
+            let begun = traces
+                .iter()
+                .any(|x| matches!(x, Trace::NoticeBegun { .. }));
+            assert!(traces.contains(&expired), "{away:?}: {traces:?}");
+            assert_eq!(restored == 1, away < ttl - Duration::from_secs(100));
+            assert_eq!(begun, restored == 1, "{away:?}: {traces:?}");
+        }
     }
 
     /// The bucket's level kept across a reset comes back as it was, filled

@@ -559,6 +559,7 @@ impl LeafSums {
         a.ack_us += b.ack_us;
         a.data_us += b.data_us;
         a.update_us += b.update_us;
+        a.notice_us += b.notice_us;
         a.other_us += b.other_us;
         self.relay_changes += m.relay_changes;
         self.messages_in += m.messages_in;
@@ -720,6 +721,10 @@ drop_counts! {
     /// (spec "Delivery queue"); left out where none was.
     #[serde(skip_serializing_if = "is_zero")]
     return_evicted,
+    /// A notice gave its place up to a packet that had none (spec
+    /// "Notices", Giving its place); left out where none was.
+    #[serde(skip_serializing_if = "is_zero")]
+    notice_gave_place,
     /// The delivery TTL ran out (spec "Delivery queue").
     queue_expired,
     /// The delivery queue was full (spec "Delivery queue").
@@ -754,6 +759,7 @@ impl DropCounts {
             DropReason::ReturnNoPlace => &mut self.return_no_place,
             DropReason::ReturnUnheard => &mut self.return_unheard,
             DropReason::ReturnEvicted => &mut self.return_evicted,
+            DropReason::NoticeGavePlace => &mut self.notice_gave_place,
             DropReason::ReturnNotFlushed => &mut self.return_not_flushed,
             DropReason::QueueExpired => &mut self.queue_expired,
             DropReason::DeliveryFull => &mut self.delivery_full,
@@ -902,6 +908,8 @@ pub struct TypeAirtime {
     pub to_dst_us: u64,
     /// The update's frames (spec "Updates over the mesh").
     pub update_us: u64,
+    /// NOTICE frames (spec "Notices"); their ACKs are in `ack_us`.
+    pub notice_us: u64,
     /// Anything else: a status asked or told, which no scenario asks
     /// for, or a scripted test signal.
     pub other_us: u64,
@@ -931,6 +939,7 @@ impl TypeAirtime {
                 &mut self.data_us
             }
             Some(Packet::Update(_)) => &mut self.update_us,
+            Some(Packet::Notice(_)) => &mut self.notice_us,
             Some(Packet::Status(_)) | None => &mut self.other_us,
         };
         *c += us;

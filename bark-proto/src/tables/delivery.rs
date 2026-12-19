@@ -1,8 +1,10 @@
 //! The delivery queue and the inbox (spec "Delivery queue"): messages
 //! that have reached their owner, kept oldest first. The delivery queue
-//! holds those for a sleepy node it hears, or that wait for a neighbour
-//! leaving the air; a stale one stays until a full queue needs its place
-//! ([`DeliveryQueue::make_room`]). The inbox holds those for the node's
+//! holds those for a sleepy node it hears, each for the delivery TTL at
+//! most ([`DeliveryQueue::expired`]), those that wait for a neighbour
+//! leaving the air, and the returns and notices held for a sleepy parent,
+//! which give their places up to a message for a node, and a notice to a
+//! return or another notice ([`DeliveryQueue::give_place`]). The inbox holds those for the node's
 //! own application, each until the application confirms it: none makes
 //! way.
 //!
@@ -17,9 +19,9 @@ use crate::position::Position;
 use crate::radio::Channel;
 use crate::tables::fixed::FixedVec;
 use crate::tables::heard::HEARD;
-use crate::tables::send_queue::Message;
+use crate::tables::send_queue::{Form, Message};
 use crate::time::{Duration, Instant};
-use crate::wire::MAX_PAYLOAD;
+use crate::wire::{NoticeKind, MAX_PAYLOAD};
 
 /// Texts a user receives a day at the design rate, ≈23 at 300 000 users
 /// (spec "Capacity and sizing").
@@ -79,10 +81,10 @@ pub struct Queued {
     /// Its destination position, which with `dst_id` and the payload makes
     /// its ID.
     pub dst_pos: Position,
-    /// The node it is for: its destination, or the sleepy node it returns
-    /// to (spec "Return to parent").
+    /// The node it is for: its destination, or the sleepy parent a return
+    /// or a notice goes to (spec "Return to parent", "Notices").
     pub node: NodeId,
-    /// Its destination node.
+    /// Its destination node; [`NodeId::NONE`] for a notice.
     pub dst_id: NodeId,
     /// Whether it is delivered from here or waits for a neighbour.
     pub holds: Holds,
@@ -94,6 +96,10 @@ pub struct Queued {
     pub hops: crate::wire::Hops,
     /// The wrong-hop count, likewise.
     pub wrong: u8,
+    /// Its notify bit (spec "Notices"), as it came; or a notice, of the
+    /// message whose ID `msg_id` is the notice's own, in place of a
+    /// message ([`Queued::notify`], [`Queued::notice`]).
+    form: Form,
     len: u8,
     payload: [u8; MAX_PAYLOAD],
 }
@@ -109,17 +115,19 @@ impl Queued {
         enqueued: Instant::ZERO,
         hops: 0,
         wrong: 0,
+        form: Form::Plain,
         len: 0,
         payload: [0; MAX_PAYLOAD],
     };
 
-    /// A message for `node`, its destination, or `None` if `payload`
-    /// exceeds [`MAX_PAYLOAD`].
+    /// A message for `node`, its destination, its notify bit `notify`, or
+    /// `None` if `payload` exceeds [`MAX_PAYLOAD`].
     pub fn new(
         msg_id: MsgId,
         dst_pos: Position,
         node: NodeId,
         payload: &[u8],
+        notify: bool,
         now: Instant,
     ) -> Option<Queued> {
         if payload.len() > MAX_PAYLOAD {
@@ -134,6 +142,7 @@ impl Queued {
             enqueued: now,
             hops: 0,
             wrong: 0,
+            form: Form::of(notify),
             len: payload.len() as u8,
             payload: [0; MAX_PAYLOAD],
         };
@@ -141,19 +150,50 @@ impl Queued {
         Some(q)
     }
 
+    /// The notice of `kind` of message `of`, held for its sleepy `parent`
+    /// (spec "Notices").
+    pub fn notice_of(of: MsgId, kind: NoticeKind, parent: NodeId, now: Instant) -> Queued {
+        Queued {
+            msg_id: of.notice(kind),
+            node: parent,
+            enqueued: now,
+            form: Form::notice_of(kind),
+            ..Queued::UNUSED
+        }
+    }
+
+    /// Whether it is a message with its notify bit set (spec "Notices").
+    pub fn notify(&self) -> bool {
+        self.form.notify()
+    }
+
+    /// The kind of notice it is, if it is one (spec "Notices").
+    pub fn notice(&self) -> Option<NoticeKind> {
+        self.form.notice()
+    }
+
+    /// The message a notice tells of; a message's own ID otherwise.
+    pub fn record_id(&self) -> MsgId {
+        self.notice().map_or(self.msg_id, |k| self.msg_id.notice(k))
+    }
+
     /// The payload.
     pub fn payload(&self) -> &[u8] {
         &self.payload[..self.len as usize]
     }
 
-    /// The message.
+    /// The message, or the notice.
     pub fn message(&self) -> Message {
-        Message::new(self.dst_pos, self.dst_id, self.payload())
+        match self.notice() {
+            Some(kind) => Message::notice_of(self.record_id(), kind),
+            None => Message::new(self.dst_pos, self.dst_id, self.payload(), self.notify()),
+        }
     }
 
-    /// Whether it returns to a sleepy node, its parent, rather than goes to
-    /// its destination (spec "Return to parent").
-    pub fn returns(&self) -> bool {
+    /// Whether it goes back to a sleepy node, its parent, a return or a
+    /// notice, rather than to its destination (spec "Return to parent",
+    /// "Notices").
+    pub fn for_parent(&self) -> bool {
         self.node != self.dst_id
     }
 
@@ -188,6 +228,7 @@ impl core::fmt::Debug for Queued {
             .field("node", &self.node)
             .field("dst_id", &self.dst_id)
             .field("holds", &self.holds)
+            .field("form", &self.form)
             .field("enqueued", &self.enqueued)
             .field("payload", &self.payload())
             .finish()
@@ -216,6 +257,17 @@ fn push<const N: usize>(entries: &mut FixedVec<Queued, N>, q: Queued) -> Pushed 
     }
 }
 
+/// What a full queue's places answer to besides its entries (spec
+/// "Delivery queue", "The ACK").
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Claims {
+    /// The message whose hand-over is under way: it gives no place.
+    pub under_way: Option<MsgId>,
+    /// A place promised to a packet taken whose ACK has not yet gone:
+    /// nothing else takes it.
+    pub promised: bool,
+}
+
 /// The delivery queue, in arrival order, of up to `N` messages: a
 /// sleepy node keeps only what it held when it turned sleepy, until the
 /// send queue takes it (spec "Sleepy nodes").
@@ -230,7 +282,7 @@ pub struct DeliveryQueue<const N: usize = DELIVERY_QUEUE> {
 }
 
 impl<const N: usize> DeliveryQueue<N> {
-    /// An empty queue whose messages turn stale after `ttl`.
+    /// An empty queue whose messages for nodes are dropped after `ttl`.
     pub const fn new(ttl: Duration) -> DeliveryQueue<N> {
         DeliveryQueue {
             entries: FixedVec::new(Queued::UNUSED),
@@ -253,9 +305,9 @@ impl<const N: usize> DeliveryQueue<N> {
         self.len() == 0
     }
 
-    /// Whether a new message would be refused.
-    pub fn is_full(&self) -> bool {
-        self.entries.is_full()
+    /// Whether a new message would be refused, as `c` stands.
+    pub fn is_full(&self, c: Claims) -> bool {
+        self.len() + usize::from(c.promised) >= N
     }
 
     /// Queued messages, oldest first.
@@ -263,8 +315,12 @@ impl<const N: usize> DeliveryQueue<N> {
         self.entries.as_slice().iter()
     }
 
-    /// Queue a message, unless it is queued already or the queue is full.
-    pub fn push(&mut self, q: Queued) -> Pushed {
+    /// Queue a message, unless it is queued already or the queue is full
+    /// as `c` stands.
+    pub fn push(&mut self, q: Queued, c: Claims) -> Pushed {
+        if self.is_full(c) && !self.iter().any(|e| e.msg_id == q.msg_id) {
+            return Pushed::Full;
+        }
         push(&mut self.entries, q)
     }
 
@@ -291,55 +347,80 @@ impl<const N: usize> DeliveryQueue<N> {
         Some(self.entries.remove(i))
     }
 
-    /// Whether a message arriving at `now` finds a place: a free one, or
-    /// one a stale message, queued a TTL ago or longer, or a return held
-    /// for a sleepy parent would make.
-    pub fn has_room(&self, now: Instant) -> bool {
-        self.places(now) > 0
+    /// Whether a message for a node finds a place, as `c` stands: a free
+    /// one, or one a return or a notice held for a sleepy parent would give
+    /// up.
+    pub fn has_room(&self, c: Claims) -> bool {
+        self.places(c) > 0
     }
 
-    /// How many messages arriving at `now`, one after another, find a
-    /// place: the free ones, and those [`Self::make_room`] would make in
-    /// turn, the stale messages from the oldest and then every return.
-    pub fn places(&self, now: Instant) -> usize {
-        let stale = self.iter().take_while(|q| self.stale(q, now)).count();
-        let returns = self.iter().skip(stale).filter(|q| q.returns()).count();
-        N - self.len() + stale + returns
+    /// How many messages for a node, one after another, find a place: the
+    /// free ones, and those [`Self::give_place`] would give up in turn.
+    pub fn places(&self, c: Claims) -> usize {
+        let free = N.saturating_sub(self.len() + usize::from(c.promised));
+        free + self.iter().filter(|q| Self::gives(q, false, c)).count()
     }
 
-    /// When a message arriving finds a place ([`Self::has_room`]): at
-    /// once if one is free or a return would make one, else once the
-    /// oldest turns stale.
-    pub fn room_at(&self) -> Instant {
-        match self.stale_from() {
-            Some(stale) if self.is_full() && !self.iter().any(Queued::returns) => stale,
-            _ => Instant::ZERO,
+    /// When a message for a node finds a place ([`Self::has_room`]): at
+    /// once if it does now, else once the first message for a node but
+    /// the one under way has waited the TTL; `None` if none will.
+    pub fn room_at(&self, c: Claims) -> Option<Instant> {
+        match self.has_room(c) {
+            true => Some(Instant::ZERO),
+            false => self.expires_at(c.under_way),
         }
     }
 
-    /// Make a place for a message arriving at `now` in a full queue: take
-    /// the oldest message if it is stale, else the oldest return.
-    pub fn make_room(&mut self, now: Instant) -> Option<Queued> {
-        let i = self.yields(now).filter(|_| self.is_full())?;
+    /// Whether `q` gives its place up in a full queue: one held for a
+    /// sleepy parent, a return or a notice, or a notice alone where
+    /// `notices`; never the one whose hand-over is under way (spec
+    /// "Delivery queue").
+    fn gives(q: &Queued, notices: bool, c: Claims) -> bool {
+        q.for_parent() && (!notices || q.notice().is_some()) && Some(q.msg_id) != c.under_way
+    }
+
+    /// Whether the queue is full and a notice held for a sleepy parent
+    /// would give its place up to a return or a notice, as `c` stands
+    /// (spec "Notices", Giving its place).
+    pub fn notice_gives_place(&self, c: Claims) -> bool {
+        self.is_full(c) && self.iter().any(|q| Self::gives(q, true, c))
+    }
+
+    /// Make a place in a queue full as `c` stands: for a message for a
+    /// node the oldest return or notice held for a sleepy parent gives it
+    /// up, for a return or a notice, `notices`, the oldest notice held
+    /// there. The one given up is returned (spec "Delivery queue").
+    pub fn give_place(&mut self, notices: bool, c: Claims) -> Option<Queued> {
+        if !self.is_full(c) {
+            return None;
+        }
+        let i = self.iter().position(|q| Self::gives(q, notices, c))?;
         Some(self.entries.remove(i))
     }
 
-    /// The message that gives its place up to a newer one: the oldest if
-    /// stale, else the oldest return (spec "Delivery queue").
-    fn yields(&self, now: Instant) -> Option<usize> {
-        if self.iter().next().is_some_and(|q| self.stale(q, now)) {
-            return Some(0);
-        }
-        self.iter().position(Queued::returns)
+    /// Whether `q` is dropped by its age: a message for a node, delivered
+    /// from here. A return or a notice held for a sleepy parent is dropped
+    /// by no age, and a message that waits for a neighbour leaving the air
+    /// waits for its heartbeat (spec "Delivery queue").
+    fn ages(q: &Queued) -> bool {
+        !q.for_parent() && !q.waits()
     }
 
-    /// When the oldest message turns stale, if any.
-    pub fn stale_from(&self) -> Option<Instant> {
-        self.iter().next().map(|q| q.enqueued + self.ttl)
+    /// When the first message for a node but `except`, whose hand-over is
+    /// under way, has waited the TTL.
+    pub fn expires_at(&self, except: Option<MsgId>) -> Option<Instant> {
+        self.iter()
+            .filter(|q| Self::ages(q) && Some(q.msg_id) != except)
+            .map(|q| q.enqueued + self.ttl)
+            .min()
     }
 
-    fn stale(&self, q: &Queued, now: Instant) -> bool {
-        now.since(q.enqueued) >= self.ttl
+    /// A message for a node but `except` that has waited the TTL at `now`,
+    /// the first such.
+    pub fn expired(&self, now: Instant, except: Option<MsgId>) -> Option<&Queued> {
+        self.iter().find(|q| {
+            Self::ages(q) && Some(q.msg_id) != except && now.since(q.enqueued) >= self.ttl
+        })
     }
 }
 
@@ -416,6 +497,12 @@ impl Default for Inbox {
 mod tests {
     use super::*;
 
+    /// Nothing under way, no place promised.
+    const NONE: Claims = Claims {
+        under_way: None,
+        promised: false,
+    };
+
     fn at(s: u64) -> Instant {
         Instant::from_micros(s * 1_000_000)
     }
@@ -430,6 +517,7 @@ mod tests {
             Position::default(),
             leaf(to),
             &id.to_be_bytes(),
+            false,
             at(t),
         )
         .unwrap()
@@ -438,18 +526,26 @@ mod tests {
     #[test]
     fn payload_bound() {
         let p = Position::default();
-        assert!(Queued::new(MsgId::test(1), p, leaf(1), &[0; MAX_PAYLOAD], at(0)).is_some());
-        assert!(Queued::new(MsgId::test(1), p, leaf(1), &[0; MAX_PAYLOAD + 1], at(0)).is_none());
+        assert!(Queued::new(MsgId::test(1), p, leaf(1), &[0; MAX_PAYLOAD], false, at(0)).is_some());
+        assert!(Queued::new(
+            MsgId::test(1),
+            p,
+            leaf(1),
+            &[0; MAX_PAYLOAD + 1],
+            false,
+            at(0)
+        )
+        .is_none());
         assert_eq!(msg(7, 1, 0).payload(), &[0, 0, 0, 7]);
     }
 
     #[test]
     fn dedup_and_remove() {
         let mut q = DeliveryQueue::<DELIVERY_QUEUE>::from_config(&Config::default());
-        assert_eq!(q.push(msg(1, 1, 0)), Pushed::Queued);
-        assert_eq!(q.push(msg(2, 2, 1)), Pushed::Queued);
-        assert_eq!(q.push(msg(3, 1, 2)), Pushed::Queued);
-        assert_eq!(q.push(msg(3, 1, 3)), Pushed::Duplicate);
+        assert_eq!(q.push(msg(1, 1, 0), NONE), Pushed::Queued);
+        assert_eq!(q.push(msg(2, 2, 1), NONE), Pushed::Queued);
+        assert_eq!(q.push(msg(3, 1, 2), NONE), Pushed::Queued);
+        assert_eq!(q.push(msg(3, 1, 3), NONE), Pushed::Duplicate);
         assert_eq!(q.remove(MsgId::test(2)).unwrap().node, leaf(2));
         assert_eq!(q.remove(MsgId::test(2)), None);
         assert_eq!(q.remove(MsgId::test(1)).unwrap().node, leaf(1));
@@ -457,65 +553,129 @@ mod tests {
         assert!(q.is_empty());
     }
 
-    #[test]
-    fn a_stale_message_stays_until_its_place_is_needed() {
-        let mut q = DeliveryQueue::<4>::from_config(&Config::default());
-        for i in 0..4 {
-            q.push(msg(i, i as u8, 100 * i as u64));
-        }
-        // Not full: nothing goes, stale or not.
-        q.remove(MsgId::test(3));
-        assert!(q.has_room(at(10_000)));
-        assert_eq!(q.make_room(at(10_000)), None);
-        q.push(msg(3, 3, 300));
-        // Full, the oldest not yet stale: no room.
-        assert!(!q.has_room(at(599)));
-        assert_eq!(q.make_room(at(599)), None);
-        assert_eq!(q.places(at(599)), 0);
-        // The oldest stale: it makes way, and only it.
-        assert!(q.has_room(at(600)));
-        assert_eq!(q.places(at(600)), 1);
-        assert_eq!(q.places(at(700)), 2);
-        assert_eq!(q.make_room(at(800)).unwrap().msg_id, MsgId::test(0));
-        assert_eq!(q.make_room(at(800)), None);
-        assert_eq!(q.len(), 3);
+    fn held_for(i: u32, parent: u8, t: u64) -> Queued {
+        Queued::notice_of(MsgId::test(i), NoticeKind::Arrived, leaf(parent), at(t))
     }
 
-    /// A full queue makes as many places, one after another, as
-    /// `make_room` would: the stale messages from the oldest, then every
-    /// return.
+    /// spec "Delivery queue": a message for a node is dropped once it has
+    /// waited the TTL; a return or a notice held for a sleepy parent, and
+    /// a message waiting for a neighbour leaving the air, by no age. The
+    /// one under way waits for its hand-over's end.
     #[test]
-    fn the_places_a_full_queue_makes_are_its_stale_oldest_and_its_returns() {
+    fn a_message_for_a_node_is_dropped_at_the_ttl() {
+        let mut q = DeliveryQueue::<8>::from_config(&Config::default());
+        q.push(held_for(1, 1, 0), NONE);
+        let mut waits = msg(2, 2, 0);
+        waits.holds = Holds::For(leaf(2));
+        q.push(waits, NONE);
+        let mut ret = msg(3, 3, 0);
+        ret.node = leaf(9);
+        q.push(ret, NONE);
+        assert_eq!(q.expires_at(None), None, "none ages");
+        q.push(msg(4, 4, 100), NONE);
+        q.push(msg(5, 5, 200), NONE);
+        assert_eq!(q.expires_at(None), Some(at(700)));
+        assert_eq!(q.expires_at(Some(MsgId::test(4))), Some(at(800)));
+        assert_eq!(q.expired(at(699), None), None);
+        assert_eq!(
+            q.expired(at(700), None).map(|e| e.msg_id),
+            Some(MsgId::test(4))
+        );
+        assert_eq!(q.expired(at(700), Some(MsgId::test(4))), None);
+        assert_eq!(
+            q.expired(at(10_000), None).map(|e| e.msg_id),
+            Some(MsgId::test(4))
+        );
+    }
+
+    /// spec "Delivery queue": a message arriving at a full queue takes
+    /// the place of the oldest return or notice held for a sleepy parent;
+    /// with neither, no place, whatever the age of what is queued.
+    #[test]
+    fn a_full_queue_gives_up_what_is_held_for_a_parent() {
         let mut q = DeliveryQueue::<4>::from_config(&Config::default());
-        for i in 0..4 {
-            let mut m = msg(i, i as u8, 100 * i as u64);
-            if i == 2 {
-                m.node = leaf(9);
-            }
-            q.push(m);
+        q.push(msg(0, 0, 0), NONE);
+        q.push(held_for(1, 1, 100), NONE);
+        let mut ret = msg(2, 2, 200);
+        ret.node = leaf(9);
+        q.push(ret, NONE);
+        assert_eq!(q.give_place(false, NONE), None, "not full");
+        assert_eq!(q.places(NONE), 3);
+        q.push(msg(3, 3, 300), NONE);
+        assert!(q.is_full(NONE) && q.has_room(NONE));
+        assert_eq!(q.places(NONE), 2, "the notice and the return");
+        assert_eq!(q.room_at(NONE), Some(Instant::ZERO));
+        assert_eq!(
+            q.give_place(false, NONE).map(|e| e.msg_id),
+            Some(MsgId::test(1).notice(NoticeKind::Arrived))
+        );
+        q.push(msg(4, 4, 400), NONE);
+        assert_eq!(
+            q.give_place(false, NONE).map(|e| e.msg_id),
+            Some(MsgId::test(2))
+        );
+        q.push(msg(5, 5, 500), NONE);
+        assert!(!q.has_room(NONE) && q.give_place(false, NONE).is_none());
+        assert_eq!(q.room_at(NONE), Some(at(600)), "the oldest's age");
+        let under_way = Claims {
+            under_way: Some(MsgId::test(0)),
+            ..NONE
+        };
+        assert_eq!(q.room_at(under_way), Some(at(900)));
+    }
+
+    /// spec "Notices": a notice held for a sleepy parent is its kind and
+    /// the message it tells of, and gives back the notice to send.
+    #[test]
+    fn a_held_notice_is_its_kind_and_its_message() {
+        for kind in [NoticeKind::Arrived, NoticeKind::NotThere] {
+            let q = Queued::notice_of(MsgId::test(7), kind, leaf(3), at(5));
+            assert!(q.for_parent() && !q.notify() && q.payload().is_empty());
+            assert_eq!(q.record_id(), MsgId::test(7));
+            assert_eq!(q.msg_id, MsgId::test(7).notice(kind));
+            let m = q.message();
+            assert_eq!(
+                (m.notice(), m.id(), m.record_id()),
+                (Some(kind), q.msg_id, MsgId::test(7))
+            );
         }
-        assert_eq!(q.places(at(100)), 1, "the return");
-        assert_eq!(q.places(at(700)), 3, "two stale and the return");
-        assert_eq!(q.places(at(800)), 3, "the stale return counted once");
-        let mut made = 0;
-        while q.make_room(at(800)).is_some() {
-            made += 1;
-            q.push(msg(10 + made, 1, 800));
-        }
-        assert_eq!(made, 3);
+    }
+
+    /// spec "Notices": the notify bit goes with the message out of the
+    /// queue.
+    #[test]
+    fn a_queued_message_keeps_its_notify_bit() {
+        let mut q = msg(7, 1, 0);
+        let without = q.message();
+        q.form = Form::of(true);
+        assert!(q.message().notify() && !without.notify());
+        assert_eq!(
+            q.message().id(),
+            without.id(),
+            "the ID does not hash the notify bit"
+        );
     }
 
     #[test]
     fn full_queue_refuses() {
         let mut q = DeliveryQueue::<DELIVERY_QUEUE>::from_config(&Config::default());
         for i in 0..DELIVERY_QUEUE as u32 {
-            assert_eq!(q.push(msg(i, i as u8, i as u64)), Pushed::Queued);
+            assert_eq!(q.push(msg(i, i as u8, i as u64), NONE), Pushed::Queued);
         }
-        assert!(q.is_full());
-        assert_eq!(q.push(msg(100, 200, 100)), Pushed::Full);
-        assert_eq!(q.push(msg(0, 0, 100)), Pushed::Duplicate);
+        assert!(q.is_full(NONE));
+        assert_eq!(q.push(msg(100, 200, 100), NONE), Pushed::Full);
+        assert_eq!(q.push(msg(0, 0, 100), NONE), Pushed::Duplicate);
         assert_eq!(q.len(), DELIVERY_QUEUE);
-        assert_eq!(q.iter().next().unwrap().msg_id, MsgId::test(0));
+        // A place promised to a packet whose ACK has not gone is taken.
+        let promised = Claims {
+            promised: true,
+            ..NONE
+        };
+        q.remove(MsgId::test(0));
+        assert!(!q.is_full(NONE) && q.is_full(promised));
+        assert_eq!(q.push(msg(100, 200, 100), promised), Pushed::Full);
+        assert_eq!(q.push(msg(1, 1, 100), promised), Pushed::Duplicate);
+        assert_eq!(q.iter().next().unwrap().msg_id, MsgId::test(1));
     }
 
     #[test]

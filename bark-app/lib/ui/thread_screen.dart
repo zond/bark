@@ -105,8 +105,9 @@ class _ThreadScreenState extends State<ThreadScreen> {
     }
   }
 
-  /// Sends a text whose search found no way again, as a new message, to
-  /// where a new text would go now: the contact may have a newer address.
+  /// Sends a text whose search found no way, or that was not found,
+  /// again, to where a new text would go now: the contact may have a
+  /// newer address.
   Future<void> _sendAgain(Contact to, List<OutText> outs) async {
     try {
       await app.messenger.sendAgain(to, outs);
@@ -282,6 +283,11 @@ class _ThreadScreenState extends State<ThreadScreen> {
               Padding(
                 padding: const EdgeInsets.all(16),
                 child: Text(tr.threadNoNode(contact.name)),
+              )
+            else if (!contact.readsOurs)
+              Padding(
+                padding: const EdgeInsets.all(16),
+                child: Text(tr.threadTheirAppOld),
               )
             else ...[
               // Why what is sent here waits, where it is sent.
@@ -563,7 +569,7 @@ class _ThreadScreenState extends State<ThreadScreen> {
     return (
       now: [
         for (final m in now)
-          switch (sentMarkHelp(m)) {
+          switch (sentMarkHelp(m, again: !sentMost(outs))) {
             // Its wait, counting down.
             (final icon, _, final words) when m == SentMark.busy => (
               icon,
@@ -579,7 +585,7 @@ class _ThreadScreenState extends State<ThreadScreen> {
           },
       ],
       actions: [
-        if (!archived && _waits(outs) && to != null)
+        if (!archived && mayResend(outs) && to != null)
           (Icons.send, tr.threadSendAgain, () => _sendAgain(to, outs)),
         if (!archived && _droppable(outs).isNotEmpty)
           (Icons.cancel_outlined, tr.threadCancelSending, () => _drop(outs)),
@@ -657,8 +663,38 @@ class _ThreadScreenState extends State<ThreadScreen> {
   /// A sent text's state, each its own icon (common.dart
   /// [sentMarkHelp]). Not yet with the node shows a clock rather than
   /// nothing, so a missing mark never means two things. A state that is a
-  /// problem keeps its words, which say why.
+  /// problem keeps its words, which say why. Arrived, by any attempt,
+  /// stands over every other.
   List<Widget> _state(
+    OutText o,
+    TextStyle small,
+    Color color,
+    VoidCallback help,
+  ) => switch (o) {
+    OutText(arrivedAt: final a?) => [
+      _stateMark(
+        help,
+        Icons.done_all,
+        capital(arrivedLabel(a.toward)),
+        small,
+        color,
+      ),
+    ],
+    OutText(notFound: true) => [
+      _stateMark(
+        help,
+        Icons.person_off_outlined,
+        capital(tr.sentNotFound),
+        small,
+        color,
+      ),
+      const SizedBox(width: 4),
+      Flexible(child: Text(capital(tr.sentNotFound), style: small)),
+    ],
+    _ => _given(o, small, color, help),
+  };
+
+  List<Widget> _given(
     OutText o,
     TextStyle small,
     Color color,
@@ -685,7 +721,7 @@ class _ThreadScreenState extends State<ThreadScreen> {
         Why.noWay => _stateMark(
           help,
           Icons.wrong_location,
-          capital(tr.sentNoWay),
+          capital(tr.sentNoPath),
           small,
           color,
         ),
@@ -721,11 +757,6 @@ class _ThreadScreenState extends State<ThreadScreen> {
     Color color,
   ) => InkWell(onTap: help, child: _mark(icon, words, small, color));
 
-  /// Whether a part's search found no way, so that the text waits for the
-  /// person to send it again or cancel it, and none is being handed over.
-  bool _waits(List<OutText> outs) =>
-      outs.any((o) => o.noWay) && !outs.any((o) => o.state == OutState.writing);
-
   /// The parts not yet with the node, which the person may cancel.
   List<OutText> _droppable(List<OutText> outs) => [
     for (final o in outs)
@@ -740,21 +771,33 @@ class _ThreadScreenState extends State<ThreadScreen> {
     }
   }
 
-  /// Cancel and Send again, to `to`, under a text with a part whose
-  /// search found no way, which alone waits for the person. A part given
-  /// back busy or with no neighbour goes again by itself, when the node
-  /// can take it, which no button makes sooner: its Cancel is in the
-  /// sheet a tap opens, as every waiting text's is.
+  /// Cancel and Send again, to `to`, under a text with a part not arrived
+  /// whose search found no way or that was not found, which alone waits
+  /// for the person ([waitsForPerson]): Cancel while a part is not with
+  /// the node, Send again while it may be sent again ([mayResend]), and
+  /// in its place, once it was sent the most times, a line that says so.
+  /// A part given back busy or with no neighbour goes again by itself,
+  /// when the node can take it, which no button makes sooner: its Cancel
+  /// is in the sheet a tap opens, as every waiting text's is.
   Widget _actions(List<OutText> outs, Contact? to) {
-    if (!_waits(outs)) return const SizedBox.shrink();
+    if (!waitsForPerson(outs)) return const SizedBox.shrink();
     return Row(
       mainAxisSize: MainAxisSize.min,
       children: [
-        TextButton(onPressed: () => _drop(outs), child: Text(tr.cancel)),
-        if (to != null)
+        if (_droppable(outs).isNotEmpty)
+          TextButton(onPressed: () => _drop(outs), child: Text(tr.cancel)),
+        if (to != null && mayResend(outs))
           TextButton(
             onPressed: () => _sendAgain(to, outs),
             child: Text(tr.threadSendAgain),
+          )
+        else if (to != null && sentMost(outs))
+          Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 12),
+            child: Text(
+              tr.sentAgainNoMore,
+              style: Theme.of(context).textTheme.bodySmall,
+            ),
           ),
       ],
     );

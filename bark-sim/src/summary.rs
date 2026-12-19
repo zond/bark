@@ -65,6 +65,9 @@ pub struct AppSummary {
     pub returns: SleepyReturns,
     /// Mailbox replies given back as no way, and dropped.
     pub replies_no_way: u64,
+    /// The texts' notices (spec "Notices"), if any text set the notify bit.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub notices: Option<crate::notices::NoticesSummary>,
     /// Of those, the ones dropped by a node other than their origin: lost
     /// in the network rather than refused or given up where they began.
     pub lost_in_network: DropCounts,
@@ -658,6 +661,7 @@ impl Sim {
                     }
                 },
                 replies_no_way: m.app.replies_no_way,
+                notices: self.notices_summary(airtime_us),
                 lost_in_network,
                 lost_at,
                 unaddressed: m.app.unaddressed,
@@ -1315,6 +1319,9 @@ impl Summary {
                 a.lost_given_back.no_neighbour,
                 a.lost_given_back.no_way
             );
+        }
+        if let Some(n) = &a.notices {
+            n.write(&mut s);
         }
         let r = &a.returns;
         if r.held + r.no_place + r.unheard > 0 {

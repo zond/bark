@@ -163,7 +163,7 @@ void main() {
     friendPair(p, node),
     0,
     writePlain(
-      Header(greater(node.friend.identity, p.me.identity), sent, from),
+      Header(greater(node.friend.identity, p.me.identity), sent, address: from),
       rs,
     ),
   );
@@ -1145,6 +1145,51 @@ void main() {
       expect(seen.first, contains('t9'));
       expect(seen.first, contains(takenHash(sodium, item)));
     }, meStore: meStore);
+  });
+
+  // "A receiver shows a text or part once: a later one ... whatever its
+  // attempt, is taken and neither shown nor told of, and is not new to
+  // the app (Mailbox, When the app fetches)."
+  test('a mailbox item repeating a text shown already is not new to the '
+      'fetch rules', () {
+    run((async, p, node) {
+      p.me.setHome(
+        Address(Position.fromDegrees(50.5, 30.5), [9, 9, 9, 9, 9, 9]),
+      );
+      async.flushMicrotasks();
+      p.messenger.fetch(elsewhere);
+      async.flushMicrotasks();
+      final o = p.session.file.outbox.last as OutFetch;
+      final f = Fetch.open(sodium, p.me.keys.mailbox, p.me.home!.id, o.payload);
+      // What the mailbox's fetch rules are told of each item.
+      final fresh = <bool>[];
+      p.messenger.itemCame = (_, _, isNew) => fresh.add(isNew);
+      Uint8List text(int sent, int attempt, String words) => sealBox(
+        friendPair(p, node),
+        0,
+        writePlain(
+          Header(
+            greater(node.friend.identity, p.me.identity),
+            sent,
+            attempt: attempt,
+          ),
+          [TextRecord(words)],
+        ),
+      );
+      Uint8List item(int place, Uint8List box) =>
+          sealItem(sodium, p.me.keys.mailbox, f.recipient, f.sent, place, box);
+      p.messenger.receive(InboxMessage(8, text(1010, 0, 'once')));
+      async.flushMicrotasks();
+      p.messenger.receive(InboxMessage(9, item(1, text(1010, 1, 'once'))));
+      async.flushMicrotasks();
+      p.messenger.receive(InboxMessage(10, item(2, text(1011, 0, 'new'))));
+      async.flushMicrotasks();
+      expect(fresh, [false, true]);
+      expect(
+        p.session.file.received.where((r) => r.body == 'once'),
+        hasLength(1),
+      );
+    });
   });
 
   test('what does not open is kept, the newest 1 024', () {
