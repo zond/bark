@@ -493,7 +493,7 @@ fn a_delivery_short_of_the_bucket() -> (Node, Instant, NodeId, Instant) {
     let at = r.record_place().unwrap();
     r.records.put(at, record);
     let q = Queued::new(id, dst, node, b"later", false, now).unwrap();
-    r.delivery.push(q);
+    r.delivery.push(q, Default::default());
     r.forwarding.feed_due = true;
     r.handle(Event::Wakeup, now, &mut |_| {});
     assert!(r.queue.is_empty(), "taken with a spent bucket");
@@ -638,7 +638,7 @@ fn a_delivery_goes_ahead_of_the_queue_in_the_bucket_too() {
     let at = r.record_place().unwrap();
     r.records.put(at, record);
     let q = Queued::new(id, dst, node, b"ahead", false, now).unwrap();
-    r.delivery.push(q);
+    r.delivery.push(q, Default::default());
     r.forwarding.feed_due = true;
     let mut checked = None;
     r.handle(Event::Wakeup, now, &mut |a| {
@@ -4181,7 +4181,7 @@ fn a_data_for_the_delivery_queue_is_taken_only_beyond_the_set_aside_place() {
     let leaf = NodeId([7; 6]);
     for k in 0..DELIVERY_QUEUE as u32 {
         let q = Queued::new(MsgId::test(k), at, NodeId([8; 6]), &[1], false, now).unwrap();
-        r.delivery.push(q);
+        r.delivery.push(q, Default::default());
     }
     assert!(r.accepts_send(now));
     let send = AppCommand::Send {
@@ -4271,7 +4271,7 @@ fn a_queued_message_that_comes_to_end_here_may_take_the_set_aside_place() {
     let leaf = NodeId([7; 6]);
     for k in 0..DELIVERY_QUEUE as u32 {
         let q = Queued::new(MsgId::test(k), me, leaf, &[1], false, now).unwrap();
-        r.delivery.push(q);
+        r.delivery.push(q, Default::default());
     }
     // The application's message for the leaf, set aside.
     let aside = MsgId::of(me, leaf, b"aside");
@@ -4314,7 +4314,7 @@ fn a_queued_message_that_comes_to_end_here_may_take_the_set_aside_place() {
         super::forward::Routed::Done
     ));
     assert!(r.delivery.iter().any(|q| q.msg_id == theirs));
-    assert!(r.delivery.is_full());
+    assert!(r.delivery.is_full(Default::default()));
     assert!(r.queue.iter().any(|o| o.held() && o.msg_id() == aside));
 }
 
@@ -4409,8 +4409,10 @@ fn what_a_node_held_waits_for_room_when_it_turns_sleepy() {
     record.set_done();
     let at = r.record_place().unwrap();
     r.records.put(at, record);
-    r.delivery
-        .push(Queued::new(id, dst, node, b"held", false, now).unwrap());
+    r.delivery.push(
+        Queued::new(id, dst, node, b"held", false, now).unwrap(),
+        Default::default(),
+    );
     // The regular room full of others' forwards.
     for k in 0..SEND_QUEUE {
         let payload = [k as u8];
@@ -4675,7 +4677,7 @@ fn returning_to(
                 now,
             )
             .unwrap();
-            r.delivery.push(q);
+            r.delivery.push(q, Default::default());
         }
     }
     let far = Position {
@@ -5028,9 +5030,9 @@ fn a_held_return_gives_its_place_to_a_message_for_a_node() {
             now,
         )
         .unwrap();
-        r.delivery.push(q);
+        r.delivery.push(q, Default::default());
     }
-    assert!(r.delivery.is_full());
+    assert!(r.delivery.is_full(Default::default()));
     assert!(r.has_room_for(NodeId([3; 6])), "the return makes room");
     let mut traces = Vec::new();
     r.give_place(false, &mut |a| {
@@ -5081,7 +5083,7 @@ fn a_held_return_keeps_no_newer_message_from_going_early() {
     assert!(!r.listening(s, now));
     let mail_id = MsgId::of(r.config.node.position, s, b"for S");
     let mail = Queued::new(mail_id, r.config.node.position, s, b"for S", false, now).unwrap();
-    r.delivery.push(mail);
+    r.delivery.push(mail, Default::default());
     assert!(r.delivery.iter().next().is_some_and(|q| q.msg_id == id));
     let _ = r.try_deliver(s, false, now, &mut |_| {});
     let early: Vec<_> = r
@@ -6594,8 +6596,10 @@ fn leaving_with_mail(seed: u64, now: &mut Instant) -> (Node, crate::ids::MsgId) 
     record.set_done();
     let at = r.record_place().unwrap();
     r.records.put(at, record);
-    r.delivery
-        .push(Queued::new(id, me, node, b"held", false, *now).unwrap());
+    r.delivery.push(
+        Queued::new(id, me, node, b"held", false, *now).unwrap(),
+        Default::default(),
+    );
     let spend = r.radio.budget().available(*now) - Duration::from_millis(300);
     r.radio.budget_mut().record(spend, *now);
     let mut pending = Vec::new();

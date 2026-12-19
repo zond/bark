@@ -16,10 +16,11 @@
 use super::Node;
 use crate::event::{Action, Delivery, DropReason, Reboot, Refused, Trace};
 use crate::ids::{MsgId, NodeId};
+use crate::node::transfer::Promised;
 use crate::radio::{time_on_air, Channel, MIN_PREAMBLE_SYMBOLS};
 use crate::sniff::LONG_PREAMBLE_SYMBOLS;
 use crate::tables::budget::REPLY_RESERVE;
-use crate::tables::delivery::{Holds, Queued};
+use crate::tables::delivery::{Claims, Holds, Queued};
 use crate::tables::send_queue::{Kind, Message, Outgoing};
 use crate::time::{earlier, Duration, Instant};
 use crate::wire::{data_header_len, Hops, NoticeKind, MAX_HOPS};
@@ -322,14 +323,41 @@ impl Node {
         Some(q)
     }
 
+    /// What the delivery queue's places answer to besides its entries:
+    /// the delivery under way, and a place promised to a packet taken
+    /// whose ACK has not gone (spec "The ACK").
+    pub(super) fn delivery_claims(&self) -> Claims {
+        Claims {
+            under_way: self.delivery_under_way(),
+            promised: self.radio.replies.holds(Promised::Delivery),
+        }
+    }
+
     /// Make a place in the full delivery queue: for a message for a node
     /// a return or a notice held for a sleepy parent gives it up, for a
     /// return or a notice, `notices`, a notice held there; never the one
     /// whose hand-over is under way (spec "Delivery queue", "Notices").
     /// Nobody is told.
     pub(super) fn give_place(&mut self, notices: bool, emit: &mut dyn FnMut(Action)) {
-        let under_way = self.delivery_under_way();
-        let Some(q) = self.delivery.give_place(notices, under_way) else {
+        let claims = self.delivery_claims();
+        self.give_place_in(notices, claims, emit);
+    }
+
+    /// A packet just taken into the delivery queue holds its place there
+    /// until its ACK has gone: a full queue gives it that place now, so
+    /// that nothing begun meanwhile keeps it (spec "The ACK"; "Notices",
+    /// Giving its place).
+    pub(super) fn keep_delivery_promise(&mut self, notices: bool, emit: &mut dyn FnMut(Action)) {
+        let claims = Claims {
+            promised: false,
+            ..self.delivery_claims()
+        };
+        self.give_place_in(notices, claims, emit);
+    }
+
+    /// [`Self::give_place`], the queue as `claims` stand.
+    fn give_place_in(&mut self, notices: bool, claims: Claims, emit: &mut dyn FnMut(Action)) {
+        let Some(q) = self.delivery.give_place(notices, claims) else {
             return;
         };
         self.unqueue(q.msg_id);

@@ -14,7 +14,7 @@ use super::forward::{Offer, Routed, Taking};
 use super::Node;
 use crate::event::{Action, AppEvent, DropReason, Refused, Trace};
 use crate::ids::{MsgId, NodeId};
-use crate::node::transfer::Take;
+use crate::node::transfer::{Promised, Take};
 use crate::radio::{time_on_air, MIN_PREAMBLE_SYMBOLS};
 use crate::tables::budget::{wait_units, ACK_AIRTIME};
 use crate::tables::delivery::{Pushed, Queued};
@@ -81,7 +81,8 @@ impl Node {
     /// delivery queue that a return held there would take, or the place of
     /// the not-there notice of its message that an arrived one ends. A node
     /// about to turn sleepy takes no more mail, and has none. Whether it
-    /// takes the place of a notice in the full regular room.
+    /// takes the place of another notice, in a full regular room or
+    /// delivery queue.
     fn notice_room(
         &self,
         way: Way,
@@ -102,13 +103,14 @@ impl Node {
                 }
             }
             Way::Held(_) if self.leaving() => Err(Refused::DeliveryFull),
-            Way::Held(_) => match !self.delivery.is_full()
-                || replaces(true)
-                || self.delivery.notice_gives_place(self.delivery_under_way())
-            {
-                true => Ok(false),
-                false => Err(Refused::DeliveryFull),
-            },
+            Way::Held(_) => {
+                let claims = self.delivery_claims();
+                match self.delivery.is_full(claims) {
+                    false => Ok(false),
+                    true if replaces(true) || self.delivery.notice_gives_place(claims) => Ok(true),
+                    true => Err(Refused::DeliveryFull),
+                }
+            }
             _ => Ok(false),
         }
     }
@@ -170,19 +172,28 @@ impl Node {
             hops: 0,
             wrong: 0,
             returned: false,
-            regular: matches!(way, Way::Parent(_)) && room.is_ok(),
+            holds: match way {
+                _ if room.is_err() => None,
+                Way::Parent(_) => Some(Promised::Regular),
+                Way::Held(_) => Some(Promised::Delivery),
+                _ => None,
+            },
         };
         // A copy of a notice whose reply is owed already has its place.
         let promised = self.radio.replies.takes().any(|m| m == offer.id);
         // A sleepy node listens a hand-over more after a notice it takes,
         // as after a DATA (spec "Delivery").
         let taken = self.answer(offer, outcome, refusal, (true, Some(take)), now, emit);
-        // The place it takes in the full room is given up as it is taken,
+        // The place it takes in a full room is given up as it is taken,
         // and held for it until its ACK has gone (spec "Notices", Giving
         // its place).
         if taken && room == Ok(true) && !promised {
+            let held = matches!(way, Way::Held(_));
             match self.waiting_not_there(of) {
-                Some((false, true)) if kind == NoticeKind::Arrived => self.end_not_there(of),
+                Some((h, true)) if h == held && kind == NoticeKind::Arrived => {
+                    self.end_not_there(of)
+                }
+                _ if held => self.keep_delivery_promise(true, emit),
                 _ => self.give_notice_place(emit),
             }
         }
@@ -272,7 +283,11 @@ impl Node {
         if !self.delivery.iter().any(|e| e.msg_id == id) {
             self.give_place(true, emit);
         }
-        match self.delivery.push(Queued::notice_of(of, kind, parent, now)) {
+        let claims = self.delivery_claims();
+        match self
+            .delivery
+            .push(Queued::notice_of(of, kind, parent, now), claims)
+        {
             Pushed::Full => self.drop_msg(id, DropReason::ReturnNoPlace, emit),
             Pushed::Duplicate => {}
             Pushed::Queued => {

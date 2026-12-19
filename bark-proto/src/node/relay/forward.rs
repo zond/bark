@@ -29,7 +29,7 @@ use crate::event::{
 };
 use crate::geo::{LocalPlane, Point};
 use crate::ids::{MsgId, NodeId};
-use crate::node::transfer::{Check, Flight, HandOver, Missed, Owed, Take};
+use crate::node::transfer::{Check, Flight, HandOver, Missed, Owed, Promised, Take};
 use crate::node::Rng;
 use crate::node::FADE_RETRY;
 use crate::node::{heartbeat_interval, mac, OWNER_RADIUS_M};
@@ -113,10 +113,11 @@ struct Room {
     place: u8,
     /// Where one to send on is routed, as [`Outgoing::toward`] says it.
     toward: u8,
-    /// One to send on goes into the regular room.
-    regular: bool,
-    /// The room is full, and the oldest notice waiting there gives it its
-    /// place (spec "Notices", Giving its place).
+    /// The place it holds until its ACK has gone: the regular room for one
+    /// to send on, the delivery queue for a message for another node.
+    holds: Option<Promised>,
+    /// The regular room is full, and the oldest notice waiting there gives
+    /// it its place (spec "Notices", Giving its place).
     gives: bool,
 }
 
@@ -821,7 +822,7 @@ impl Node {
     /// place a packet taken there holds until its ACK has gone (spec "The
     /// ACK").
     fn regular(&self) -> usize {
-        self.queue.regular() + usize::from(self.radio.replies.holds_regular())
+        self.queue.regular() + usize::from(self.radio.replies.holds(Promised::Regular))
     }
 
     /// Whether a reply may spend `airtime` now: it must leave the
@@ -1149,8 +1150,8 @@ impl Node {
         // (spec "The ACK"); one with none is acted on now: nothing is lost
         // if its ACK never goes.
         let later = v.arrival.acts();
-        let regular = v.room.is_some_and(|r| r.regular);
-        let takes = later.then(|| Take::of(&d, completes, regular));
+        let holds = v.room.and_then(|r| r.holds);
+        let takes = later.then(|| Take::of(&d, completes, holds));
         // A copy of a packet whose reply is owed already has its place.
         let promised = self.radio.replies.takes().any(|m| m == id);
         if !self.answer(offer, outcome, v.refusal, (renews, takes), now, emit) {
@@ -1159,8 +1160,14 @@ impl Node {
         if completes {
             self.handover_done(now, emit);
         }
-        if v.room.is_some_and(|r| r.gives) && !promised {
-            self.give_notice_place(emit);
+        if !promised {
+            match holds {
+                Some(Promised::Regular) if v.room.is_some_and(|r| r.gives) => {
+                    self.give_notice_place(emit)
+                }
+                Some(Promised::Delivery) => self.keep_delivery_promise(false, emit),
+                _ => {}
+            }
         }
         if !later {
             self.act_on(&d, v.arrival, Room::default(), now, emit);
@@ -1367,6 +1374,7 @@ impl Node {
             }
             return Ok(Room {
                 record_at,
+                holds: (d.dst_id != self.id).then_some(Promised::Delivery),
                 ..Room::default()
             });
         }
@@ -1382,7 +1390,7 @@ impl Node {
         Ok(Room {
             record_at,
             place,
-            regular: place == 0,
+            holds: (place == 0).then_some(Promised::Regular),
             gives,
             ..Room::default()
         })
@@ -1602,7 +1610,7 @@ impl Node {
         if !self.delivery.iter().any(|e| e.msg_id == id) {
             self.give_place(false, emit);
         }
-        match self.delivery.push(q) {
+        match self.delivery.push(q, self.delivery_claims()) {
             Pushed::Duplicate => return,
             Pushed::Full => {
                 // Only when ownership is found at the hand-over, too late
@@ -1707,7 +1715,7 @@ impl Node {
             .get(by)
             .is_some_and(|n| n.leaving() && self.ends_at(n, (m.dst_id(), m.dst_pos())));
         let id = m.id();
-        ends && (self.delivery.has_room(self.delivery_under_way())
+        ends && (self.delivery.has_room(self.delivery_claims())
             || self.delivery.iter().any(|q| q.msg_id == id))
     }
 
@@ -1726,7 +1734,7 @@ impl Node {
         q.wrong = record.map_or(out.wrong, Record::highest_wrong);
         q.holds = Holds::For(by);
         self.give_place(false, emit);
-        let pushed = self.delivery.push(q);
+        let pushed = self.delivery.push(q, self.delivery_claims());
         debug_assert!(pushed != Pushed::Full, "a place was found for it");
         self.cancel_handover();
         self.queue.take_current();
@@ -1994,7 +2002,7 @@ impl Node {
     fn places_for(&self, node: NodeId) -> usize {
         match node == self.id {
             true => self.inbox.free(),
-            false => self.delivery.places(self.delivery_under_way()),
+            false => self.delivery.places(self.delivery_claims()),
         }
     }
 
@@ -2055,7 +2063,7 @@ impl Node {
         if node == self.id {
             (!self.inbox.is_full()).then_some(Instant::ZERO)
         } else {
-            self.delivery.room_at(self.delivery_under_way())
+            self.delivery.room_at(self.delivery_claims())
         }
     }
 
@@ -2459,7 +2467,7 @@ impl Node {
         if !self.delivery.iter().any(|e| e.msg_id == id) {
             self.give_place(true, emit);
         }
-        match self.delivery.push(q) {
+        match self.delivery.push(q, self.delivery_claims()) {
             Pushed::Full => self.drop_msg(id, DropReason::ReturnNoPlace, emit),
             Pushed::Duplicate => {}
             Pushed::Queued => {

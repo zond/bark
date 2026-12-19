@@ -919,9 +919,10 @@ reception whether it takes or refuses, but acts on a packet it takes, into
 its send queue, delivery queue or inbox and record, only once the ACK has
 left the antenna. An ACK that cannot go out, for want of budget or a radio
 fault, leaves the packet untaken. The decision holds no place meanwhile
-but one in the regular room of the send queue
-([send queue](#send-queue)), which nothing else takes until the ACK has
-gone or been given up. Once the ACK has gone the packet is kept unless no place is left for it,
+but the one it takes in the regular room of the send queue
+([send queue](#send-queue)) or in the delivery queue
+([delivery queue](#delivery-queue)), which nothing else takes until the
+ACK has gone or been given up. Once the ACK has gone the packet is kept unless no place is left for it,
 in the record table, the send queue, the delivery queue or the inbox: a
 bucket spent or a next hop banned meanwhile makes it
 wait, as it does any queued message (roadmap D265). A packet that gives no work

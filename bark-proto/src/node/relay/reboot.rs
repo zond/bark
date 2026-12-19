@@ -383,7 +383,7 @@ impl Node {
         let Some(q) = q else {
             return false;
         };
-        let pushed = self.delivery.push(q) == Pushed::Queued;
+        let pushed = self.delivery.push(q, self.delivery_claims()) == Pushed::Queued;
         self.forwarding.feed_due |= pushed;
         pushed
     }
@@ -414,7 +414,7 @@ mod tests {
         let q = |i: u32, t: Instant| {
             Queued::new(id(i), dst_pos, node, &i.to_be_bytes(), false, t).unwrap()
         };
-        r.delivery.push(q(1, at(1_000)));
+        r.delivery.push(q(1, at(1_000)), Default::default());
         let held: std::vec::Vec<_> = r.held(at(1_100)).collect();
         let HeldAt::Delivery { age, .. } = held[0].at else {
             panic!("not in the delivery queue");
@@ -507,7 +507,7 @@ mod tests {
                 Record::new(id, Some((parent, r.home)), (2, 0), at(1_000)),
             );
             let q = Queued::new(id, dst_pos, node, b"asks", true, at(1_000)).unwrap();
-            r.delivery.push(q);
+            r.delivery.push(q, Default::default());
             let now = at(1_100);
             let held: std::vec::Vec<_> = r.held(now).collect();
             let kept: std::vec::Vec<_> = r.remembered(now).collect();

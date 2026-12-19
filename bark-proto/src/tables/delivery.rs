@@ -257,6 +257,17 @@ fn push<const N: usize>(entries: &mut FixedVec<Queued, N>, q: Queued) -> Pushed 
     }
 }
 
+/// What a full queue's places answer to besides its entries (spec
+/// "Delivery queue", "The ACK").
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Claims {
+    /// The message whose hand-over is under way: it gives no place.
+    pub under_way: Option<MsgId>,
+    /// A place promised to a packet taken whose ACK has not yet gone:
+    /// nothing else takes it.
+    pub promised: bool,
+}
+
 /// The delivery queue, in arrival order, of up to `N` messages: a
 /// sleepy node keeps only what it held when it turned sleepy, until the
 /// send queue takes it (spec "Sleepy nodes").
@@ -294,9 +305,9 @@ impl<const N: usize> DeliveryQueue<N> {
         self.len() == 0
     }
 
-    /// Whether a new message would be refused.
-    pub fn is_full(&self) -> bool {
-        self.entries.is_full()
+    /// Whether a new message would be refused, as `c` stands.
+    pub fn is_full(&self, c: Claims) -> bool {
+        self.len() + usize::from(c.promised) >= N
     }
 
     /// Queued messages, oldest first.
@@ -304,8 +315,12 @@ impl<const N: usize> DeliveryQueue<N> {
         self.entries.as_slice().iter()
     }
 
-    /// Queue a message, unless it is queued already or the queue is full.
-    pub fn push(&mut self, q: Queued) -> Pushed {
+    /// Queue a message, unless it is queued already or the queue is full
+    /// as `c` stands.
+    pub fn push(&mut self, q: Queued, c: Claims) -> Pushed {
+        if self.is_full(c) && !self.iter().any(|e| e.msg_id == q.msg_id) {
+            return Pushed::Full;
+        }
         push(&mut self.entries, q)
     }
 
@@ -332,54 +347,54 @@ impl<const N: usize> DeliveryQueue<N> {
         Some(self.entries.remove(i))
     }
 
-    /// Whether a message for a node finds a place: a free one, or one a
-    /// return or a notice held for a sleepy parent would give up; but
-    /// `except`, whose hand-over is under way.
-    pub fn has_room(&self, except: Option<MsgId>) -> bool {
-        self.places(except) > 0
+    /// Whether a message for a node finds a place, as `c` stands: a free
+    /// one, or one a return or a notice held for a sleepy parent would give
+    /// up.
+    pub fn has_room(&self, c: Claims) -> bool {
+        self.places(c) > 0
     }
 
     /// How many messages for a node, one after another, find a place: the
     /// free ones, and those [`Self::give_place`] would give up in turn.
-    pub fn places(&self, except: Option<MsgId>) -> usize {
-        let gives = self.iter().filter(|q| Self::gives(q, false, except));
-        N - self.len() + gives.count()
+    pub fn places(&self, c: Claims) -> usize {
+        let free = N.saturating_sub(self.len() + usize::from(c.promised));
+        free + self.iter().filter(|q| Self::gives(q, false, c)).count()
     }
 
     /// When a message for a node finds a place ([`Self::has_room`]): at
     /// once if it does now, else once the first message for a node but
-    /// `except` has waited the TTL; `None` if none will.
-    pub fn room_at(&self, except: Option<MsgId>) -> Option<Instant> {
-        match self.has_room(except) {
+    /// the one under way has waited the TTL; `None` if none will.
+    pub fn room_at(&self, c: Claims) -> Option<Instant> {
+        match self.has_room(c) {
             true => Some(Instant::ZERO),
-            false => self.expires_at(except),
+            false => self.expires_at(c.under_way),
         }
     }
 
     /// Whether `q` gives its place up in a full queue: one held for a
     /// sleepy parent, a return or a notice, or a notice alone where
-    /// `notices`; never `except`, whose hand-over is under way (spec
+    /// `notices`; never the one whose hand-over is under way (spec
     /// "Delivery queue").
-    fn gives(q: &Queued, notices: bool, except: Option<MsgId>) -> bool {
-        q.for_parent() && (!notices || q.notice().is_some()) && Some(q.msg_id) != except
+    fn gives(q: &Queued, notices: bool, c: Claims) -> bool {
+        q.for_parent() && (!notices || q.notice().is_some()) && Some(q.msg_id) != c.under_way
     }
 
-    /// Whether the queue is full and a notice held for a sleepy parent,
-    /// but `except`, would give its place up to a return or a notice
+    /// Whether the queue is full and a notice held for a sleepy parent
+    /// would give its place up to a return or a notice, as `c` stands
     /// (spec "Notices", Giving its place).
-    pub fn notice_gives_place(&self, except: Option<MsgId>) -> bool {
-        self.is_full() && self.iter().any(|q| Self::gives(q, true, except))
+    pub fn notice_gives_place(&self, c: Claims) -> bool {
+        self.is_full(c) && self.iter().any(|q| Self::gives(q, true, c))
     }
 
-    /// Make a place in a full queue: for a message for a node the oldest
-    /// return or notice held for a sleepy parent gives it up, for a return
-    /// or a notice, `notices`, the oldest notice held there; never
-    /// `except`. The one given up is returned (spec "Delivery queue").
-    pub fn give_place(&mut self, notices: bool, except: Option<MsgId>) -> Option<Queued> {
-        if !self.is_full() {
+    /// Make a place in a queue full as `c` stands: for a message for a
+    /// node the oldest return or notice held for a sleepy parent gives it
+    /// up, for a return or a notice, `notices`, the oldest notice held
+    /// there. The one given up is returned (spec "Delivery queue").
+    pub fn give_place(&mut self, notices: bool, c: Claims) -> Option<Queued> {
+        if !self.is_full(c) {
             return None;
         }
-        let i = self.iter().position(|q| Self::gives(q, notices, except))?;
+        let i = self.iter().position(|q| Self::gives(q, notices, c))?;
         Some(self.entries.remove(i))
     }
 
@@ -482,6 +497,12 @@ impl Default for Inbox {
 mod tests {
     use super::*;
 
+    /// Nothing under way, no place promised.
+    const NONE: Claims = Claims {
+        under_way: None,
+        promised: false,
+    };
+
     fn at(s: u64) -> Instant {
         Instant::from_micros(s * 1_000_000)
     }
@@ -521,10 +542,10 @@ mod tests {
     #[test]
     fn dedup_and_remove() {
         let mut q = DeliveryQueue::<DELIVERY_QUEUE>::from_config(&Config::default());
-        assert_eq!(q.push(msg(1, 1, 0)), Pushed::Queued);
-        assert_eq!(q.push(msg(2, 2, 1)), Pushed::Queued);
-        assert_eq!(q.push(msg(3, 1, 2)), Pushed::Queued);
-        assert_eq!(q.push(msg(3, 1, 3)), Pushed::Duplicate);
+        assert_eq!(q.push(msg(1, 1, 0), NONE), Pushed::Queued);
+        assert_eq!(q.push(msg(2, 2, 1), NONE), Pushed::Queued);
+        assert_eq!(q.push(msg(3, 1, 2), NONE), Pushed::Queued);
+        assert_eq!(q.push(msg(3, 1, 3), NONE), Pushed::Duplicate);
         assert_eq!(q.remove(MsgId::test(2)).unwrap().node, leaf(2));
         assert_eq!(q.remove(MsgId::test(2)), None);
         assert_eq!(q.remove(MsgId::test(1)).unwrap().node, leaf(1));
@@ -543,16 +564,16 @@ mod tests {
     #[test]
     fn a_message_for_a_node_is_dropped_at_the_ttl() {
         let mut q = DeliveryQueue::<8>::from_config(&Config::default());
-        q.push(held_for(1, 1, 0));
+        q.push(held_for(1, 1, 0), NONE);
         let mut waits = msg(2, 2, 0);
         waits.holds = Holds::For(leaf(2));
-        q.push(waits);
+        q.push(waits, NONE);
         let mut ret = msg(3, 3, 0);
         ret.node = leaf(9);
-        q.push(ret);
+        q.push(ret, NONE);
         assert_eq!(q.expires_at(None), None, "none ages");
-        q.push(msg(4, 4, 100));
-        q.push(msg(5, 5, 200));
+        q.push(msg(4, 4, 100), NONE);
+        q.push(msg(5, 5, 200), NONE);
         assert_eq!(q.expires_at(None), Some(at(700)));
         assert_eq!(q.expires_at(Some(MsgId::test(4))), Some(at(800)));
         assert_eq!(q.expired(at(699), None), None);
@@ -573,30 +594,34 @@ mod tests {
     #[test]
     fn a_full_queue_gives_up_what_is_held_for_a_parent() {
         let mut q = DeliveryQueue::<4>::from_config(&Config::default());
-        q.push(msg(0, 0, 0));
-        q.push(held_for(1, 1, 100));
+        q.push(msg(0, 0, 0), NONE);
+        q.push(held_for(1, 1, 100), NONE);
         let mut ret = msg(2, 2, 200);
         ret.node = leaf(9);
-        q.push(ret);
-        assert_eq!(q.give_place(false, None), None, "not full");
-        assert_eq!(q.places(None), 3);
-        q.push(msg(3, 3, 300));
-        assert!(q.is_full() && q.has_room(None));
-        assert_eq!(q.places(None), 2, "the notice and the return");
-        assert_eq!(q.room_at(None), Some(Instant::ZERO));
+        q.push(ret, NONE);
+        assert_eq!(q.give_place(false, NONE), None, "not full");
+        assert_eq!(q.places(NONE), 3);
+        q.push(msg(3, 3, 300), NONE);
+        assert!(q.is_full(NONE) && q.has_room(NONE));
+        assert_eq!(q.places(NONE), 2, "the notice and the return");
+        assert_eq!(q.room_at(NONE), Some(Instant::ZERO));
         assert_eq!(
-            q.give_place(false, None).map(|e| e.msg_id),
+            q.give_place(false, NONE).map(|e| e.msg_id),
             Some(MsgId::test(1).notice(NoticeKind::Arrived))
         );
-        q.push(msg(4, 4, 400));
+        q.push(msg(4, 4, 400), NONE);
         assert_eq!(
-            q.give_place(false, None).map(|e| e.msg_id),
+            q.give_place(false, NONE).map(|e| e.msg_id),
             Some(MsgId::test(2))
         );
-        q.push(msg(5, 5, 500));
-        assert!(!q.has_room(None) && q.give_place(false, None).is_none());
-        assert_eq!(q.room_at(None), Some(at(600)), "the oldest's age");
-        assert_eq!(q.room_at(Some(MsgId::test(0))), Some(at(900)));
+        q.push(msg(5, 5, 500), NONE);
+        assert!(!q.has_room(NONE) && q.give_place(false, NONE).is_none());
+        assert_eq!(q.room_at(NONE), Some(at(600)), "the oldest's age");
+        let under_way = Claims {
+            under_way: Some(MsgId::test(0)),
+            ..NONE
+        };
+        assert_eq!(q.room_at(under_way), Some(at(900)));
     }
 
     /// spec "Notices": a notice held for a sleepy parent is its kind and
@@ -634,13 +659,22 @@ mod tests {
     fn full_queue_refuses() {
         let mut q = DeliveryQueue::<DELIVERY_QUEUE>::from_config(&Config::default());
         for i in 0..DELIVERY_QUEUE as u32 {
-            assert_eq!(q.push(msg(i, i as u8, i as u64)), Pushed::Queued);
+            assert_eq!(q.push(msg(i, i as u8, i as u64), NONE), Pushed::Queued);
         }
-        assert!(q.is_full());
-        assert_eq!(q.push(msg(100, 200, 100)), Pushed::Full);
-        assert_eq!(q.push(msg(0, 0, 100)), Pushed::Duplicate);
+        assert!(q.is_full(NONE));
+        assert_eq!(q.push(msg(100, 200, 100), NONE), Pushed::Full);
+        assert_eq!(q.push(msg(0, 0, 100), NONE), Pushed::Duplicate);
         assert_eq!(q.len(), DELIVERY_QUEUE);
-        assert_eq!(q.iter().next().unwrap().msg_id, MsgId::test(0));
+        // A place promised to a packet whose ACK has not gone is taken.
+        let promised = Claims {
+            promised: true,
+            ..NONE
+        };
+        q.remove(MsgId::test(0));
+        assert!(!q.is_full(NONE) && q.is_full(promised));
+        assert_eq!(q.push(msg(100, 200, 100), promised), Pushed::Full);
+        assert_eq!(q.push(msg(1, 1, 100), promised), Pushed::Duplicate);
+        assert_eq!(q.iter().next().unwrap().msg_id, MsgId::test(1));
     }
 
     #[test]

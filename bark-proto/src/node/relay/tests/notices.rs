@@ -74,7 +74,7 @@ fn fill(r: &mut Node, now: Instant) {
             false,
             now,
         );
-        r.delivery.push(q.unwrap());
+        r.delivery.push(q.unwrap(), Default::default());
         k += 1;
     }
 }
@@ -88,7 +88,7 @@ fn an_arrived_notice_ends_a_held_not_there_one_in_a_full_queue() {
     begin(&mut r, of, NoticeKind::NotThere, now);
     assert_eq!(held(&r, s), [NoticeKind::NotThere]);
     fill(&mut r, now);
-    assert!(r.delivery.is_full());
+    assert!(r.delivery.is_full(Default::default()));
     let traces = begin(&mut r, of, NoticeKind::Arrived, now);
     assert!(traces.contains(&Trace::NoticeBegun {
         of,
@@ -685,4 +685,94 @@ fn a_held_notice_s_delivery_gives_no_place_in_the_regular_room() {
         r.queue.iter().any(|o| o.msg_id() == notice),
         "its copy stays"
     );
+}
+
+/// A message for a node taken for the place of the delivery queue's one
+/// held notice is kept once its ACK has gone, though the pass that owed
+/// the ACK began the notice's delivery to its parent, in its window,
+/// before the ACK went (spec "Notices", Giving its place; "The ACK").
+#[test]
+fn a_message_taken_for_a_held_notice_s_place_is_kept_once_its_ack_has_gone() {
+    let (mut r, of, s, mut now) = holding_for_parent();
+    let beat = crate::wire::Heartbeat {
+        sent: 0,
+        role: crate::wire::HeartbeatRole::Sleepy,
+        carried: false,
+        home: r.home,
+        formats: crate::wire::Formats::OURS,
+        map_point: false,
+        ping: false,
+        timing: None,
+        id: s,
+        short: r.config.node.position.short(),
+        section: None,
+    };
+    hear(&mut r, &mut now, &Packet::Heartbeat(beat));
+    begin(&mut r, of, NoticeKind::NotThere, now);
+    fill(&mut r, now);
+    assert!(r.handover_idle(), "nothing in flight");
+    let data = Data {
+        ask: false,
+        wrong: 0,
+        sender_home: Channel::new(5).unwrap(),
+        dst_hop: r.id(),
+        src_hop: name(1),
+        dst_pos: r.config.node.position,
+        dst_id: NodeId([3; 6]),
+        hops: 2,
+        payload: b"for a node",
+    };
+    let (frames, traces) = heard(&mut r, &mut now, &Packet::Data(data));
+    let acks: Vec<_> = frames
+        .iter()
+        .filter_map(|f| match Packet::decode(f.payload()) {
+            Ok(Packet::Ack(a)) if a.msg_id == data.msg_id().wire() => Some(a.outcome),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(acks, [crate::wire::Outcome::Taken], "{traces:?}");
+    assert_eq!(dropped(&traces, data.msg_id()), None, "{traces:?}");
+    assert!(r.delivery.iter().any(|q| q.msg_id == data.msg_id()), "kept");
+}
+
+/// A notice for a sleepy parent taken for the place of the delivery
+/// queue's one other held notice is kept once its ACK has gone, though the
+/// pass that owed the ACK began that notice's delivery (spec "Notices",
+/// Giving its place; "The ACK").
+#[test]
+fn a_notice_taken_for_a_held_notice_s_place_is_kept_once_its_ack_has_gone() {
+    let (mut r, of, s, mut now) = holding_for_parent();
+    let beat = crate::wire::Heartbeat {
+        sent: 0,
+        role: crate::wire::HeartbeatRole::Sleepy,
+        carried: false,
+        home: r.home,
+        formats: crate::wire::Formats::OURS,
+        map_point: false,
+        ping: false,
+        timing: None,
+        id: s,
+        short: r.config.node.position.short(),
+        section: None,
+    };
+    hear(&mut r, &mut now, &Packet::Heartbeat(beat));
+    begin(&mut r, of, NoticeKind::NotThere, now);
+    fill(&mut r, now);
+    let other = MsgId::test(77);
+    let at = r.record_place().unwrap();
+    let home = r.home;
+    r.records
+        .put(at, Record::new(other, Some((s, home)), (0, 0), now));
+    assert!(r.handover_idle(), "nothing in flight");
+    let n = Notice {
+        kind: NoticeKind::NotThere,
+        home: Channel::new(5).unwrap(),
+        dst_hop: r.id(),
+        src_hop: name(1),
+        of: other,
+    };
+    let (_, traces) = heard(&mut r, &mut now, &Packet::Notice(n));
+    let id = other.notice(NoticeKind::NotThere);
+    assert_eq!(dropped(&traces, id), None, "{traces:?}");
+    assert!(r.delivery.iter().any(|q| q.msg_id == id), "held");
 }
