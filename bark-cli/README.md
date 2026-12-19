@@ -116,8 +116,8 @@ it needs one, from a random seed kept in `--dir`.
   long for one message goes in parts, each asking to be told what became
   of it, as the app's texts do. Each line names a message the node took;
   one it gives back later shows in `inbox`, with why: `busy`, after the
-  wait it gives; `no-neighbour`, the node heard nobody; `no-way`, no node
-  in reach could take it on. The tool sends none again by itself.
+  wait it gives; `no-neighbour`, the node heard nobody; `no-way`, the
+  network found no way to the address. The tool sends none again by itself.
 - `inbox <id>`: reads every message waiting at the node, opens it, keeps
   what it says of its sender, and confirms it, as a paired phone does; as
   a guest, it first names the last message it kept from that node, and
@@ -127,9 +127,9 @@ it needs one, from a random seed kept in `--dir`.
   texts. A reply from a home's mailbox is listed, not read: the tool does
   not ask its home for mail. Before them, a line for each notice the node
   holds for this phone, newest first: `notice <message> arrived`, the
-  contact's node or home took it, or `notice <message> not-there`, it
-  waited for their node, which did not pick it up (protocol.md,
-  "Notices"). The node keeps the last 48 until it reboots, a guest's for
+  contact's node or home took it, or `notice <message> not-there`, the node
+  that held it for their node gave up on it, after ten minutes or for
+  want of room, though it may have arrived (protocol.md, "Notices"). The node keeps the last 48 until it reboots, a guest's for
   its link alone.
 - `home <id> on|off`: makes the paired node this person's home, whose
   mailbox keeps their mail, or no longer, and puts it on their card,
