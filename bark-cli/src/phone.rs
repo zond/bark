@@ -7,8 +7,9 @@ use std::time::Duration;
 
 use bark_link::neighbours::{self, Header, Neighbour};
 use bark_link::phones::{self, Parts, PhonesWrite, RECORDS};
+use bark_link::Why;
 use bark_link::{att, Answer, Ask, Clock, MapPoint, Node, NodeTime, Public, PublicWrite, Status};
-use bark_proto::{NodeId, Position, Why};
+use bark_proto::{NodeId, Position};
 
 use crate::link::{id_text, Char, Error, Found, Link, Reach, Result, Transport};
 use crate::person::{self, Me};

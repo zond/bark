@@ -70,7 +70,8 @@ pub struct FakeNode {
     pub takes: Option<usize>,
     /// The message it gave back, if any, until it takes another.
     pub given_back: Option<GivenBack>,
-    /// What notices told of the messages sent through it.
+    /// What became of the messages sent through it: the one list every
+    /// link reads here, a pairing's or the guests'.
     pub notices: Notices,
     pub home: Option<[u8; 32]>,
     /// Where an update from the phone stands, and the bytes held.

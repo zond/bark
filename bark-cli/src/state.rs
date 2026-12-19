@@ -9,7 +9,10 @@
 //! - `contacts`: a line for each contact ([`Contact::save`]);
 //! - `rings`: a line for each node read as a guest, its ID and the
 //!   message ID of the last message kept from it, in hex (spec "Public
-//!   nodes").
+//!   nodes");
+//! - `sent`: a line for each message sent as a guest, the node's ID and
+//!   the message's ID, in hex, by which the guests' Notices tell this
+//!   person's from others' (spec "Sending", Notices).
 
 use bark_proto::WireId;
 
@@ -45,7 +48,16 @@ pub struct State {
     pub contacts: Vec<Contact>,
     /// The message ID of the last message kept as a guest, by node.
     pub rings: Vec<(NodeId, WireId)>,
+    /// The messages sent as a guest, by node, oldest first: the newest
+    /// [`SENT_KEPT`] at each.
+    pub sent: Vec<(NodeId, WireId)>,
 }
+
+/// The messages sent as a guest kept at each node: as many as the
+/// guests' list holds entries (`bark_link::Notices::MAX`), so that an
+/// entry older than all of them is one the list would most often have
+/// dropped by then.
+pub const SENT_KEPT: usize = bark_link::Notices::MAX;
 
 /// `$XDG_DATA_HOME/bark`, else `~/.local/share/bark` (the XDG Base
 /// Directory Specification's default).
@@ -147,6 +159,12 @@ impl State {
                 .and_then(|(id, m)| Some((node_of(id)?, WireId(u32::from_str_radix(m, 16).ok()?))));
             state.rings.push(parsed.ok_or_else(|| bad("rings", &line))?);
         }
+        for line in read(dir, "sent")? {
+            let parsed = line
+                .split_once(' ')
+                .and_then(|(id, m)| Some((node_of(id)?, WireId(u32::from_str_radix(m, 16).ok()?))));
+            state.sent.push(parsed.ok_or_else(|| bad("sent", &line))?);
+        }
         Ok(state)
     }
 
@@ -166,12 +184,13 @@ impl State {
         }
         let contacts: String = self.contacts.iter().map(|c| c.save() + "\n").collect();
         write(dir, "contacts", &contacts, false)?;
-        let rings: String = self
-            .rings
-            .iter()
-            .map(|(id, m)| format!("{} {:08x}\n", id_text(*id), m.0))
-            .collect();
-        write(dir, "rings", &rings, false)
+        let lines = |v: &[(NodeId, WireId)]| -> String {
+            v.iter()
+                .map(|(id, m)| format!("{} {:08x}\n", id_text(*id), m.0))
+                .collect()
+        };
+        write(dir, "rings", &lines(&self.rings), false)?;
+        write(dir, "sent", &lines(&self.sent), false)
     }
 
     /// The person, made with a fresh identity the first time.
@@ -243,11 +262,44 @@ impl State {
         self.rings.retain(|r| r.0 != node);
         self.rings.push((node, last));
     }
+
+    /// Message `id` was sent as a guest through `node`; past
+    /// [`SENT_KEPT`] there, the oldest goes.
+    pub fn sent_as_guest(&mut self, node: NodeId, id: WireId) {
+        self.sent.push((node, id));
+        let at = self.sent.iter().filter(|s| s.0 == node).count();
+        if at > SENT_KEPT {
+            let oldest = self.sent.iter().position(|s| s.0 == node);
+            self.sent.remove(oldest.expect("counted above"));
+        }
+    }
+
+    /// Whether message `id` was sent as a guest through `node`, among
+    /// those kept.
+    pub fn sent_here(&self, node: NodeId, id: WireId) -> bool {
+        self.sent.contains(&(node, id))
+    }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// The newest 48 sent as a guest are kept at each node.
+    #[test]
+    fn the_newest_sent_as_a_guest_are_kept_at_each_node() {
+        let mut s = State::in_memory();
+        let (a, b) = (NodeId::from_u64(1), NodeId::from_u64(2));
+        s.sent_as_guest(b, WireId(1000));
+        for i in 0..50 {
+            s.sent_as_guest(a, WireId(i));
+        }
+        assert!(!s.sent_here(a, WireId(1)));
+        assert!(s.sent_here(a, WireId(2)));
+        assert!(s.sent_here(a, WireId(49)));
+        assert!(s.sent_here(b, WireId(1000)));
+        assert_eq!(s.sent.len(), SENT_KEPT + 1);
+    }
 
     /// A file of another layout is not read: the tool says so and loads
     /// nothing.
@@ -276,6 +328,7 @@ mod tests {
         let card = s.me().unwrap().card();
         s.contacts.push(Contact::of_card("Pal", &card).unwrap());
         s.set_ring(NodeId::from_u64(7), WireId(0x0102_03a4));
+        s.sent_as_guest(NodeId::from_u64(7), WireId(0x0a0b_0c0d));
         s.save().unwrap();
         let s = State::load(&dir).unwrap();
         assert_eq!(s.paired.len(), 1);
@@ -286,6 +339,8 @@ mod tests {
         assert!(s.me.is_some());
         assert_eq!(s.contact("pal").unwrap(), 0);
         assert_eq!(s.ring(NodeId::from_u64(7)), Some(WireId(0x0102_03a4)));
+        assert!(s.sent_here(NodeId::from_u64(7), WireId(0x0a0b_0c0d)));
+        assert!(!s.sent_here(NodeId::from_u64(8), WireId(0x0a0b_0c0d)));
         use std::os::unix::fs::PermissionsExt;
         let mode = std::fs::metadata(dir.join("me"))
             .unwrap()
