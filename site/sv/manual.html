@@ -281,12 +281,13 @@ skriver.</p>
 <p>Om nätet är upptaget lämnar det tillbaka meddelandet. Appen visar då "Nätet
 är upptaget, skickar igen om …" och försöker igen av sig själv.</p>
 <p>Om din nod inte hör någon annan nod lämnar den tillbaka meddelandet. Appen visar då "Noden hör ingen annan, skickar när den gör det" och skickar det av sig själv så fort noden hör en annan.</p>
-<p>Om nätet inte hittar någon väg till personens adress kommer meddelandet tillbaka, ibland flera minuter senare, och appen visar "Hittade ingen väg
-dit". Personens nod kan vara avstängd, adressen inaktuell, eller noderna nära dig avskurna från resten. Ett meddelande till din egen nod kommer tillbaka så när dess minneskrets inte fungerar. Appen
+<p>Om nätet inte hittar någon väg till personens adress kommer meddelandet tillbaka, ibland flera minuter senare, och appen visar "Ingen väg
+hittades". Personens nod kan vara avstängd, adressen inaktuell, eller noderna nära dig avskurna från resten. Ett meddelande till din egen nod kommer tillbaka så när dess minneskrets inte fungerar. Appen
 försöker inte igen av sig själv: tryck på <strong>Skicka igen</strong>
 för att skicka det en gång till, eller
 <strong>Avbryt</strong> för att ta bort det. Om det första kom fram ser personen det bara en gång.</p>
-<p>Om personens nod inte tar emot ett meddelande inom tio minuter märks det "Inte upphämtat". Tryck på <strong>Skicka igen</strong> för att försöka en gång till.</p>
+<p>Om personens nod inte tar emot ett meddelande visar appen "Mottagaren hittades inte": noden kan vara avstängd eller borta. Tryck på <strong>Skicka igen</strong> senare för att försöka en gång till; personen ser det inte två gånger.</p>
+<p><strong>Skicka igen</strong> går att använda upp till sju gånger för ett meddelande.</p>
 <p><strong>Långa meddelanden.</strong> Ett meddelande rymmer ungefär 200 tecken, färre i alfabet där varje tecken tar mer plats. Ett längre meddelande
 skickas i delar, upp till 16, och visas som ett meddelande. Appen visar hur många delar det blir innan du skickar.</p>
 <p><strong>Reaktioner.</strong> Tryck på ett meddelande du har fått och välj <strong>Reagera</strong>, eller håll fingret på det, för att reagera med en emoji. Avsändaren ser den på sitt meddelande när den har kommit fram.</p>
@@ -296,7 +297,7 @@ skickas i delar, upp till 16, och visas som ett meddelande. Appen visar hur mån
 <figcaption>Varje nod lämnar meddelandet vidare till den nod i närheten som ligger närmast platsen det ska till. I en återvändsgränd går det tillbaka och provar en annan väg. Varje nod bekräftar att den har fått det.</figcaption>
 </figure>
 <h2 id="your-home-node">Din hemnod</h2>
-<p>Utan hem skickas meddelanden till dig till den nod du använde senast och väntar där. Det fungerar bra om du alltid använder samma nod. Utan hem sparas inte ett meddelande som skickas medan din nod är utom räckhåll i mer än tio minuter: avsändaren får veta det och kan skicka igen. Om du rör på dig bör du välja ett hem.</p>
+<p>Utan hem skickas meddelanden till dig till den nod du använde senast och väntar där. Det fungerar bra om du alltid använder samma nod. Utan hem sparas inte ett meddelande som skickas medan din nod är utom räckhåll i mer än tio minuter: avsändaren får ofta veta det och kan skicka igen. En avsändare som använder en publik nod som gäst får bara veta det medan hen fortfarande är ansluten till den. Om du rör på dig bör du välja ett hem.</p>
 <p><strong>Ett hem måste vara ett relä: stå på samma ställe, vara inkopplat och veta sin plats.</strong>
 En nod som står inkopplad i ditt fönster är det vanliga valet.</p>
 <figure class="anim">
@@ -425,12 +426,12 @@ omkring sig kan göra det.</li>
 <td>Ingen nod är inom räckhåll. Meddelandet skickas när en nod är det.</td>
 </tr>
 <tr>
-<td>"Hittade ingen väg dit" under ett skickat meddelande</td>
+<td>"Ingen väg hittades" under ett skickat meddelande</td>
 <td>Personens nod är avstängd eller flyttad, eller så är noderna nära dig avskurna från resten. Till din egen nod: dess minneskrets fungerar inte. Tryck på <strong>Skicka igen</strong> senare, eller be om deras nya kort.</td>
 </tr>
 <tr>
-<td>"Inte upphämtat" under ett skickat meddelande</td>
-<td>Personens nod var avstängd, full eller någon annanstans i tio minuter. Tryck på <strong>Skicka igen</strong> senare.</td>
+<td>"Mottagaren hittades inte" under ett skickat meddelande</td>
+<td>Personens nod är avstängd eller borta. Tryck på <strong>Skicka igen</strong> senare.</td>
 </tr>
 <tr>
 <td>"Ditt hem har inte svarat på en halvtimme"</td>

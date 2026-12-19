@@ -328,15 +328,18 @@ network is busy, sending again in …" and tries again by itself.</p>
 says "The node hears no other, sending when it does" and sends it by
 itself once it does.</p>
 <p>If the network finds no way to the person's address, the message comes
-back, sometimes minutes later, and the app says "Found no way there".
+back, sometimes minutes later, and the app says "No path found".
 Their node may be off, their address old, or the nodes near you cut off
 from the rest. A message to your own node comes back so when its memory
 chip is not working. The app does not
 try again by itself: tap <strong>Send again</strong> to send it once
 more, or <strong>Cancel</strong> to remove it. If the first did arrive,
 they see it once.</p>
-<p>If their node does not take a message within ten minutes, it is marked
-"Not picked up". Tap <strong>Send again</strong> to try once more.</p>
+<p>If their node does not take a message, the app says "Recipient not
+found": their node may be off or away. Tap <strong>Send again</strong>
+later to try once more; they will not see it twice.</p>
+<p><strong>Send again</strong> can be used up to seven times for a
+message.</p>
 <p><strong>Long messages.</strong> A single message holds about 200 letters, fewer in
 alphabets that take more room for each letter. A longer message is sent in
 parts, up to 16, and shown as one message. The app says how many parts
@@ -355,7 +358,9 @@ their home, or, if they have none, to where they last were.</p>
 <p>Without a home, messages for you go to the node you last used and wait
 there. That works for someone who always uses the same node. Without a
 home, a message sent while your node is out of reach for more than ten
-minutes is not kept: the sender is told and can send again. If you move
+minutes is not kept: the sender is often told and can send again. A
+sender using a public node as a guest is told only while still connected
+to it. If you move
 around, set a home.</p>
 <p><strong>A home must be a relay: in one place, plugged in, and knowing its place.</strong>
 A node plugged in in your window is the usual choice.</p>
@@ -546,12 +551,12 @@ too, as the news of arrival is sometimes lost
 <td>No node is in reach. It goes when one is.</td>
 </tr>
 <tr>
-<td>"Found no way there" under a sent message</td>
+<td>"No path found" under a sent message</td>
 <td>Their node is off or has moved, or the nodes near you are cut off from the rest. To your own node: its memory chip is not working. Tap <strong>Send again</strong> later, or ask them for their new card.</td>
 </tr>
 <tr>
-<td>"Not picked up" under a sent message</td>
-<td>Their node was off, full or elsewhere for ten minutes. Tap <strong>Send again</strong> later.</td>
+<td>"Recipient not found" under a sent message</td>
+<td>Their node is off or away. Tap <strong>Send again</strong> later.</td>
 </tr>
 <tr>
 <td>"Your home has not answered for half an hour"</td>

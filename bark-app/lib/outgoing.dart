@@ -306,9 +306,8 @@ class OutText extends ToContact {
   bool get arrived => arrivedAt != null;
 
   /// A not-there notice named its newest attempt and none has arrived:
-  /// the relay that held it dropped it after ten minutes in which their
-  /// node did not take it.
-  bool get notPickedUp => attempts.last.notThere && !arrived;
+  /// their node did not take it.
+  bool get notFound => attempts.last.notThere && !arrived;
 }
 
 /// One time a part of a text was sent: its attempt, its message ID, where
@@ -455,14 +454,18 @@ bool allArrived(List<OutText> parts) =>
     parts.length == parts.first.of && parts.every((o) => o.arrived);
 
 /// Whether the text of `parts` waits for the person: a part not arrived
-/// was given back for no way or not picked up, and none is being handed
+/// was given back for no way or not found, and none is being handed
 /// over.
 bool waitsForPerson(List<OutText> parts) =>
-    parts.any((o) => !o.arrived && (o.noWay || o.notPickedUp)) &&
+    parts.any((o) => !o.arrived && (o.noWay || o.notFound)) &&
     !parts.any((o) => o.state == OutState.writing);
 
 /// Whether Send again is offered for the text of `parts`: it waits for the
 /// person, and its highest attempt is below the highest the payload holds
 /// (spec "Phone link", The payload, Sent again).
 bool mayResend(List<OutText> parts) =>
-    waitsForPerson(parts) && highestAttempt(parts) < maxAttempt;
+    waitsForPerson(parts) && !sentMost(parts);
+
+/// Whether the text of `parts` was sent as many times as the payload
+/// counts, so that it cannot be sent again.
+bool sentMost(List<OutText> parts) => highestAttempt(parts) >= maxAttempt;

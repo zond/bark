@@ -184,9 +184,11 @@ ended, says "Still busy with the last tap. Wait a moment."
   card; a mailbox, from your mailbox. A sent text's states: a clock,
   waiting for a node, on this phone; two arrows, being handed to the node; a
   check, sent into the network; two checks, arrived at their node or
-  their home, once an arrived notice names it; "Not picked up", with
-  Send again, once a not-there notice names its newest attempt (spec
-  "Phone link", Sending, Notices). A text without a mark has most often
+  their home, once an arrived notice names it; a person struck through
+  and "Recipient not found", with Send again, once a not-there notice
+  names its newest attempt (spec "Phone link", Sending, Notices), and a
+  notice "Your text did not find Ann." unless the thread is on the
+  screen. A text without a mark has most often
   arrived too. A
   text the node gives back shows why, with Cancel under it (spec
   "Phone link", Given back): busy, an hourglass and "The network is
@@ -194,9 +196,9 @@ ended, says "Still busy with the last tap. Wait a moment."
   over, also after a restart; no neighbour, a beacon struck through and
   "The node hears no other, sending when it does", sent again by
   itself once Status says ready or counts a neighbour heard, with no
-  timer of the app's; no way, a pin struck through and "Found no way
-  there", which waits for the person, with **Send again** beside
-  Cancel, and a notice "Your text to Ann found no way there." unless
+  timer of the app's; no way, a pin struck through and "No path
+  found", which waits for the person, with **Send again** beside
+  Cancel, and a notice "Your text to Ann found no path." unless
   the thread is on the screen. No way can come minutes after the
   check, and for a text before the last. The app reads Given back at
   every link before it writes anything, as the node empties it when it
@@ -209,13 +211,15 @@ ended, says "Still busy with the last tap. Wait a moment."
   Send again sends the parts not known to have arrived, with the same
   `sent`, the attempt one higher, so new IDs, as the relays that searched
   keep their record of the first; a receiver that did get the first
-  shows it once (spec "The payload"). It is offered seven times. The old
+  shows it once (spec "The payload"). It is offered seven times; after
+  that the line "Sent as many times as it can be" stands in its place,
+  and the help does not offer it. The old
   parts leave the queue at once, whatever their state, and the new ones
   take their places, in the thread too, with the reaction the text had,
   to where a new text would go now, asking where as a new text does. Nothing offers
   to send a busy or no-neighbour text sooner: the node decides when. A
   card, a reaction or a home given back for no way is not sent again
-  by itself either: a notice says it found no way to the contact, and
+  by itself either: a notice says it found no path to the contact, and
   the person sends it again by choosing it again. A text cancelled
   with some of its parts taken says how many of all its parts went,
   "1 of 3 sent". A text the node
@@ -1887,7 +1891,7 @@ a phone (Trying it).
    text given back busy counts down its wait and goes again by itself,
    and one answered not ready stays queued until the node takes it. A
    text to an address no node owns, as a contact whose node is off,
-   comes back "Found no way there" once the search is done; **Send
+   comes back "No path found" once the search is done; **Send
    again** sends it as a new message, whose ID Debug shows, and
    **Cancel** removes it.
 9. On a node on USB that stays where it is, **Settings**, **Make this

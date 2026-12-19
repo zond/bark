@@ -172,8 +172,8 @@ void main() {
       async.elapse(const Duration(seconds: 1));
       final o = texts(s).single;
       expect(o.noWay, isTrue);
-      expect(textLabel(s, [o]), 'found no way there');
-      expect(s.notice!.text, 'Your text to Fake friend found no way there.');
+      expect(textLabel(s, [o]), 'no path found');
+      expect(s.notice!.text, 'Your text to Fake friend found no path.');
       async.elapse(const Duration(hours: 1));
       expect(o.noWay, isTrue);
       expect(node.writesOf[o.id], 1);
@@ -257,12 +257,12 @@ void main() {
       final old = [...texts(s)];
       expect(old.map((o) => o.part), [1, 2, 3]);
       expect(old[1].noWay, isTrue);
-      expect(textLabel(s, old), '2 of 3 sent, part 2: found no way there');
+      expect(textLabel(s, old), '2 of 3 sent, part 2: no path found');
       // Part 1 reached their node; part 3 as when its answer was lost: back
       // in the queue.
       node.notice(old[0].id, NoticeKind.arrived);
       async.flushMicrotasks();
-      expect(textLabel(s, old), '1 of 3 arrived, part 2: found no way there');
+      expect(textLabel(s, old), '1 of 3 arrived, part 2: no path found');
       old[2].state = OutState.queued;
       final writes = {for (final o in old) o.id: node.writesOf[o.id]};
       node.noWayFor = (_, _) => false;
@@ -484,7 +484,7 @@ void main() {
       async.elapse(const Duration(seconds: 1));
       final o = texts(s).single;
       expect(o.noWay, isTrue);
-      expect(s.notice!.text, 'Your text to Fake friend found no way there.');
+      expect(s.notice!.text, 'Your text to Fake friend found no path.');
       expect(node.writesOf[o.id], 1);
     });
   });
@@ -520,10 +520,10 @@ void main() {
       p.messenger.sendCard(f);
       async.elapse(const Duration(seconds: 1));
       expect(s.file.outbox.last.noWay, isTrue);
-      expect(s.notice!.text, 'Your card found no way to Fake friend.');
+      expect(s.notice!.text, 'Your card found no path to Fake friend.');
       p.messenger.react(s.file.received.first, '👍');
       async.elapse(settle);
-      expect(s.notice!.text, 'Your reaction 👍 found no way to Fake friend.');
+      expect(s.notice!.text, 'Your reaction 👍 found no path to Fake friend.');
       p.messenger.sendHome(f, (
         home: theirHome,
         key: Uint8List.fromList(List.filled(32, 3)),
@@ -531,7 +531,7 @@ void main() {
       async.elapse(settle);
       expect(
         s.notice!.text,
-        'The home you gave Fake friend found no way to them.',
+        'The home you gave Fake friend found no path to them.',
       );
       async.elapse(const Duration(hours: 1));
       expect(s.file.outbox.every((o) => o.noWay), isTrue);

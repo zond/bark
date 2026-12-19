@@ -178,7 +178,7 @@ String gpsReading(String reading, int age) => switch (gpsAgeMinutes(age)) {
 /// Lower case, as it follows other words; [capital] for a line of its own.
 String stateLabel(Session s, Outgoing o) => switch (o) {
   OutText(arrivedAt: final a?) => arrivedLabel(a.toward),
-  OutText(notPickedUp: true) => tr.sentNotPickedUp,
+  OutText(notFound: true) => tr.sentNotFound,
   _ => _stateLabel(s, o),
 };
 
@@ -196,7 +196,7 @@ String _stateLabel(Session s, Outgoing o) => switch (o.state) {
   // Given back, it always has a why.
   OutState.givenBack => switch (o.why!) {
     Why.noNeighbour => noNeighbourLabel(s),
-    Why.noWay => tr.sentNoWay,
+    Why.noWay => tr.sentNoPath,
     Why.busy => switch (s.sending.waitLeftS(o)) {
       0 => tr.sentBusyNow,
       final w => tr.sentBusyIn(clock(w)),
@@ -240,15 +240,19 @@ enum SentMark {
   arrivedHome,
   busy,
   noNeighbour,
-  noWay,
-  notPickedUp,
+  noPath,
+  notFound,
   refused,
   reaction,
 }
 
 /// A mark's icon, its title and what it means, for the sheet a tap on the
-/// text opens.
-(IconData, String, String) sentMarkHelp(SentMark m) => switch (m) {
+/// text opens; with `again` false, for a text that cannot be sent again,
+/// what it means does not offer Send again.
+(IconData, String, String) sentMarkHelp(
+  SentMark m, {
+  bool again = true,
+}) => switch (m) {
   SentMark.queued => (
     Icons.schedule,
     capital(tr.sentQueued),
@@ -272,15 +276,15 @@ enum SentMark {
     capital(tr.sentNoNeighbour),
     tr.sentNoNeighbourHelp,
   ),
-  SentMark.noWay => (
+  SentMark.noPath => (
     Icons.wrong_location,
-    capital(tr.sentNoWay),
-    tr.sentNoWayHelp,
+    capital(tr.sentNoPath),
+    '${tr.sentNoPathHelp} ${again ? tr.sentNoPathAgainHelp : '${tr.sentAgainNoMore}.'}',
   ),
-  SentMark.notPickedUp => (
-    Icons.hourglass_disabled,
-    capital(tr.sentNotPickedUp),
-    tr.sentNotPickedUpHelp,
+  SentMark.notFound => (
+    Icons.person_off_outlined,
+    capital(tr.sentNotFound),
+    '${tr.sentNotFoundHelp} ${again ? tr.sentNotFoundAgainHelp : '${tr.sentAgainNoMore}.'}',
   ),
   SentMark.refused => (
     Icons.block,
@@ -299,7 +303,7 @@ enum SentMark {
 SentMark sentMarkOf(Outgoing o) => switch (o) {
   OutText(arrivedAt: Attempt(toward: Toward.there)) => SentMark.arrived,
   OutText(arrivedAt: Attempt(toward: Toward.home)) => SentMark.arrivedHome,
-  OutText(notPickedUp: true) => SentMark.notPickedUp,
+  OutText(notFound: true) => SentMark.notFound,
   _ => _stateMarkOf(o),
 };
 
@@ -310,7 +314,7 @@ SentMark _stateMarkOf(Outgoing o) => switch (o.state) {
   // Given back, it always has a why.
   OutState.givenBack => switch (o.why!) {
     Why.noNeighbour => SentMark.noNeighbour,
-    Why.noWay => SentMark.noWay,
+    Why.noWay => SentMark.noPath,
     Why.busy => SentMark.busy,
   },
   OutState.refused => SentMark.refused,
@@ -466,7 +470,7 @@ String partsLabel(Session s, List<OutText> outs) {
       .where(
         (o) =>
             !o.arrived &&
-            (o.notPickedUp ||
+            (o.notFound ||
                 o.state == OutState.givenBack ||
                 o.state == OutState.refused),
       )

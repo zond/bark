@@ -129,7 +129,7 @@
   },
   "sentRefused": "refused by the node",
   "sentNoNeighbour": "the node hears no other, sending when it does",
-  "sentNoWay": "found no way there",
+  "sentNoPath": "no path found",
   "sentPartsSent": "{taken} of {total} sent",
   "@sentPartsSent": {
     "description": "How many of a long text's parts the node has taken.",
@@ -147,7 +147,7 @@
   },
   "sentQueuedHelp": "On this phone, until a node is linked and ready for it.",
   "sentWritingHelp": "The phone is giving it to the node.",
-  "sentTakenHelp": "The node has it and passes it on. Two checks show it reached their node. One check does not mean it is lost: that news does not always come back. It comes back if no way there is found.",
+  "sentTakenHelp": "The node has it and passes it on. Two checks show it reached their node. One check does not mean it is lost: that news does not always come back. It comes back if no path is found.",
   "sentArrived": "arrived at their node",
   "@sentArrived": {
     "description": "The mark of a sent text, two checks, once the node it is addressed to took it; lower case, as it may follow other words."
@@ -158,14 +158,26 @@
   "sentBusy": "The network is busy",
   "sentBusyHelp": "The network gave it back for now. The app sends it again by itself once the wait is over.",
   "sentNoNeighbourHelp": "The node hears no other node now. The app sends it again by itself once it does.",
-  "sentNoWayHelp": "The network found no way to their address: their node may be off, their address old, or the nodes near you cut off from the rest. Send again tries once more; if the first arrived, they see it once. Cancel removes it.",
-  "@sentNoWayHelp": {
-    "description": "Send again and Cancel are the buttons under the text."
+  "sentNoPathHelp": "The network found no path to their node. Routes change.",
+  "@sentNoPathHelp": {
+    "description": "What sentNoPath means; sentNoPathAgainHelp or sentAgainNoMore follows it."
   },
-  "sentNotPickedUp": "not picked up",
-  "sentNotPickedUpHelp": "A relay kept it ten minutes and their node did not take it. It may be off, full or elsewhere, and now and then the message reached them another way. Send again tries once more.",
-  "@sentNotPickedUpHelp": {
+  "sentNoPathAgainHelp": "Send again tries once more; they will not see it twice.",
+  "@sentNoPathAgainHelp": {
     "description": "Send again is the button under the text."
+  },
+  "sentNotFound": "recipient not found",
+  "sentNotFoundHelp": "Their node did not take it: it may be off or away. Now and then it reached them another way.",
+  "@sentNotFoundHelp": {
+    "description": "What sentNotFound means; sentNotFoundAgainHelp or sentAgainNoMore follows it."
+  },
+  "sentNotFoundAgainHelp": "Try again later with Send again; they will not see it twice.",
+  "@sentNotFoundAgainHelp": {
+    "description": "Send again is the button under the text."
+  },
+  "sentAgainNoMore": "Sent as many times as it can be",
+  "@sentAgainNoMore": {
+    "description": "In place of Send again under a text sent the most times a text can be; also, with a full stop, the last sentence of its help."
   },
   "sentRefusedHelp": "The node will not take it as it is, a fault of the app or the node. Cancel removes it; Debug shows the reason.",
   "@sentRefusedHelp": {
@@ -591,7 +603,7 @@
   },
   "threadSendAgain": "Send again",
   "@threadSendAgain": {
-    "description": "The button under a sent text whose search found no way: it sends the text once more."
+    "description": "The button under a sent text that found no path or did not find its recipient: it sends the text once more."
   },
   "threadTakenMark": "Sent into the network",
   "@threadTakenMark": {
@@ -642,24 +654,29 @@
   "@sendCharTooLong": {
     "description": "Why a text cannot be sent, under the field and after threadNotSent's words; lower case."
   },
-  "sendTextNoWay": "Your text to {name} found no way there.",
-  "@sendTextNoWay": {
-    "description": "A notice: the network found no way to a contact's address for a text, which waits in its thread for Send again or Cancel.",
+  "sendTextNoPath": "Your text to {name} found no path.",
+  "@sendTextNoPath": {
+    "description": "A notice: the network found no path to a contact's address for a text, which waits in its thread for Send again or Cancel.",
     "placeholders": {"name": {"type": "String", "example": "Olena", "description": "A contact's name, any gender."}}
   },
-  "sendReactionNoWay": "Your reaction {emoji} found no way to {name}.",
-  "@sendReactionNoWay": {
-    "description": "A notice: the network found no way to a contact's address for the person's reaction; it is not sent again by itself.",
+  "sendTextNotFound": "Your text did not find {name}.",
+  "@sendTextNotFound": {
+    "description": "A notice: the contact's node did not take a text, which waits in its thread for Send again.",
+    "placeholders": {"name": {"type": "String", "example": "Olena", "description": "A contact's name, any gender."}}
+  },
+  "sendReactionNoPath": "Your reaction {emoji} found no path to {name}.",
+  "@sendReactionNoPath": {
+    "description": "A notice: the network found no path to a contact's address for the person's reaction; it is not sent again by itself.",
     "placeholders": {"emoji": {"type": "String", "example": "👍"}, "name": {"type": "String", "example": "Olena", "description": "A contact's name, any gender."}}
   },
-  "sendCardNoWay": "Your card found no way to {name}.",
-  "@sendCardNoWay": {
-    "description": "A notice: the network found no way to a contact's address for the person's card; it is not sent again by itself.",
+  "sendCardNoPath": "Your card found no path to {name}.",
+  "@sendCardNoPath": {
+    "description": "A notice: the network found no path to a contact's address for the person's card; it is not sent again by itself.",
     "placeholders": {"name": {"type": "String", "example": "Olena", "description": "A contact's name, any gender."}}
   },
-  "sendHomeNoWay": "The home you gave {name} found no way to them.",
-  "@sendHomeNoWay": {
-    "description": "A notice: the network found no way to a contact's address for the home the person gave them; it is not sent again by itself.",
+  "sendHomeNoPath": "The home you gave {name} found no path to them.",
+  "@sendHomeNoPath": {
+    "description": "A notice: the network found no path to a contact's address for the home the person gave them; it is not sent again by itself.",
     "placeholders": {"name": {"type": "String", "example": "Olena", "description": "A contact's name, any gender."}}
   },
 
@@ -2084,13 +2101,13 @@
     "description": "The home the person named with homeUseExisting did not answer.",
     "placeholders": {"node": {"type": "String", "example": "ID FA4E00000001"}}
   },
-  "homeNoWay": "No way found to {node}. Nothing changed.",
-  "@homeNoWay": {
+  "homeNoPath": "No path found to {node}. Nothing changed.",
+  "@homeNoPath": {
     "description": "The network found no way to the home the person named with homeUseExisting.",
     "placeholders": {"node": {"type": "String", "example": "ID FA4E00000001"}}
   },
-  "mailboxFetchNoWay": "No way found to your home",
-  "@mailboxFetchNoWay": {
+  "mailboxFetchNoPath": "No path found to your home",
+  "@mailboxFetchNoPath": {
     "description": "What became of a fetch of the mail whose search for the home node found no way."
   },
   "homeAsking": "Asking {node} for your mail…",

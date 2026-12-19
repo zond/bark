@@ -105,7 +105,7 @@ class _ThreadScreenState extends State<ThreadScreen> {
     }
   }
 
-  /// Sends a text whose search found no way, or that was not picked up,
+  /// Sends a text whose search found no way, or that was not found,
   /// again, to where a new text would go now: the contact may have a
   /// newer address.
   Future<void> _sendAgain(Contact to, List<OutText> outs) async {
@@ -569,7 +569,7 @@ class _ThreadScreenState extends State<ThreadScreen> {
     return (
       now: [
         for (final m in now)
-          switch (sentMarkHelp(m)) {
+          switch (sentMarkHelp(m, again: !sentMost(outs))) {
             // Its wait, counting down.
             (final icon, _, final words) when m == SentMark.busy => (
               icon,
@@ -680,16 +680,16 @@ class _ThreadScreenState extends State<ThreadScreen> {
         color,
       ),
     ],
-    OutText(notPickedUp: true) => [
+    OutText(notFound: true) => [
       _stateMark(
         help,
-        Icons.hourglass_disabled,
-        capital(tr.sentNotPickedUp),
+        Icons.person_off_outlined,
+        capital(tr.sentNotFound),
         small,
         color,
       ),
       const SizedBox(width: 4),
-      Flexible(child: Text(capital(tr.sentNotPickedUp), style: small)),
+      Flexible(child: Text(capital(tr.sentNotFound), style: small)),
     ],
     _ => _given(o, small, color, help),
   };
@@ -721,7 +721,7 @@ class _ThreadScreenState extends State<ThreadScreen> {
         Why.noWay => _stateMark(
           help,
           Icons.wrong_location,
-          capital(tr.sentNoWay),
+          capital(tr.sentNoPath),
           small,
           color,
         ),
@@ -772,9 +772,10 @@ class _ThreadScreenState extends State<ThreadScreen> {
   }
 
   /// Cancel and Send again, to `to`, under a text with a part not arrived
-  /// whose search found no way or that was not picked up, which alone
-  /// waits for the person ([waitsForPerson]): Cancel while a part is not
-  /// with the node, Send again while it may be sent again ([mayResend]).
+  /// whose search found no way or that was not found, which alone waits
+  /// for the person ([waitsForPerson]): Cancel while a part is not with
+  /// the node, Send again while it may be sent again ([mayResend]), and
+  /// in its place, once it was sent the most times, a line that says so.
   /// A part given back busy or with no neighbour goes again by itself,
   /// when the node can take it, which no button makes sooner: its Cancel
   /// is in the sheet a tap opens, as every waiting text's is.
@@ -789,6 +790,14 @@ class _ThreadScreenState extends State<ThreadScreen> {
           TextButton(
             onPressed: () => _sendAgain(to, outs),
             child: Text(tr.threadSendAgain),
+          )
+        else if (to != null && sentMost(outs))
+          Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 12),
+            child: Text(
+              tr.sentAgainNoMore,
+              style: Theme.of(context).textTheme.bodySmall,
+            ),
           ),
       ],
     );

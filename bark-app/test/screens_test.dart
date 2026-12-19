@@ -381,7 +381,7 @@ void main() {
     expect(find.text('Their reaction'), findsOneWidget);
     expect(find.text('Confirmed by the recipient'), findsNothing);
     expect(
-      find.textContaining('It comes back if no way there is found.'),
+      find.textContaining('It comes back if no path is found.'),
       findsOneWidget,
     );
     expect(find.text('What the marks mean'), findsOneWidget);
@@ -1501,7 +1501,7 @@ void main() {
     }
 
     const lonely = 'The node hears no other, sending when it does';
-    const noWay = 'Found no way there';
+    const noWay = 'No path found';
     await givenBack(Why.noNeighbour);
     expect(find.byTooltip(lonely), findsOneWidget);
     expect(find.text(lonely), findsOneWidget);
@@ -1536,7 +1536,7 @@ void main() {
         ),
       ),
     );
-    expect(find.text('You: hello, found no way there'), findsOneWidget);
+    expect(find.text('You: hello, no path found'), findsOneWidget);
 
     // The sheet shows the state the text is in, with what it means, and
     // what may be done now; the other marks' meanings behind one line.
@@ -1546,10 +1546,8 @@ void main() {
     final sheet = find.byType(BottomSheet);
     Finder inSheet(Finder f) => find.descendant(of: sheet, matching: f);
     const noWayHelp =
-        'The network found no way to their address: their node may be off, '
-        'their address old, or the nodes near you cut off from the rest. '
-        'Send again tries once more; if the first arrived, they see it once. '
-        'Cancel removes it.';
+        'The network found no path to their node. Routes change. Send '
+        'again tries once more; they will not see it twice.';
     const lonelyHelp =
         'The node hears no other node now. The app sends it again by '
         'itself once it does.';
@@ -1625,10 +1623,11 @@ void main() {
   });
 
   // The marks a notice brings (spec "Phone link", Sending, Notices): two
-  // checks once their node took it; "Not picked up" with Send again, and
-  // no Cancel, as the node has it; each explained in the sheet.
-  testWidgets('a sent text\'s notices: two checks, or not picked up with '
-      'Send again; their help in the sheet', (t) async {
+  // checks once their node took it; "Recipient not found" with Send
+  // again, and no Cancel, as the node has it; each explained in the
+  // sheet; at the most attempts a line in place of Send again.
+  testWidgets('a sent text\'s notices: two checks, or recipient not found '
+      'with Send again; their help in the sheet', (t) async {
     final app = await model(t);
     final there = Address(Position.fromDegrees(50.1, 30.1), [6, 5, 4, 3, 2, 1]);
     final now = DateTime.now();
@@ -1650,33 +1649,61 @@ void main() {
       await t.pump();
     }
 
-    const notPickedUp = 'Not picked up';
-    const notPickedUpHelp =
-        'A relay kept it ten minutes and their node did not take it. It may '
-        'be off, full or elsewhere, and now and then the message reached '
-        'them another way. Send again tries once more.';
+    const notFound = 'Recipient not found';
+    const notFoundHelp =
+        'Their node did not take it: it may be off or away. Now and then it '
+        'reached them another way. Try again later with Send again; they '
+        'will not see it twice.';
     o.attempts.last.notThere = true;
     await redraw();
-    expect(find.byTooltip(notPickedUp), findsOneWidget);
-    expect(find.text(notPickedUp), findsOneWidget);
+    expect(find.byTooltip(notFound), findsOneWidget);
+    expect(find.text(notFound), findsOneWidget);
     expect(find.text('Send again'), findsOneWidget);
     expect(find.text('Cancel'), findsNothing);
     await t.tap(find.text('hello'));
     await t.pumpAndSettle();
     final sheet = find.byType(BottomSheet);
     Finder inSheet(Finder f) => find.descendant(of: sheet, matching: f);
-    expect(inSheet(find.text(notPickedUpHelp)), findsOneWidget);
+    expect(inSheet(find.text(notFoundHelp)), findsOneWidget);
     expect(inSheet(find.text('Send again')), findsOneWidget);
     expect(inSheet(find.text('Cancel sending')), findsNothing);
     await t.tapAt(const Offset(10, 10));
     await t.pumpAndSettle();
+
+    // Sent the most times: a line in place of Send again, and help that
+    // does not offer it.
+    const most = 'Sent as many times as it can be';
+    final first = o.attempts.single;
+    o.attempts
+      ..clear()
+      ..add(Attempt(maxAttempt, first.id, first.toward, notThere: true));
+    await redraw();
+    expect(find.text('Send again'), findsNothing);
+    expect(find.text(most), findsOneWidget);
+    await t.tap(find.text('hello'));
+    await t.pumpAndSettle();
+    expect(
+      inSheet(
+        find.text(
+          'Their node did not take it: it may be off or away. Now and then '
+          'it reached them another way. $most.',
+        ),
+      ),
+      findsOneWidget,
+    );
+    expect(inSheet(find.text('Send again')), findsNothing);
+    await t.tapAt(const Offset(10, 10));
+    await t.pumpAndSettle();
+    o.attempts
+      ..clear()
+      ..add(first);
 
     // An arrived notice after it wins: two checks, nothing offered.
     o.attempts.last.arrived = true;
     await redraw();
     expect(find.byIcon(Icons.done_all), findsOneWidget);
     expect(find.byTooltip('Arrived at their node'), findsOneWidget);
-    expect(find.text(notPickedUp), findsNothing);
+    expect(find.text(notFound), findsNothing);
     expect(find.text('Send again'), findsNothing);
     await t.tap(find.text('hello'));
     await t.pumpAndSettle();
@@ -1697,13 +1724,13 @@ void main() {
       ),
       findsOneWidget,
     );
-    expect(inSheet(find.text(notPickedUpHelp)), findsOneWidget);
+    expect(inSheet(find.text(notFoundHelp)), findsOneWidget);
     expect(
       inSheet(
         find.text(
           'The node has it and passes it on. Two checks show it reached '
           'their node. One check does not mean it is lost: that news does '
-          'not always come back. It comes back if no way there is found.',
+          'not always come back. It comes back if no path is found.',
         ),
       ),
       findsOneWidget,
@@ -2942,7 +2969,7 @@ void main() {
     // Given back for no way: the person who asked is told.
     app.fakeNode!.noWayFor = (dst, _) => hex(dst.id) == hex(app.me.home!.id);
     await t.tap(check);
-    final news = find.text('No way found to your home');
+    final news = find.text('No path found to your home');
     // Within the turn waits of the writes the fake answers not ready.
     for (var i = 0; i < 60 && !fetches.last.noWay; i++) {
       await t.pump(const Duration(seconds: 1));

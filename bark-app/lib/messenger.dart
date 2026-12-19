@@ -30,6 +30,7 @@ class Messenger {
     session.name = () => me.name;
     session.admin.nextSent = me.nextSent;
     session.sending.foundNoWay = _noWay;
+    session.sending.notFound = _notFound;
     contacts.added = (_) => _tries = _tries
         .then((_) => _tryUnopened())
         .catchError((Object e) => session.note('Unopened: $e'));
@@ -53,19 +54,28 @@ class Messenger {
     };
     switch (o) {
       case OutText(:final to) when name != null && !onScreen(to):
-        session.tellIn((w) => w.sendTextNoWay(name));
+        session.tellIn((w) => w.sendTextNoPath(name));
       case OutText():
         return;
       case OutFetch():
         fetchNoWay?.call(o);
       case OutReaction(:final emoji) when name != null:
-        session.tellIn((w) => w.sendReactionNoWay(emoji, name));
+        session.tellIn((w) => w.sendReactionNoPath(emoji, name));
       case OutCard() when name != null:
-        session.tellIn((w) => w.sendCardNoWay(name));
+        session.tellIn((w) => w.sendCardNoPath(name));
       case OutHome() when name != null:
-        session.tellIn((w) => w.sendHomeNoWay(name));
+        session.tellIn((w) => w.sendHomeNoPath(name));
       case OutReaction() || OutCard() || OutHome():
         return;
+    }
+  }
+
+  /// A text a not-there notice left not found: told as one that found no
+  /// way is, and for the same reason, as nothing sends it again by itself.
+  void _notFound(OutText o) {
+    final name = contacts.byKey(o.to)?.name;
+    if (name != null && !onScreen(o.to)) {
+      session.tellIn((w) => w.sendTextNotFound(name));
     }
   }
 
@@ -215,7 +225,7 @@ class Messenger {
   }
 
   /// Sends the text whose parts are `outs` again, on the person's word,
-  /// after a part's search found no way or it was not picked up, to `c`
+  /// after a part's search found no way or it did not find them, to `c`
   /// where a new text goes now: the parts not known to have arrived, each
   /// with its `sent` and words and one attempt above the text's highest,
   /// so the network sees new messages, as the relays that searched keep

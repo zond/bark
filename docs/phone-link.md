@@ -343,8 +343,8 @@ reaction, a card or a home's setting.
   whatever comes after.
 - **A text's mark.** It shows a sent text arrived, at their node, or at
   their home for a text that went to a home, once every part has arrived,
-  and how many parts have while only some have. It shows "Not picked up",
-  and offers Send again on the person's word ([the payload](#the-payload),
+  and how many parts have while only some have. It shows "Recipient not
+  found", and offers Send again on the person's word ([the payload](#the-payload),
   Sent again), when a not-there notice names the newest attempt of a part
   and not every part has arrived; a not-there notice for an attempt
   already sent again changes nothing shown. Otherwise it shows the text as
@@ -832,8 +832,8 @@ its card and its address change nothing. Payloads are not padded.
   choice, and a text the node's first hop took is sent again only when the
   person says so (roadmap D126). One given back busy or for no neighbour
   never left the node, and the app offers it again ([sending](#sending)).
-- **Sent again.** A text given back for no way, or marked not picked up, is sent
-  again on the person's word ([sending](#sending), Given back, Notices):
+- **Sent again.** A text given back for no way, or marked "Recipient not
+  found", is sent again on the person's word ([sending](#sending), Given back, Notices):
   those of its parts not known to have reached the node they are addressed
   to, each with the same records and `sent` and one attempt above the
   highest among the text's parts, so that the parts of one resend share

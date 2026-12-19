@@ -2,7 +2,7 @@
 // Sending, Notices): read at every link and by notification; an arrived
 // notice marks the attempt it names, earlier ones included, for good; a
 // not-there notice for the newest attempt of a part not arrived marks it
-// not picked up, with Send again; Send again keeps `sent` and words, raises
+// not found, with Send again; Send again keeps `sent` and words, raises
 // the attempt, carries the address where it has room and never counts as
 // telling it (spec "The payload", Sent again); and a receiver shows a text
 // sent again once.
@@ -167,11 +167,11 @@ void main() {
   });
 
   // "A not-there notice for the newest attempt of a part not arrived
-  // marks it 'Not picked up' with Send again; for an attempt already sent
-  // again it changes nothing shown." "An arrived notice ... earlier
+  // marks it 'Recipient not found' with Send again; for an attempt
+  // already sent again it changes nothing shown." "An arrived notice ... earlier
   // attempts included, even one ... named by a not-there notice; that
   // mark stays."
-  test('not there: not picked up, Send again; a late notice of an earlier '
+  test('not there: not found, Send again; a late notice of an earlier '
       'attempt; arrived wins and stays', () {
     run((async, p, node) {
       final s = p.session;
@@ -182,9 +182,10 @@ void main() {
       expect(mayResend([first]), isFalse);
       node.notice(first.id, NoticeKind.notThere);
       async.flushMicrotasks();
-      expect(first.notPickedUp, isTrue);
-      expect(stateLabel(s, first), 'not picked up');
-      expect(sentMarkOf(first), SentMark.notPickedUp);
+      expect(first.notFound, isTrue);
+      expect(stateLabel(s, first), 'recipient not found');
+      expect(s.notice!.text, 'Your text did not find Fake friend.');
+      expect(sentMarkOf(first), SentMark.notFound);
       expect(mayResend([first]), isTrue);
 
       p.messenger.sendAgain(f, [first]);
@@ -192,7 +193,7 @@ void main() {
       final again = texts(s).single;
       expect((again.attempt, again.sent, again.body), (1, first.sent, 'away'));
       expect(again.state, OutState.taken);
-      expect(again.notPickedUp, isFalse);
+      expect(again.notFound, isFalse);
       expect(headerOf(p, node, again).attempt, 1);
 
       // A not-there notice for the attempt sent again shows nothing.
@@ -230,7 +231,7 @@ void main() {
       final last = texts(s).single;
       node.notice(last.id, NoticeKind.notThere);
       async.flushMicrotasks();
-      expect(last.notPickedUp, isTrue);
+      expect(last.notFound, isTrue);
       expect(mayResend([last]), isFalse);
       p.messenger.sendAgain(f, [last]);
       async.elapse(settle);
@@ -240,10 +241,10 @@ void main() {
   });
 
   // "A text in parts ... two checks once every part has an arrived
-  // notice; '2 of 3 arrived' while only some have; 'Not picked up' when a
+  // notice; '2 of 3 arrived' while only some have; 'Recipient not found' when a
   // not-there notice names the newest attempt of a part and not every
   // part has arrived."
-  test('a text in parts: how many arrived, not picked up, and arrived once '
+  test('a text in parts: how many arrived, not found, and arrived once '
       'every part has', () {
     run((async, p, node) {
       final s = p.session;
@@ -257,7 +258,10 @@ void main() {
       expect(textLabel(s, parts), '1 of 3 arrived');
       node.notice(parts[2].id, NoticeKind.notThere);
       async.flushMicrotasks();
-      expect(textLabel(s, parts), '1 of 3 arrived, part 3: not picked up');
+      expect(
+        textLabel(s, parts),
+        '1 of 3 arrived, part 3: recipient not found',
+      );
       expect(mayResend(parts), isTrue);
       p.messenger.sendAgain(f, parts);
       async.elapse(settle);

@@ -238,7 +238,7 @@ class AppLocalizationsSv extends AppLocalizations {
       'noden hör ingen annan, skickar när den gör det';
 
   @override
-  String get sentNoWay => 'hittade ingen väg dit';
+  String get sentNoPath => 'ingen väg hittades';
 
   @override
   String sentPartsSent(int taken, int total) {
@@ -292,15 +292,26 @@ class AppLocalizationsSv extends AppLocalizations {
       'Noden hör ingen annan nod just nu. Appen skickar det igen av sig själv så fort noden hör en.';
 
   @override
-  String get sentNoWayHelp =>
-      'Nätet hittade ingen väg till adressen: mottagarens nod kan vara avstängd, adressen inaktuell, eller noderna nära dig avskurna från resten. Skicka igen försöker en gång till; om det första kom fram ser de det bara en gång. Avbryt tar bort det.';
+  String get sentNoPathHelp =>
+      'Nätet hittade ingen väg till mottagarens nod. Vägarna ändras.';
 
   @override
-  String get sentNotPickedUp => 'inte upphämtat';
+  String get sentNoPathAgainHelp =>
+      'Skicka igen försöker en gång till; mottagaren ser det inte två gånger.';
 
   @override
-  String get sentNotPickedUpHelp =>
-      'Ett relä höll det i tio minuter utan att mottagarens nod tog emot det. Den kan vara avstängd, full eller någon annanstans, och ibland nådde meddelandet fram en annan väg. Skicka igen försöker en gång till.';
+  String get sentNotFound => 'mottagaren hittades inte';
+
+  @override
+  String get sentNotFoundHelp =>
+      'Mottagarens nod tog inte emot det: den kan vara avstängd eller borta. Ibland nådde det fram en annan väg.';
+
+  @override
+  String get sentNotFoundAgainHelp =>
+      'Försök igen senare med Skicka igen; mottagaren ser det inte två gånger.';
+
+  @override
+  String get sentAgainNoMore => 'Skickat så många gånger det går';
 
   @override
   String get sentRefusedHelp =>
@@ -947,22 +958,27 @@ class AppLocalizationsSv extends AppLocalizations {
   String get sendCharTooLong => 'ett tecken är för långt för att skickas';
 
   @override
-  String sendTextNoWay(String name) {
-    return 'Ditt meddelande till $name hittade ingen väg dit.';
+  String sendTextNoPath(String name) {
+    return 'Ditt meddelande till $name hittade ingen väg.';
   }
 
   @override
-  String sendReactionNoWay(String emoji, String name) {
+  String sendTextNotFound(String name) {
+    return 'Ditt meddelande hittade inte $name.';
+  }
+
+  @override
+  String sendReactionNoPath(String emoji, String name) {
     return 'Din reaktion $emoji hittade ingen väg till $name.';
   }
 
   @override
-  String sendCardNoWay(String name) {
+  String sendCardNoPath(String name) {
     return 'Ditt kort hittade ingen väg till $name.';
   }
 
   @override
-  String sendHomeNoWay(String name) {
+  String sendHomeNoPath(String name) {
     return 'Hemmet du gav $name hittade ingen väg fram.';
   }
 
@@ -2510,12 +2526,12 @@ class AppLocalizationsSv extends AppLocalizations {
   }
 
   @override
-  String homeNoWay(String node) {
+  String homeNoPath(String node) {
     return 'Ingen väg hittades till $node. Inget ändrades.';
   }
 
   @override
-  String get mailboxFetchNoWay => 'Ingen väg hittades till ditt hem';
+  String get mailboxFetchNoPath => 'Ingen väg hittades till ditt hem';
 
   @override
   String homeAsking(String node) {

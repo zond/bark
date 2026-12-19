@@ -308,7 +308,7 @@ class Mailbox extends ChangeNotifier {
   void _fetchNoWay(OutFetch o) {
     if (!messenger.isHome(o.dst.id)) return;
     if (o.sent != _checked && o.command == null) return;
-    news = tr.mailboxFetchNoWay;
+    news = tr.mailboxFetchNoPath;
     notifyListeners();
   }
 
