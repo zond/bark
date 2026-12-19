@@ -431,6 +431,53 @@ mod tests {
         assert_eq!(gone, Some(id(1)));
     }
 
+    /// A message that asks, kept in the delivery queue to deliver, waiting
+    /// for a neighbour or held as a return for a sleepy parent, is put back
+    /// asking (spec "Notices": a node keeps the ask with each copy).
+    #[test]
+    fn a_message_put_back_in_the_delivery_queue_keeps_its_ask() {
+        let config = Config::default();
+        let node = NodeId([9; 6]);
+        let age = Duration::from_secs(5);
+        let ats = [
+            HeldAt::Delivery {
+                age,
+                flushed: false,
+            },
+            HeldAt::Waiting {
+                waits_for: NodeId([8; 6]),
+                age,
+            },
+            HeldAt::Return {
+                parent: NodeId([7; 6]),
+                age,
+                flushed: false,
+            },
+        ];
+        for at_ in ats {
+            for ask in [false, true] {
+                let m = Held {
+                    dst_pos: Position::default(),
+                    dst_id: node,
+                    payload: b"asks",
+                    ask,
+                    at: at_,
+                    ..Held::NONE
+                };
+                let mut back = Node::new(config, 2);
+                let away = Duration::from_secs(10);
+                let exactly = crate::Away {
+                    shorter: away,
+                    longer: Some(away),
+                };
+                back.rebooted(exactly, None, at(5_000));
+                assert!(back.put_back(&m, at(5_000)), "{at_:?}");
+                let q = back.delivery.iter().find(|q| q.msg_id == m.msg_id());
+                assert_eq!(q.map(Queued::ask), Some(ask), "{at_:?}");
+            }
+        }
+    }
+
     /// The bucket's level kept across a reset comes back as it was, filled
     /// from then on, and never past the depth (spec "Duty cycle cap").
     #[test]

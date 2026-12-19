@@ -208,6 +208,52 @@ fn a_notice_sent_again_is_told_once() {
     assert_eq!(told(&h, o, id), [(NoticeKind::Arrived, 5)]);
 }
 
+/// O, M, N and D in a line: N begins the arrived notice and hands it to M,
+/// its parent, whose bucket holds the reply reserve and little more, so it
+/// refuses the notice for want of airtime. N waits the told wait and sends
+/// it to M again, never to another; M, its bucket refilled, takes it, and
+/// O is told once (spec "Notices", The way back and Taking one).
+#[test]
+fn a_notice_refused_by_its_parent_is_taken_on_the_retry() {
+    use bark_proto::tables::budget::REPLY_RESERVE;
+    let (o, m, n, d) = (0, 1, 2, 3);
+    let mut h = Harness::new((0..4).map(|k| relay(300.0 * k as f64, 41 + k)).collect());
+    for k in 0..3 {
+        h.link(k, k + 1);
+    }
+    let knows = |h: &Harness<Node>, a: usize, b: usize| {
+        let id = h.nodes[b].core.id();
+        h.nodes[a].core.neighbours().any(|x| x.id == id)
+    };
+    let found = h.run_until(h.now + secs(600), |h| {
+        (0..3).all(|k| knows(h, k, k + 1) && knows(h, k + 1, k))
+    });
+    assert!(found, "neighbours not discovered");
+    let dst = address(&h, d);
+    let id = send(&mut h, o, dst, b"refused once", true);
+    let begun = |t: &Trace| matches!(*t, Trace::NoticeBegun { of, .. } if of == id);
+    let begun = |h: &Harness<Node>| traced(h, n, begun) == 1;
+    assert!(h.run_until(h.now + secs(60), begun), "N never began it");
+    let now = h.now;
+    let little = REPLY_RESERVE + bark_proto::Duration::from_millis(5);
+    h.nodes[m].core.set_bucket(little.as_micros() as i64, now);
+    let back = |h: &Harness<Node>| !told(h, o, id).is_empty();
+    assert!(h.run_until(h.now + secs(120), back), "no notice");
+    let notice = id.notice(NoticeKind::Arrived);
+    let mid = h.nodes[m].core.id();
+    let turned =
+        |t: &Trace| matches!(*t, Trace::TurnedAway { msg_id, by } if msg_id == notice && by == mid);
+    assert!(traced(&h, n, turned) >= 1, "never refused");
+    let sent = notices_sent(&h, n);
+    assert!(sent.len() >= 2, "sent again: {sent:?}");
+    assert!(
+        sent.iter().all(|&(_, _, to)| to == mid),
+        "only to M: {sent:?}"
+    );
+    h.run_for(secs(30));
+    assert_eq!(told(&h, o, id), [(NoticeKind::Arrived, 5)]);
+}
+
 /// D owns the address, and the node it names is nowhere: D queues the
 /// message, drops it at the delivery TTL, and begins a not-there notice,
 /// which O's application is told; no arrived notice follows (spec
