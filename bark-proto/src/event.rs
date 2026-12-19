@@ -300,9 +300,13 @@ pub enum DropReason {
     /// or carried, or a held one's parent left the heard table (spec
     /// "Return to parent").
     ReturnUnheard,
-    /// A return or a notice held for a sleepy parent gave its place in the
-    /// delivery queue up to a message for a node (spec "Delivery queue").
+    /// A return held for a sleepy parent gave its place in the delivery
+    /// queue up to a message for a node (spec "Delivery queue").
     ReturnEvicted,
+    /// A notice gave its place, in the send queue's regular room or held
+    /// for a sleepy parent in the delivery queue, up to a packet that had
+    /// no other (spec "Notices", Giving its place).
+    NoticeGavePlace,
     /// A return or a notice held for a sleepy parent that the flush of a
     /// relay turning sleepy did not deliver (spec "Return to parent",
     /// "Sleepy nodes").
@@ -751,8 +755,10 @@ pub enum Trace {
         /// (spec "Hand-over").
         attempts: u8,
     },
-    /// This node began a notice of a message (spec "Notices"): sent
-    /// toward its origin, or told to its application here.
+    /// This node began a notice of a message (spec "Notices"): told to
+    /// its application here, or moved its record and queued or held the
+    /// notice toward its origin, or lost it at once, for a sleepy parent
+    /// it does not hear ([`Trace::Dropped`]).
     NoticeBegun {
         /// The message it tells of.
         of: MsgId,

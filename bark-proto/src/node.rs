@@ -87,7 +87,7 @@ pub struct Numbers {
     /// `k` waits up to `2^k` units (spec "Retry wait").
     pub retry_backoff: Duration,
     /// How long an owner keeps a message for a node in its delivery
-    /// queue, and so the least the network keeps a node's mail (spec
+    /// queue, the most a relay keeps one for a sleepy node (spec
     /// "Delivery queue", "Sleepy nodes").
     pub delivery_ttl: Duration,
     /// Interval between 13-channel RSSI sweeps (spec "Busy estimate").

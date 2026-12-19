@@ -101,7 +101,10 @@ impl Node {
                 }
             }
             Way::Held(_) if self.leaving() => Err(Refused::DeliveryFull),
-            Way::Held(_) => match !self.delivery.is_full() || replaces(true) {
+            Way::Held(_) => match !self.delivery.is_full()
+                || replaces(true)
+                || self.delivery.notice_gives_place(self.delivery_under_way())
+            {
                 true => Ok(()),
                 false => Err(Refused::DeliveryFull),
             },
@@ -231,7 +234,7 @@ impl Node {
                     self.forward_preamble(),
                     Kind::Forward,
                 );
-                if !self.push_forward(out, 0, now) {
+                if !self.push_forward(out, 0, now, emit) {
                     self.drop_msg(id, DropReason::SendQueueFull, emit);
                 }
             }
@@ -252,12 +255,15 @@ impl Node {
         emit: &mut dyn FnMut(Action),
     ) {
         let id = of.notice(kind);
+        if !self.delivery.iter().any(|e| e.msg_id == id) {
+            self.give_place(true, emit);
+        }
         match self.delivery.push(Queued::notice_of(of, kind, parent, now)) {
             Pushed::Full => self.drop_msg(id, DropReason::ReturnNoPlace, emit),
             Pushed::Duplicate => {}
             Pushed::Queued => {
                 self.forwarding.feed_due = true;
-                self.deliver_now(parent, now);
+                self.deliver_now(parent, now, emit);
             }
         }
     }
@@ -285,12 +291,13 @@ impl Node {
         self.forwarding.feed_due = true;
     }
 
-    /// Route the queued notice `out` (spec "Notices", The way back): to
+    /// Route the queued notice `out` of `kind` (spec "Notices", The way back): to
     /// the parent of its message's record, its only candidate, which it
     /// waits for while it is banned. An untried neighbour never takes it.
     pub(super) fn route_notice(
         &mut self,
         mut out: Outgoing,
+        kind: NoticeKind,
         now: Instant,
         emit: &mut dyn FnMut(Action),
     ) -> Routed {
@@ -313,7 +320,6 @@ impl Node {
             return Routed::Banned(ban);
         }
         if self.holds_for(parent) {
-            let kind = out.message.notice().unwrap_or(NoticeKind::Arrived);
             self.hold_notice(of, kind, parent, now, emit);
             return Routed::Done;
         }
@@ -358,7 +364,7 @@ impl Node {
             sleepy,
         }));
         if sleepy {
-            self.deliver_now(to, now);
+            self.deliver_now(to, now, emit);
         }
     }
 }
@@ -476,9 +482,10 @@ mod tests {
         assert_eq!(seen, [none]);
     }
 
-    /// spec "Notices", Taking one: one to pass on takes a place in the
-    /// regular room, never a hop place; with the room full it is refused,
-    /// but an arrived notice takes the place of the not-there one it ends.
+    /// spec "Notices", Taking one and Giving its place: one to pass on takes a
+    /// place in the regular room, never a hop place; with the room full of
+    /// other packets it takes the place of the oldest notice waiting there,
+    /// and with none there it is refused.
     #[test]
     fn a_notice_takes_a_place_in_the_regular_room() {
         let (mut r, of) = node(false);
@@ -487,7 +494,7 @@ mod tests {
         while r.queue.regular() < crate::tables::send_queue::SEND_QUEUE {
             let m = Message::new(Default::default(), NodeId([3; 6]), &[k], false);
             let out = Outgoing::new(m, 1, NodeId::NONE, r.home, 8, Kind::Forward);
-            assert!(r.push_forward(out, 0, Instant::ZERO));
+            assert!(r.push_forward(out, 0, Instant::ZERO, &mut |_| {}));
             k += 1;
         }
         let other = MsgId::test(2);
@@ -500,14 +507,140 @@ mod tests {
         let room = |r: &Node, of, kind| {
             r.notice_room(way, (of, kind), Taking::Offered(ACK_AIRTIME), Instant::ZERO)
         };
-        assert_eq!(
-            room(&r, other, NoticeKind::Arrived),
-            Err(Refused::SendQueueFull)
-        );
-        assert_eq!(
-            room(&r, of, NoticeKind::NotThere),
-            Err(Refused::SendQueueFull)
-        );
+        assert_eq!(room(&r, other, NoticeKind::Arrived), Ok(()), "its place");
         assert_eq!(room(&r, of, NoticeKind::Arrived), Ok(()));
+        let mut seen = Vec::new();
+        r.begin_notice(other, NoticeKind::Arrived, true, Instant::ZERO, &mut |a| {
+            seen.push(a)
+        });
+        assert_eq!(queued(&r), [NoticeKind::Arrived]);
+        let gave = Action::Trace(Trace::Dropped {
+            msg_id: of.notice(NoticeKind::NotThere),
+            reason: DropReason::NoticeGavePlace,
+        });
+        assert!(seen.contains(&gave), "{seen:?}");
+        assert_eq!(
+            r.records.get(of).unwrap().notice(),
+            Some(NoticeKind::NotThere),
+            "its record stays moved"
+        );
+        // None waits now that is not this one's: refused.
+        let third = MsgId::test(3);
+        let at = r.record_place().unwrap();
+        r.records.put(
+            at,
+            Record::new(third, Some((PARENT, r.home)), (1, 0), Instant::ZERO),
+        );
+        r.queue.retain(|_, o| o.message.notice().is_none());
+        let m = Message::new(Default::default(), NodeId([3; 6]), &[k], false);
+        let out = Outgoing::new(m, 1, NodeId::NONE, r.home, 8, Kind::Forward);
+        assert!(r.push_forward(out, 0, Instant::ZERO, &mut |_| {}));
+        assert_eq!(
+            room(&r, third, NoticeKind::Arrived),
+            Err(Refused::SendQueueFull)
+        );
+    }
+
+    /// A node holding notices of messages `ofs`, queued in that order, its
+    /// regular room filled with forwards.
+    fn full_of(ofs: &[u32]) -> (Node, Vec<MsgId>) {
+        let mut r = Node::new(Config::default(), 1);
+        let ids: Vec<MsgId> = ofs.iter().map(|&k| MsgId::test(k)).collect();
+        for &of in &ids {
+            let at = r.record_place().unwrap();
+            let rec = Record::new(of, Some((PARENT, r.home)), (1, 0), Instant::ZERO);
+            r.records.put(at, rec);
+            begin(&mut r, of, NoticeKind::Arrived, true);
+        }
+        let mut k = 10u8;
+        while r.queue.regular() < crate::tables::send_queue::SEND_QUEUE {
+            let m = Message::new(Default::default(), NodeId([3; 6]), &[k], false);
+            let out = Outgoing::new(m, 1, NodeId::NONE, r.home, 8, Kind::Forward);
+            assert!(r.push_forward(out, 0, Instant::ZERO, &mut |_| {}));
+            k += 1;
+        }
+        (r, ids)
+    }
+
+    /// What gave its place as a packet entered the full room.
+    fn enter(r: &mut Node) -> Vec<MsgId> {
+        let m = Message::new(Default::default(), NodeId([3; 6]), b"fresh", false);
+        let out = Outgoing::new(m, 1, NodeId::NONE, r.home, 8, Kind::Forward);
+        let mut gave = Vec::new();
+        assert!(r.push_forward(out, 0, Instant::ZERO, &mut |a| {
+            if let Action::Trace(Trace::Dropped {
+                msg_id,
+                reason: DropReason::NoticeGavePlace,
+            }) = a
+            {
+                gave.push(msg_id)
+            }
+        }));
+        gave
+    }
+
+    /// spec "Send queue", "Notices", Giving its place: a message that finds
+    /// the regular room full and no hop place, here one with no hop
+    /// travelled, is admitted to the place of the oldest notice, which
+    /// gives it up as the message enters; with no notice there it is
+    /// refused as before.
+    #[test]
+    fn a_message_takes_the_oldest_notice_s_place() {
+        let (mut r, ids) = full_of(&[1, 2]);
+        let air = airtime(MIN_PREAMBLE_SYMBOLS);
+        let fresh = |r: &Node| r.admit(air, Taking::Offered(ACK_AIRTIME), 0, false, Instant::ZERO);
+        assert_eq!(fresh(&r), Ok(0));
+        assert_eq!(enter(&mut r), [ids[0].notice(NoticeKind::Arrived)]);
+        assert_eq!(fresh(&r), Ok(0), "the second notice's place");
+        assert_eq!(enter(&mut r), [ids[1].notice(NoticeKind::Arrived)]);
+        assert_eq!(fresh(&r), Err(Refused::SendQueueFull), "no notice left");
+        assert_eq!(r.queue.regular(), crate::tables::send_queue::SEND_QUEUE);
+    }
+
+    /// spec "Notices", Giving its place: the notice whose hand-over is
+    /// under way keeps its place; the next oldest gives it.
+    #[test]
+    fn the_notice_under_hand_over_keeps_its_place() {
+        let (mut r, ids) = full_of(&[1, 2]);
+        let first = ids[0].notice(NoticeKind::Arrived);
+        let i = r.queue.iter().position(|o| o.msg_id() == first).unwrap();
+        r.queue.select(i);
+        r.queue.current_mut().unwrap().state = State::AwaitAck;
+        assert_eq!(enter(&mut r), [ids[1].notice(NoticeKind::Arrived)]);
+        assert!(r.queue.iter().any(|o| o.msg_id() == first));
+        let air = airtime(MIN_PREAMBLE_SYMBOLS);
+        let fresh = r.admit(air, Taking::Offered(ACK_AIRTIME), 0, false, Instant::ZERO);
+        assert_eq!(fresh, Err(Refused::SendQueueFull), "only it waits");
+    }
+
+    /// spec "Updates over the mesh", the install; "Notices", Giving its
+    /// place: the notices queued come back in the order they were queued,
+    /// so the oldest still gives its place first.
+    #[test]
+    fn the_oldest_notice_stays_the_oldest_across_an_install() {
+        let (r, ids) = full_of(&[1, 2, 3]);
+        let now = Instant::ZERO + Duration::from_secs(10);
+        let held: Vec<_> = r.held(now).collect();
+        let kept: Vec<_> = r.remembered(now).collect();
+        let mut back = Node::new(Config::default(), 2);
+        let away = Duration::from_secs(30);
+        let exactly = crate::Away {
+            shorter: away,
+            longer: Some(away),
+        };
+        let later = Instant::ZERO + Duration::from_secs(5_000);
+        back.rebooted(exactly, None, later);
+        for k in &kept {
+            back.remember(k, later);
+        }
+        let back_in = held.iter().filter(|m| back.put_back(m, later)).count();
+        assert_eq!(back_in, held.len(), "all of it fitted");
+        let order: Vec<MsgId> = back
+            .queue
+            .iter()
+            .filter_map(|o| o.message.notice().map(|_| o.message.record_id()))
+            .collect();
+        assert_eq!(order, ids);
+        assert_eq!(enter(&mut back), [ids[0].notice(NoticeKind::Arrived)]);
     }
 }

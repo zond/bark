@@ -149,10 +149,12 @@ pub struct Message {
 
 /// What a [`Message`] is, in one byte: a message that asks for notices or
 /// not, or a notice of either kind, which asks for none. Without data, so
-/// that a zeroed table is a valid one, as the firmware builds its tables.
+/// that a zeroed table is a valid one, as the firmware builds its tables:
+/// zero is a plain message.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[repr(u8)]
 pub(crate) enum Form {
-    Plain,
+    Plain = 0,
     Asks,
     Arrived,
     NotThere,

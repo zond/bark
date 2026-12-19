@@ -721,6 +721,10 @@ drop_counts! {
     /// (spec "Delivery queue"); left out where none was.
     #[serde(skip_serializing_if = "is_zero")]
     return_evicted,
+    /// A notice gave its place up to a packet that had none (spec
+    /// "Notices", Giving its place); left out where none was.
+    #[serde(skip_serializing_if = "is_zero")]
+    notice_gave_place,
     /// The delivery TTL ran out (spec "Delivery queue").
     queue_expired,
     /// The delivery queue was full (spec "Delivery queue").
@@ -755,6 +759,7 @@ impl DropCounts {
             DropReason::ReturnNoPlace => &mut self.return_no_place,
             DropReason::ReturnUnheard => &mut self.return_unheard,
             DropReason::ReturnEvicted => &mut self.return_evicted,
+            DropReason::NoticeGavePlace => &mut self.notice_gave_place,
             DropReason::ReturnNotFlushed => &mut self.return_not_flushed,
             DropReason::QueueExpired => &mut self.queue_expired,
             DropReason::DeliveryFull => &mut self.delivery_full,

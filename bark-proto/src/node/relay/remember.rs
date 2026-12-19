@@ -50,14 +50,25 @@ pub const fn remembered_within(config: &Config) -> Duration {
 
 impl Node {
     /// What to keep across a reset at `now`: every neighbour entry, then
-    /// every record within the delivery TTL of its last activity, but the
-    /// application's own message's, which the application offers again.
+    /// every record within the delivery TTL of its last activity or of a
+    /// message whose notice is queued or held here, which [`Node::held`]
+    /// keeps and its record routes, but the application's own message's,
+    /// which the application offers again.
     pub fn remembered(&self, now: Instant) -> impl Iterator<Item = Kept> + '_ {
         let own = self.own.id;
+        let noticed = move |id: MsgId| {
+            let queued = self.queue.iter().map(|o| &o.message);
+            let queued = queued
+                .filter(|m| m.notice().is_some())
+                .map(|m| m.record_id());
+            let held = self.delivery.iter().filter(|q| q.notice().is_some());
+            queued.chain(held.map(|q| q.record_id())).any(|of| of == id)
+        };
         self.neighbours.kept(now).map(Kept::Neighbour).chain(
             self.records
                 .kept(
                     self.config.numbers.delivery_ttl,
+                    noticed,
                     move |id: MsgId| Some(id) == own,
                     now,
                 )
@@ -281,6 +292,42 @@ mod tests {
         let mut back = Node::new(config, 8);
         assert_eq!(put_back(&mut back, &kept, s(10), now), 0, "590 s + 10 s");
         assert!(back.records.is_empty());
+    }
+
+    /// spec "Updates over the mesh", the install; "Notices": a notice
+    /// queued or held is kept, so the record that routes it is kept
+    /// whatever its age, as last active, which the notice does not touch.
+    /// Here the not-there notice of a message queued at 1 000 s begins at
+    /// the delivery TTL and waits; the install comes 10 s later.
+    #[test]
+    fn the_record_of_a_queued_notice_is_kept_whatever_its_age() {
+        use crate::wire::NoticeKind;
+        let config = Config::default();
+        let ttl = config.numbers.delivery_ttl;
+        let mut r = Node::new(config, 11);
+        record(&mut r, 2, at(1_000));
+        let of = MsgId::test(2);
+        record(&mut r, 4, at(1_000));
+        let now = at(1_000) + ttl + s(10);
+        r.begin_notice(of, NoticeKind::NotThere, true, now, &mut |_| {});
+        let notice = of.notice(NoticeKind::NotThere);
+        assert!(r.queue.iter().any(|o| o.msg_id() == notice), "queued");
+        let held: Vec<_> = r.held(now).collect();
+        assert_eq!(held.len(), 1);
+        let kept = taken(&r, now);
+        assert_eq!(kept.len(), 1, "the other record is past the TTL");
+        for (ago, later, last_active) in [
+            (s(30), at(5_000), at(5_000) - s(30) - ttl - s(10)),
+            // Before the epoch of a clock started 100 s ago: its oldest.
+            (s(30), at(100), Instant::ZERO),
+        ] {
+            let mut back = Node::new(config, 12);
+            assert_eq!(put_back(&mut back, &kept, ago, later), 1);
+            let r = back.records.get(of).expect("its record");
+            assert_eq!(r.last_active(), last_active);
+            assert!(back.put_back(&held[0], later));
+            assert!(back.queue.iter().any(|o| o.msg_id() == notice), "back");
+        }
     }
 
     #[test]

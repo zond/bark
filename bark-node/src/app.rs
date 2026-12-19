@@ -469,6 +469,24 @@ mod tests {
         assert_eq!(node.said, ["kept offered"]);
     }
 
+    /// The kept message is offered again asking for notices as it asked
+    /// (spec "Notices": the ask is kept across an install's reboot).
+    #[test]
+    fn a_kept_message_offered_again_keeps_its_ask() {
+        let plain = slot(b"kept");
+        for ask in [false, true] {
+            let kept = Held {
+                ask,
+                ..decode(&plain).expect("whole")
+            };
+            let mut app = App::new();
+            app.keep(encode(&kept).expect("fits"), true);
+            let mut payload = [0; MAX_PAYLOAD];
+            let o = app.take(&mut Node::default(), &mut payload);
+            assert_eq!(o.map(|o| (o.ask, o.tag)), Some((ask, PHONE)));
+        }
+    }
+
     /// The kept message, given back busy or for no neighbour, goes again
     /// by the node's hand; for no way its phone is told (spec "Sending",
     /// Given back). Another message of the same phone's is the phone's.

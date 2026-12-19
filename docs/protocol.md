@@ -1202,6 +1202,13 @@ D155).
 A message entering the network, a sleepy node's own with count 0 or a
 node's own app's, takes no hop place ([addresses](#addresses)).
 
+A packet that finds the regular room full and no hop place it may take,
+a delivery ([delivery queue](#delivery-queue)) or a notice among them,
+takes the place of the oldest notice waiting in the regular room, but
+one whose hand-over is under way, the bucket judged as if that notice's
+frame were not queued; the notice is lost ([notices](#notices), Giving its
+place).
+
 **The gate.** Before either, a relay takes a message to send on only if
 its wait here would be within a hop's **budget**, 30 s, or its count is
 higher than every one of theirs ([receiving DATA](#receiving-data)). Its
@@ -1373,7 +1380,8 @@ as a message for that node does and goes in the node's window
 ([delivery](#delivery)), with the long preamble only in the flush of a
 relay that turns sleepy ([sleepy nodes](#sleepy-nodes)): one attempt, as
 for any message it holds, and what that does not deliver is dropped, not
-handed on. A return takes only a free place in the queue and gives it up
+handed on. A return takes a free place in the queue, or that of a notice
+held there ([notices](#notices), Giving its place), and gives its own up
 to a message for a node that arrives when the queue is full
 ([delivery queue](#delivery-queue)); it keeps no newer message of its
 node waiting outside the window ([delivery](#delivery)). With no place it
@@ -1880,8 +1888,8 @@ sized at, above the 13 to 16 the city carries with homes, so it holds
 |---|---|
 | age | counted from arrival in the queue |
 | counts | its record's highest counts as it enters the queue ([message records](#message-records)), raised by every later copy ([receiving DATA](#receiving-data)); they outlive the record ([hop count](#hop-count)) |
-| dropped | a message for a node: undelivered once it has waited the delivery TTL, or when its hand-over under way then ends. Of one that asks, the owner that queued it sends a not-there notice ([notices](#notices)); of any other, nobody is told. A return or a notice held for a sleepy parent is dropped by no age, but, nobody told, when its node leaves the heard table ([heard table](#heard-table)) |
-| a message arriving at a full queue | takes the place of the oldest return or notice held for a sleepy parent; with neither, a message for another node is refused ([receiving DATA](#receiving-data)) |
+| dropped | a message for a node: undelivered once it has waited the delivery TTL, or when its hand-over under way then ends. Of one that asks, the owner that queued it sends a not-there notice ([notices](#notices)); of any other, nobody is told. A return or a notice held for a sleepy parent is dropped by no age, but, nobody told, when its node leaves the heard table ([heard table](#heard-table)) or gives its place (below) |
+| a message arriving at a full queue | a message for a node takes the place of the oldest return or notice held for a sleepy parent; a return or a notice for a sleepy parent, that of the oldest notice held there ([notices](#notices), Giving its place); never one whose hand-over is under way. With none, a message for another node is refused ([receiving DATA](#receiving-data)), a return dropped ([return to parent](#return-to-parent)) |
 | **inbox** | every node, sleepy or not, keeps the messages for its own application, 23 of them, each until the application confirms it ([receiving](phone-link.md#receiving)). None makes way, whatever its age: a message for a full inbox is refused ([receiving DATA](#receiving-data)); how soon a board's mailbox frees a place: `bark-fw/README.md`, Mailbox |
 | a message set aside ([receiving DATA](#receiving-data)) | takes the first place that comes: in the delivery queue one freed; in the inbox one a confirmation frees. A DATA from the air is taken only for a place beyond it, so none is ACKed for a place the set-aside message then fills |
 
@@ -2124,9 +2132,25 @@ the same neighbour at once.
 an untried neighbour never takes it forward, and refused, it waits the
 told wait and goes to the parent again. It waits in the regular room of
 the send queue ([send queue](#send-queue)), or, for a sleepy parent, in
-the delivery queue, under every rule of a return held for a sleepy parent.
-In choosing what to send it counts as having travelled no hop, and at the
-gate as one queued for its parent ([send queue](#send-queue)).
+the delivery queue, under every rule of a return held for a sleepy parent
+but that of its place (below). In choosing what to send it counts as
+having travelled no hop, and at the gate as one queued for its parent
+([send queue](#send-queue)).
+
+**Giving its place.** A notice waits only while nothing else needs its place.
+One in the regular room gives it up to a packet that finds the room full
+and no hop place it may take ([send queue](#send-queue)); one held for a
+sleepy parent, to a message for a node, a return or another notice that
+finds the delivery queue full ([delivery queue](#delivery-queue)). Of
+those that may, the oldest gives it up, the first this node took or
+began, never one whose hand-over is under way. The notice given up is
+lost, nobody told; its record's notice stays where it moved, so no other
+notice of that kind goes from here. An arrived notice that ends the
+not-there notice of its message (The record) takes that one's place
+before any other. So a node lacks a place for a packet, or for a notice
+it would begin or pass on, only where no notice waits there or the bucket
+is short, and two nodes whose rooms are full of notices for each other
+take each other's rather than refuse them while both stand.
 
 **Taking one.** A node acts on a notice whose `dst_hop` is its own; of any
 other it notes what it notes of a DATA, `home` standing for `aux`
@@ -2137,7 +2161,8 @@ the regular room, with the bucket holding the reply reserve, the frame,
 its ACK and everything queued, as for a packet to send on
 ([send queue](#send-queue)), never a hop place and not by the gate; for a
 sleepy parent, a place in the delivery queue that a return held there
-would take. Without one it refuses for want of room ([bans](#bans)). Any
+would take; in either, the place a notice waiting there gives (Giving its
+place). Without one it refuses for want of room ([bans](#bans)). Any
 other notice it takes, and the notice goes no further:
 
 - at the origin, whose record names which of its application's senders
@@ -2160,7 +2185,7 @@ Notices). A sleepy node takes one in its window as it takes a DATA
 unanswered and its parent demoted or gone, a sleepy parent its relay does
 not hear beat, no place in a delivery queue, a record replaced, any reset
 but an install's reboot ([updates over the mesh](#updates-over-the-mesh),
-the install); nobody is told. A message lost before any delivery queue
+the install); and where it gives its place (Giving its place). Nobody is told. A message lost before any delivery queue
 held it, as at the wrong-hop cap ([hop count](#hop-count)), or that its
 node refuses while it is a relay, has no notice at all. In the simulator,
 at 23 texts a user a day with every message asking, as measured on

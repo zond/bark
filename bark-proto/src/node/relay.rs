@@ -188,13 +188,16 @@ const TIMERS: [Timer; 17] = [
     Timer::AnchorChoice,
     Timer::Move,
     Timer::AckWait,
+    // Before the turn to sleepy, which hands on what the node holds: a
+    // message aged in the flush is dropped, with its notice (spec
+    // "Delivery queue", "Notices").
+    Timer::DeliveryAge,
     Timer::Role,
     // After the watch, whose miss may leave the anchor not heard, which
     // starts a search of a node with no place (spec "Beats").
     Timer::AnchorWatch,
     Timer::Gps,
     Timer::OwnAlone,
-    Timer::DeliveryAge,
     Timer::HandOn,
     Timer::HeardExpiry,
     Timer::WaitedExpiry,
@@ -929,7 +932,7 @@ impl Node {
             Timer::HandOn => self.hand_on(now, emit),
             Timer::HeardExpiry => self.heard_expired(now, emit),
             Timer::WaitedExpiry => self.neighbours.expire(now),
-            Timer::DeliveryRetry => self.delivery_retry(now),
+            Timer::DeliveryRetry => self.delivery_retry(now, emit),
             Timer::Seek => self.seek_step(now, emit),
         }
     }
@@ -999,7 +1002,7 @@ impl Node {
             self.release_held(now, emit);
             self.release(now, emit);
             if self.forwarding.feed_due || self.forwarding.feed_at.is_some_and(|t| t <= now) {
-                self.feed(false, now);
+                self.feed(false, now, emit);
             }
         }
         while self.radio.idle() {

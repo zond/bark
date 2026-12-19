@@ -1362,7 +1362,7 @@ fn a_message_that_waited_keeps_its_turn() {
             .put(at, Record::new(data.msg_id(), parent, (1, 0), now));
         // Queued as an arrival queues it, routed: A's way, kept, is D.
         let out = Outgoing::of(&data, home, MIN_PREAMBLE_SYMBOLS, Kind::Forward);
-        assert!(r.push_forward(out, 0, now));
+        assert!(r.push_forward(out, 0, now, &mut |_| {}));
         ids.push(data.msg_id());
     }
     // D's ban ends while K is handed over.
@@ -5033,7 +5033,7 @@ fn a_held_return_gives_its_place_to_a_message_for_a_node() {
     assert!(r.delivery.is_full());
     assert!(r.has_room_for(NodeId([3; 6])), "the return makes room");
     let mut traces = Vec::new();
-    r.give_place(&mut |a| {
+    r.give_place(false, &mut |a| {
         if let Action::Trace(t) = a {
             traces.push(t)
         }
@@ -5083,7 +5083,7 @@ fn a_held_return_keeps_no_newer_message_from_going_early() {
     let mail = Queued::new(mail_id, r.config.node.position, s, b"for S", false, now).unwrap();
     r.delivery.push(mail);
     assert!(r.delivery.iter().next().is_some_and(|q| q.msg_id == id));
-    let _ = r.try_deliver(s, false, now);
+    let _ = r.try_deliver(s, false, now, &mut |_| {});
     let early: Vec<_> = r
         .queue
         .iter()
@@ -6441,6 +6441,7 @@ fn the_default_wrong_hop_cap() {
 mod anchor_wait;
 mod formats;
 mod gave_way;
+mod notices;
 mod queue;
 mod reach;
 mod timing;

@@ -2244,6 +2244,29 @@ fn a_message_offered_goes_at_once() {
     assert_eq!(sends(&d), [0, 0]);
 }
 
+/// The application's message goes to the core asking for notices as the
+/// application asked (spec "Notices").
+#[test]
+fn a_message_offered_keeps_its_ask() {
+    for ask in [false, true] {
+        let world = World::default();
+        let mut core = Scripted::new(ch(3), &[at_ms(100)]);
+        core.accepts = true;
+        let mut d = driver(core, &world, Duration::ZERO);
+        step(&mut d, &world);
+        d.app_mut().outgoing = Some((Outgoing { ask, ..out() }, vec![4, 5]));
+        d.app_mut().signal();
+        step(&mut d, &world);
+        let sent: Vec<&str> = seen(&d)
+            .into_iter()
+            .map(|(_, s)| s)
+            .filter(|s| s.contains("Send"))
+            .collect();
+        assert_eq!(sent.len(), 1, "{sent:?}");
+        assert!(sent[0].contains(&format!("ask: {ask},")), "{sent:?}");
+    }
+}
+
 /// What the application asks before the core's first step, that it takes
 /// no messages, reaches the core with its first wakeup, before a message
 /// of its own is offered or the radio is served (spec "Receiving DATA").

@@ -238,7 +238,9 @@ pub(crate) struct Homes {
     pub air_us: [u64; 2],
     /// The replies the homes handed their cores: summaries, items.
     sent: [u64; 2],
-    /// Fetches the nodes took after the settle time, by [`Reason`].
+    /// Fetches the nodes took over the run and after the settle time, by
+    /// [`Reason`].
+    fetches: [u64; Reason::ALL.len()],
     settled_fetches: [u64; Reason::ALL.len()],
     /// After the settle time, the airtime of the DATA and ACK frames of
     /// texts and of all else but mail, of fetches and of replies, each
@@ -435,6 +437,7 @@ impl Sim {
             fetch_no_address: 0,
             air_us: [0; 2],
             sent: [0; 2],
+            fetches: [0; Reason::ALL.len()],
             settled_fetches: [0; Reason::ALL.len()],
             roof: [0.0; 3],
             area_km2: ((hi.0 - lo.0) * (hi.1 - lo.1) / 1e6).max(f64::MIN_POSITIVE),
@@ -605,11 +608,11 @@ impl Sim {
             homes.fetch_no_address += 1;
             return None;
         };
+        let reason = Reason::ALL.iter().position(|&r| r == why);
+        let reason = reason.expect("a reason");
+        homes.fetches[reason] += 1;
         if settled {
-            homes.settled_fetches[Reason::ALL
-                .iter()
-                .position(|&r| r == why)
-                .expect("a reason")] += 1;
+            homes.settled_fetches[reason] += 1;
         }
         // Later than any fetch before, as the app's clock is.
         let sent = (h.last_sent + 1).max((now.as_micros() / 1_000_000) as u32);
@@ -1036,10 +1039,14 @@ mod tests {
         let h = sim.homes_summary().unwrap();
         // No person asks; the app fetches by itself, after the settle
         // time too. Most fetches for a new address come as people take
-        // their first anchors, before it.
+        // their first anchors, before it: the address has held for the
+        // app's wait.
         let [person, by_itself @ ..] = h.settled_fetches;
         assert_eq!(person, 0, "{h:?}");
         assert!(h.fetches > 20 && by_itself.iter().sum::<u64>() > 0, "{h:?}");
+        let [person, address, ..] = sim.homes.as_ref().unwrap().fetches;
+        assert_eq!(person, 0, "{h:?}");
+        assert!(address > 0, "no fetch for a new address: {h:?}");
         assert!(h.items_came > h.items_said, "sent on: {h:?}");
         let m = &h.mail;
         assert!(m.texts > 50, "{m:?}");

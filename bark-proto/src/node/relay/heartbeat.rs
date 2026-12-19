@@ -1620,7 +1620,7 @@ impl Node {
             // neighbour, is not (spec "Beats").
             let beat = !hb.anchorless() && hb.home == channel;
             if !self.sleepy() && beat && self.heard.heard(hb.id, hb.home, now) {
-                self.deliver_now(hb.id, now);
+                self.deliver_now(hb.id, now, emit);
             }
             if self.anchor().is_some_and(|a| a.id == hb.id) && self.chooses(now) {
                 // Its anchor turned sleepy (`relay/power.rs`).

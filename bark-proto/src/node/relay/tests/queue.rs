@@ -51,7 +51,7 @@ fn queue_payload(r: &mut Node, now: Instant, dst: Position, payload: &[u8], hops
     r.records
         .put(at, Record::new(m.id(), parent, (hops, 0), now));
     let out = r.onward(m, (hops, 0));
-    assert!(r.push_forward(out, 0, now));
+    assert!(r.push_forward(out, 0, now, &mut |_| {}));
     m.id()
 }
 

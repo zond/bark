@@ -287,6 +287,10 @@ impl Node {
                         }
                     }
                 };
+                // What it held fitted: a notice gives no place to it.
+                if place == 0 && self.queue.regular() >= SEND_QUEUE {
+                    return false;
+                }
                 if self.records.get(id).is_none() {
                     // The table outnumbers what a node holds
                     // (`tables/records.rs`).
@@ -296,7 +300,7 @@ impl Node {
                     self.records
                         .put(at, Record::new(id, parent, (m.hops, m.wrong), now));
                 }
-                self.push_forward(out, place, now)
+                self.push_forward(out, place, now, &mut |_| {})
             }
             HeldAt::Delivery { age, flushed } => {
                 self.put_back_delivery(queued(age, m.dst_id, here(flushed)))
@@ -354,7 +358,8 @@ impl Node {
                     Kind::Forward,
                 );
                 let room = self.queue.regular() < SEND_QUEUE;
-                room && self.records.get(of).is_some() && self.push_forward(out, 0, now)
+                room && self.records.get(of).is_some()
+                    && self.push_forward(out, 0, now, &mut |_| {})
             }
             HeldAt::Return {
                 parent,
@@ -429,6 +434,111 @@ mod tests {
         assert_eq!(back.delivery.expired(just_before, None), None);
         let gone = back.delivery.expired(expires, None).map(|q| q.msg_id);
         assert_eq!(gone, Some(id(1)));
+    }
+
+    /// A message that asks, kept in the delivery queue to deliver, waiting
+    /// for a neighbour or held as a return for a sleepy parent, is put back
+    /// asking (spec "Notices": a node keeps the ask with each copy).
+    #[test]
+    fn a_message_put_back_in_the_delivery_queue_keeps_its_ask() {
+        let config = Config::default();
+        let node = NodeId([9; 6]);
+        let age = Duration::from_secs(5);
+        let ats = [
+            HeldAt::Delivery {
+                age,
+                flushed: false,
+            },
+            HeldAt::Waiting {
+                waits_for: NodeId([8; 6]),
+                age,
+            },
+            HeldAt::Return {
+                parent: NodeId([7; 6]),
+                age,
+                flushed: false,
+            },
+        ];
+        for at_ in ats {
+            for ask in [false, true] {
+                let m = Held {
+                    dst_pos: Position::default(),
+                    dst_id: node,
+                    payload: b"asks",
+                    ask,
+                    at: at_,
+                    ..Held::NONE
+                };
+                let mut back = Node::new(config, 2);
+                let away = Duration::from_secs(10);
+                let exactly = crate::Away {
+                    shorter: away,
+                    longer: Some(away),
+                };
+                back.rebooted(exactly, None, at(5_000));
+                assert!(back.put_back(&m, at(5_000)), "{at_:?}");
+                let q = back.delivery.iter().find(|q| q.msg_id == m.msg_id());
+                assert_eq!(q.map(Queued::ask), Some(ask), "{at_:?}");
+            }
+        }
+    }
+
+    /// A message that asks, queued for a node, kept across an install
+    /// whose time away passes the delivery TTL: it is dropped at the first
+    /// step, and as its record, active no later than its queueing, was not
+    /// kept either, no not-there notice begins (spec "Updates over the
+    /// mesh", the install; "Notices", Where one begins). With a time away
+    /// short of it, the notice begins at the age.
+    #[test]
+    fn a_time_away_past_the_ttl_drops_a_queued_message_and_begins_no_notice() {
+        use crate::event::{Action, DropReason, Event, Trace};
+        use crate::node::Core;
+        let config = Config::default();
+        let ttl = config.numbers.delivery_ttl;
+        let parent = NodeId([4; 6]);
+        let node = NodeId([9; 6]);
+        let dst_pos = Position::default();
+        for away in [Duration::from_secs(400), Duration::from_secs(700)] {
+            let mut r = Node::new(config, 1);
+            let id = MsgId::of(dst_pos, node, b"asks");
+            let place = r.record_place().unwrap();
+            r.records.put(
+                place,
+                Record::new(id, Some((parent, r.home)), (2, 0), at(1_000)),
+            );
+            let q = Queued::new(id, dst_pos, node, b"asks", true, at(1_000)).unwrap();
+            r.delivery.push(q);
+            let now = at(1_100);
+            let held: std::vec::Vec<_> = r.held(now).collect();
+            let kept: std::vec::Vec<_> = r.remembered(now).collect();
+            let mut back = Node::new(config, 2);
+            let later = at(5_000);
+            let exactly = crate::Away {
+                shorter: away,
+                longer: Some(away),
+            };
+            back.rebooted(exactly, None, later);
+            let restored = kept.iter().filter(|k| back.remember(k, later)).count();
+            assert!(back.put_back(&held[0], later));
+            let mut traces = std::vec::Vec::new();
+            let ages = later + ttl - Duration::from_secs(100) - away;
+            let t = later.max(ages);
+            back.handle(Event::Wakeup, t, &mut |a| {
+                if let Action::Trace(x) = a {
+                    traces.push(x)
+                }
+            });
+            let expired = Trace::Dropped {
+                msg_id: id,
+                reason: DropReason::QueueExpired,
+            };
+            let begun = traces
+                .iter()
+                .any(|x| matches!(x, Trace::NoticeBegun { .. }));
+            assert!(traces.contains(&expired), "{away:?}: {traces:?}");
+            assert_eq!(restored == 1, away < ttl - Duration::from_secs(100));
+            assert_eq!(begun, restored == 1, "{away:?}: {traces:?}");
+        }
     }
 
     /// The bucket's level kept across a reset comes back as it was, filled
