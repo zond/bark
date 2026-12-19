@@ -1150,6 +1150,8 @@ impl Node {
             }
             Ok(Packet::Update(u)) => self.update_heard(u, now, emit),
             Ok(Packet::Status(f)) => self.status_heard(f, now, emit),
+            // Part A: noted as a DATA is, and acted on when addressed here.
+            Ok(Packet::Notice(_)) => {}
             Ok(Packet::Data(d)) => {
                 let here = d.dst_hop == self.id;
                 if here {
@@ -1205,6 +1207,7 @@ impl Node {
                 dst_pos,
                 dst_id,
                 payload,
+                ask,
                 tag,
             } => {
                 // A person waits: a node in doubt of its anchor asks who
@@ -1212,7 +1215,7 @@ impl Node {
                 if self.anchor_in_doubt() {
                     self.burst_at_once(now, emit);
                 }
-                self.originate((dst_pos, dst_id), payload, tag, now, emit)
+                self.originate((dst_pos, dst_id), payload, (ask, tag), now, emit)
             }
             AppCommand::ClearMapPoint => self.clear_map_point(),
             AppCommand::Ask { neighbour } => self.ask(neighbour, now),

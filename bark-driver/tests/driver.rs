@@ -980,6 +980,7 @@ fn a_deaf_radio_drops_every_frame_of_its_node() {
         }))
     };
     let data = encode(Packet::Data(Data {
+        ask: false,
         wrong: 0,
         sender_home: ch(3),
         dst_hop: other,
@@ -1494,6 +1495,7 @@ fn a_relay_runs_through_the_loop() {
     let mut d = driver(relay, &world, Duration::ZERO);
     d.app_mut().outgoing = Some((
         Outgoing {
+            ask: false,
             dst_pos: me,
             dst_id: my_id,
             len: 5,
@@ -2261,6 +2263,7 @@ fn the_application_s_first_word_reaches_the_core_before_any_work() {
 
 fn out() -> Outgoing {
     Outgoing {
+        ask: false,
         dst_pos: Position::default(),
         dst_id: NodeId([7; 6]),
         len: 2,

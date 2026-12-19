@@ -1816,7 +1816,7 @@ mod tests {
             x + GAP,
             "idle and alone: after the gap"
         );
-        let message = Message::new(Default::default(), NodeId::NONE, &[]);
+        let message = Message::new(Default::default(), NodeId::NONE, &[], false);
         r.queue
             .push(Outgoing::new(
                 message,
@@ -1901,7 +1901,7 @@ mod tests {
             complete: 1,
             ..holding(image(9, 1))
         };
-        for byte in [0x01, 0x02, 0x00] {
+        for byte in [0x02, 0x03, 0x01, 0x00] {
             let mut r = holder_of_2();
             let (mut hb, at) = neighbour(&r, 7, 5, 5_000);
             hb.formats = crate::wire::Formats(byte);
@@ -1916,7 +1916,7 @@ mod tests {
     #[test]
     fn a_gatherer_that_shares_no_format_is_streamed_to() {
         let now = Instant::ZERO + Duration::from_secs(10);
-        for byte in [0x01, 0x02] {
+        for byte in [0x02, 0x03] {
             let mut r = holder_of_2();
             let (mut hb, at) = neighbour(&r, 7, 5, 5_000);
             hb.formats = crate::wire::Formats(byte);
@@ -1928,7 +1928,7 @@ mod tests {
             };
             hear(&mut r, (hb, at), gathering, now);
             let shares = r.neighbours.get(hb.id).unwrap().shares();
-            assert_eq!(shares, byte == 0x01, "{byte:#x}: the setup");
+            assert_eq!(shares, byte == 0x02, "{byte:#x}: the setup");
             let lacking = r.spread.needs(&view!(r), now)[5].count;
             assert_eq!(lacking, 1, "{byte:#x}");
         }

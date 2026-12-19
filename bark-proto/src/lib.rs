@@ -41,3 +41,4 @@ pub use position::{Position, ShortName};
 pub use radio::{Channel, CHANNELS};
 pub use store::Stored;
 pub use time::{Duration, Instant};
+pub use wire::NoticeKind;

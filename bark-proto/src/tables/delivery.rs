@@ -94,6 +94,8 @@ pub struct Queued {
     pub hops: crate::wire::Hops,
     /// The wrong-hop count, likewise.
     pub wrong: u8,
+    /// Whether it asks for notices (spec "Notices"), as it came.
+    pub ask: bool,
     len: u8,
     payload: [u8; MAX_PAYLOAD],
 }
@@ -109,17 +111,19 @@ impl Queued {
         enqueued: Instant::ZERO,
         hops: 0,
         wrong: 0,
+        ask: false,
         len: 0,
         payload: [0; MAX_PAYLOAD],
     };
 
-    /// A message for `node`, its destination, or `None` if `payload`
-    /// exceeds [`MAX_PAYLOAD`].
+    /// A message for `node`, its destination, asking for notices if
+    /// `ask`, or `None` if `payload` exceeds [`MAX_PAYLOAD`].
     pub fn new(
         msg_id: MsgId,
         dst_pos: Position,
         node: NodeId,
         payload: &[u8],
+        ask: bool,
         now: Instant,
     ) -> Option<Queued> {
         if payload.len() > MAX_PAYLOAD {
@@ -134,6 +138,7 @@ impl Queued {
             enqueued: now,
             hops: 0,
             wrong: 0,
+            ask,
             len: payload.len() as u8,
             payload: [0; MAX_PAYLOAD],
         };
@@ -148,7 +153,7 @@ impl Queued {
 
     /// The message.
     pub fn message(&self) -> Message {
-        Message::new(self.dst_pos, self.dst_id, self.payload())
+        Message::new(self.dst_pos, self.dst_id, self.payload(), self.ask)
     }
 
     /// Whether it returns to a sleepy node, its parent, rather than goes to
@@ -188,6 +193,7 @@ impl core::fmt::Debug for Queued {
             .field("node", &self.node)
             .field("dst_id", &self.dst_id)
             .field("holds", &self.holds)
+            .field("ask", &self.ask)
             .field("enqueued", &self.enqueued)
             .field("payload", &self.payload())
             .finish()
@@ -430,6 +436,7 @@ mod tests {
             Position::default(),
             leaf(to),
             &id.to_be_bytes(),
+            false,
             at(t),
         )
         .unwrap()
@@ -438,8 +445,16 @@ mod tests {
     #[test]
     fn payload_bound() {
         let p = Position::default();
-        assert!(Queued::new(MsgId::test(1), p, leaf(1), &[0; MAX_PAYLOAD], at(0)).is_some());
-        assert!(Queued::new(MsgId::test(1), p, leaf(1), &[0; MAX_PAYLOAD + 1], at(0)).is_none());
+        assert!(Queued::new(MsgId::test(1), p, leaf(1), &[0; MAX_PAYLOAD], false, at(0)).is_some());
+        assert!(Queued::new(
+            MsgId::test(1),
+            p,
+            leaf(1),
+            &[0; MAX_PAYLOAD + 1],
+            false,
+            at(0)
+        )
+        .is_none());
         assert_eq!(msg(7, 1, 0).payload(), &[0, 0, 0, 7]);
     }
 

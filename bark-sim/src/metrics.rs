@@ -931,6 +931,8 @@ impl TypeAirtime {
                 &mut self.data_us
             }
             Some(Packet::Update(_)) => &mut self.update_us,
+            // Part A: its own count, with the ACKs that answer it.
+            Some(Packet::Notice(_)) => &mut self.other_us,
             Some(Packet::Status(_)) | None => &mut self.other_us,
         };
         *c += us;

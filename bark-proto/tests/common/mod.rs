@@ -847,6 +847,7 @@ impl Kept {
 
     pub fn held(&self) -> bark_proto::Held<'_> {
         bark_proto::Held {
+            ask: false,
             wrong: self.wrong,
             dst_pos: self.dst_pos,
             dst_id: self.dst_id,

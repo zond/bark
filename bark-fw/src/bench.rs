@@ -589,6 +589,8 @@ impl<A: bark_driver::App> bark_driver::App for App<A> {
                 dst_pos: t.dst_pos,
                 dst_id: t.dst_id,
                 len: t.len,
+                // Part B: `text` asks, `payload` does not.
+                ask: false,
                 tag: Sender::Bench.tag(),
             })
         })

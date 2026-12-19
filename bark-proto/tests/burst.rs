@@ -594,6 +594,7 @@ fn a_burst_holds_hand_overs_asks_and_sweeps() {
     h.command(
         s,
         AppCommand::Send {
+            ask: false,
             dst_pos,
             dst_id,
             payload: b"after the burst",
@@ -666,6 +667,7 @@ fn a_hand_over_under_way_goes_on_through_a_burst() {
     h.command(
         s,
         AppCommand::Send {
+            ask: false,
             dst_pos,
             dst_id,
             payload: b"through the burst",

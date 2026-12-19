@@ -157,6 +157,8 @@ impl Parts for OnBoard {
                 dst_pos,
                 dst_id,
                 len: p.len(),
+                // Part B: Send's ask byte.
+                ask: false,
                 tag,
             }
         })
@@ -185,6 +187,7 @@ impl Parts for OnBoard {
             dst_pos: out.address.position,
             dst_id: out.address.node,
             len: out.len,
+            ask: false,
             tag: Sender::Mailbox.tag(),
         })
     }
@@ -422,6 +425,8 @@ impl App for LinkApp<'_> {
                 crate::ble::booting(*ends);
             }
             AppEvent::Heard => crate::update::heard(),
+            // Part B: into the phone's Notices, and logged.
+            AppEvent::Notice { .. } => {}
             AppEvent::ScanRefused(why) => {
                 log::info!(
                     "scan refused: {}",

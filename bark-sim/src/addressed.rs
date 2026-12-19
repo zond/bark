@@ -68,6 +68,8 @@ impl Sim {
             Some(Packet::Ack(_)) => AirKind::Ack,
             Some(Packet::Heartbeat(h)) if !h.sleepy() => AirKind::Heartbeat,
             Some(Packet::Heartbeat(_)) => AirKind::Beat,
+            // Part A: a kind of its own, if the counts need one.
+            Some(Packet::Notice(_)) => AirKind::Other,
             Some(Packet::Update(_) | Packet::Status(_)) | None => AirKind::Other,
         };
         self.addressed.kinds.insert(tx_key, (kind, src));

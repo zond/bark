@@ -85,6 +85,7 @@ fn send(h: &mut Harness<Node>, from: usize, to: usize, text: &[u8]) -> MsgId {
     h.command(
         from,
         AppCommand::Send {
+            ask: false,
             dst_pos,
             dst_id,
             payload: text,
@@ -521,6 +522,7 @@ fn send_nowhere(h: &mut Harness<Node>, from: usize, text: &[u8], tag: u8) -> Msg
     h.command(
         from,
         AppCommand::Send {
+            ask: false,
             dst_pos,
             dst_id,
             payload: text,
@@ -1639,6 +1641,7 @@ fn offered_at_its_owner(
     let dst_id = h.nodes[s].core.id();
     let dst_pos = h.nodes[s].core.address().expect("an address");
     let data = Data {
+        ask: false,
         wrong: u8::MAX,
         sender_home: h.resting(q).unwrap(),
         dst_hop: h.nodes[r].core.id(),

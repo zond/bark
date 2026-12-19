@@ -539,6 +539,8 @@ impl Sim {
         let id = MsgId::of(o.dst_pos, o.dst_id, &payload[..len]);
         self.metrics.app.id_pairs += self.texts.tags.insert(id, o.tag);
         Some(Outgoing {
+            // Part A: a text asks.
+            ask: false,
             dst_pos: o.dst_pos,
             dst_id: o.dst_id,
             len,

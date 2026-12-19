@@ -37,8 +37,8 @@ impl NodeId {
 /// A message's long ID (spec "Packet formats"): its ID, which the ACK,
 /// the phone link and the mailbox carry, and the top 16 bits of the
 /// 64-bit FNV-1a hash of the same bytes. A node knows a message by it and
-/// never sends it whole; every hop computes it with [`MsgId::of`] from
-/// fields no hop changes.
+/// sends it whole only in a notice (spec "Notices"); every hop computes it
+/// with [`MsgId::of`] from fields no hop changes.
 ///
 /// Among n messages about n²/2³³ pairs share the 32-bit ID, one pair
 /// among 93 000 messages; with the long ID n²/2⁴⁹, one among 24 million.
@@ -66,7 +66,8 @@ impl core::fmt::Debug for MsgId {
 }
 
 impl MsgId {
-    /// Bytes of a long ID as a kept record stores it ([`MsgId::to_bytes`]).
+    /// Bytes of a long ID as a kept record stores it and a notice carries
+    /// it ([`MsgId::to_bytes`]).
     pub(crate) const LEN: usize = 6;
 
     /// The long ID of a message to `(dst_pos, dst_id)` carrying `payload`,
@@ -90,7 +91,8 @@ impl MsgId {
         WireId(self.id)
     }
 
-    /// Its bytes, big-endian, as a record kept across a reset stores them.
+    /// Its bytes, big-endian, as a record kept across a reset stores them
+    /// and a notice carries them: the ID, then the top 16 bits.
     pub(crate) fn to_bytes(self) -> [u8; MsgId::LEN] {
         let [a, b, c, d] = self.id.to_be_bytes();
         let [e, f] = self.top.to_be_bytes();
@@ -102,6 +104,18 @@ impl MsgId {
         MsgId {
             id: u32::from_be_bytes([b[0], b[1], b[2], b[3]]),
             top: u16::from_be_bytes([b[4], b[5]]),
+            pad: Pad::Zero,
+        }
+    }
+
+    /// The own ID of the notice of `kind` of this message (spec
+    /// "Notices"): the kind XORed into the 32-bit ID's lowest byte, so
+    /// that a message and its two notices differ in what an ACK carries.
+    /// Its own inverse: the notice's ID gives back the message's.
+    pub const fn notice(self, kind: crate::wire::NoticeKind) -> MsgId {
+        MsgId {
+            id: self.id ^ kind.code() as u32,
+            top: self.top,
             pad: Pad::Zero,
         }
     }
@@ -207,6 +221,28 @@ mod tests {
         let id = MsgId::of(Position::from_degrees(50.45, 30.52), NodeId([9; 6]), b"x");
         assert_eq!(MsgId::from_bytes(id.to_bytes()), id);
         assert_eq!(id.to_bytes()[..4], id.wire().0.to_be_bytes());
+    }
+
+    /// spec "Notices": a message and its two notices have three IDs, in
+    /// the 32 bits an ACK carries; the kind in the lowest byte, the top 16
+    /// bits kept, each its own inverse.
+    #[test]
+    fn a_notice_s_id_is_the_kind_in_the_lowest_byte() {
+        use crate::wire::NoticeKind::{Arrived, NotThere};
+        let id = MsgId::of(Position::from_degrees(50.45, 30.52), NodeId([9; 6]), b"x");
+        let (arrived, not_there) = (id.notice(Arrived), id.notice(NotThere));
+        let wires = [id.wire(), arrived.wire(), not_there.wire()];
+        for (i, a) in wires.iter().enumerate() {
+            for b in &wires[i + 1..] {
+                assert_ne!(a, b);
+            }
+        }
+        assert_eq!(arrived.wire().0, id.wire().0 ^ 13);
+        assert_eq!(not_there.wire().0, id.wire().0 ^ 14);
+        assert_eq!(arrived.wire().0 & !0xff, id.wire().0 & !0xff);
+        assert_eq!((arrived.top, not_there.top), (id.top, id.top));
+        assert_eq!(arrived.notice(Arrived), id);
+        assert_eq!(not_there.notice(NotThere), id);
     }
 
     #[test]

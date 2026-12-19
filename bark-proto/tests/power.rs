@@ -106,6 +106,7 @@ fn send(h: &mut Harness<Node>, from: usize, to: usize, text: &[u8]) -> MsgId {
     h.command(
         from,
         AppCommand::Send {
+            ask: false,
             dst_pos,
             dst_id,
             payload: text,

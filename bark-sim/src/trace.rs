@@ -105,6 +105,8 @@ impl Tracer {
             }
             Ok(Packet::Update(u)) => format!("UPDATE {u:?}"),
             Ok(Packet::Status(s)) => format!("STATUS {s:?}"),
+            // Part A: named as a DATA is.
+            Ok(Packet::Notice(notice)) => format!("NOTICE {notice:?}"),
             Ok(Packet::Data(d)) => {
                 let src = n.node(d.src_hop);
                 format!(
@@ -293,6 +295,8 @@ impl Tracer {
             Action::App(AppEvent::ScanRefused(why)) => {
                 let _ = write!(what, "app scan refused: {why:?}");
             }
+            // Part A: traced with the message's tag.
+            Action::App(AppEvent::Notice { .. }) => return,
             Action::Store(s) => {
                 let _ = write!(what, "store {s:?}");
             }

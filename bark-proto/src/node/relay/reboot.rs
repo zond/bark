@@ -26,6 +26,8 @@ pub struct Held<'a> {
     pub dst_id: NodeId,
     /// Its payload.
     pub payload: &'a [u8],
+    /// Whether it asks for notices (spec "Notices").
+    pub ask: bool,
     /// The count it goes on from (spec "Hop count").
     pub hops: crate::wire::Hops,
     /// The wrong-hop count it goes on from.
@@ -144,6 +146,7 @@ impl Node {
                     dst_pos: o.message.dst_pos(),
                     dst_id: o.message.dst_id(),
                     payload: o.message.payload(),
+                    ask: o.message.ask(),
                     // It carries the count received plus one until its
                     // hand-over stamps it (`relay/forward.rs`).
                     hops: record.map_or(o.hops.saturating_sub(1), Record::highest_hops),
@@ -156,6 +159,7 @@ impl Node {
                 dst_pos: q.dst_pos,
                 dst_id: q.dst_id,
                 payload: q.payload(),
+                ask: q.ask,
                 hops: q.hops,
                 wrong: q.wrong,
                 at,
@@ -201,6 +205,7 @@ impl Node {
                 m.dst_pos,
                 node,
                 m.payload,
+                m.ask,
                 Instant::from_micros(enqueued),
             )
             .map(|mut q| {
@@ -222,7 +227,7 @@ impl Node {
                     return false;
                 }
                 let out = self.onward(
-                    Message::new(m.dst_pos, m.dst_id, m.payload),
+                    Message::new(m.dst_pos, m.dst_id, m.payload, m.ask),
                     (m.hops, m.wrong),
                 );
                 let free = match place {
@@ -322,8 +327,9 @@ mod tests {
         let node = NodeId([9; 6]);
         let dst_pos = Position::default();
         let id = |i: u32| MsgId::of(dst_pos, node, &i.to_be_bytes());
-        let q =
-            |i: u32, t: Instant| Queued::new(id(i), dst_pos, node, &i.to_be_bytes(), t).unwrap();
+        let q = |i: u32, t: Instant| {
+            Queued::new(id(i), dst_pos, node, &i.to_be_bytes(), false, t).unwrap()
+        };
         r.delivery.push(q(1, at(1_000)));
         let held: std::vec::Vec<_> = r.held(at(1_100)).collect();
         let HeldAt::Delivery { age, .. } = held[0].at else {

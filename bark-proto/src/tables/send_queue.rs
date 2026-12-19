@@ -129,11 +129,13 @@ pub enum Wait {
 }
 
 /// A message as a node holds it: what its ID is taken of
-/// (spec "Packet formats"), and its long ID.
+/// (spec "Packet formats"), its long ID, and its ask, which every copy it
+/// sends carries (spec "Notices").
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub struct Message {
     dst_pos: Position,
     dst_id: NodeId,
+    ask: bool,
     /// Taken once: the gate asks for it of every queued message at every
     /// arrival, and hashing the payload each time cost most of the call.
     id: MsgId,
@@ -143,14 +145,16 @@ pub struct Message {
 
 impl Message {
     /// The message to `(dst_pos, dst_id)` carrying `payload`, of at most
-    /// [`MAX_PAYLOAD`] bytes, with its position as the wire carries it.
-    pub fn new(dst_pos: Position, dst_id: NodeId, payload: &[u8]) -> Message {
+    /// [`MAX_PAYLOAD`] bytes, with its position as the wire carries it,
+    /// asking for notices if `ask`.
+    pub fn new(dst_pos: Position, dst_id: NodeId, payload: &[u8], ask: bool) -> Message {
         debug_assert!(payload.len() <= MAX_PAYLOAD, "{} bytes", payload.len());
         let len = payload.len().min(MAX_PAYLOAD);
         let dst_pos = Position::decode(&dst_pos.encode());
         let mut m = Message {
             dst_pos,
             dst_id,
+            ask,
             id: MsgId::of(dst_pos, dst_id, &payload[..len]),
             len: len as u8,
             payload: [0; MAX_PAYLOAD],
@@ -161,7 +165,7 @@ impl Message {
 
     /// The message a DATA carries.
     pub fn of(d: &Data<'_>) -> Message {
-        Message::new(d.dst_pos, d.dst_id, d.payload)
+        Message::new(d.dst_pos, d.dst_id, d.payload, d.ask)
     }
 
     /// Its destination's position.
@@ -179,6 +183,11 @@ impl Message {
         &self.payload[..self.len as usize]
     }
 
+    /// Whether it asks for notices (spec "Notices").
+    pub fn ask(&self) -> bool {
+        self.ask
+    }
+
     /// Its ID.
     pub fn id(&self) -> MsgId {
         self.id
@@ -190,6 +199,7 @@ impl core::fmt::Debug for Message {
         f.debug_struct("Message")
             .field("dst_pos", &self.dst_pos)
             .field("dst_id", &self.dst_id)
+            .field("ask", &self.ask)
             .field("payload", &self.payload())
             .finish()
     }
@@ -293,6 +303,7 @@ impl Outgoing {
     pub fn data(&self, me: NodeId, home: Channel) -> Data<'_> {
         Data {
             sender_home: home,
+            ask: self.message.ask(),
             dst_hop: self.to,
             src_hop: me,
             dst_pos: self.message.dst_pos(),
@@ -416,6 +427,7 @@ impl SendQueue {
         let message = Message {
             dst_pos: Position { lat: 0, lon: 0 },
             dst_id: NodeId::NONE,
+            ask: false,
             id: MsgId::UNUSED,
             len: 0,
             payload: [0; MAX_PAYLOAD],
@@ -649,14 +661,14 @@ mod tests {
     use crate::wire::{DATA_HEADER_LEN, MAX_HOPS};
 
     fn message(tag: u8) -> Message {
-        Message::new(Position::default(), NodeId([3; 6]), &[tag])
+        Message::new(Position::default(), NodeId([3; 6]), &[tag], false)
     }
 
     #[test]
     fn a_message_keeps_the_id_of_what_it_carries() {
         let p = Position::from_degrees(50.45, 30.52);
         for payload in [&[][..], b"hello", &[0xa5; MAX_PAYLOAD]] {
-            let m = Message::new(p, NodeId([1, 2, 3, 4, 5, 6]), payload);
+            let m = Message::new(p, NodeId([1, 2, 3, 4, 5, 6]), payload, false);
             assert_eq!(m.id(), MsgId::of(m.dst_pos(), m.dst_id(), m.payload()));
         }
     }

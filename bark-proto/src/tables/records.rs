@@ -16,7 +16,7 @@ use crate::tables::neighbours::NEIGHBOURS;
 use crate::tables::send_queue::{HOP_SLOTS, SEND_QUEUE};
 use crate::time::{Duration, Instant};
 pub use crate::wire::{Hops, MAX_HOPS};
-use crate::wire::{ACK_LEN, DATA_HEADER_LEN};
+use crate::wire::{NoticeKind, ACK_LEN, DATA_HEADER_LEN};
 
 /// How long a full send queue takes to drain with each entry waiting out
 /// one ban: 103 × 1.58 s = 162.9 s (spec "Bounds").
@@ -48,7 +48,8 @@ const _: () = assert!(
     "the tried mask has a bit per slot"
 );
 
-const ARRIVED: u8 = 1;
+// This node is finished with the message (spec "Message records").
+const DONE: u8 = 1;
 const HAS_PARENT: u8 = 2;
 // The last packet was answered seen, not taken (spec "Receiving DATA").
 const LAST_SEEN: u8 = 4;
@@ -56,6 +57,15 @@ const LAST_SEEN: u8 = 4;
 const OWN: u8 = 8;
 // It came with count 0, a sleepy node's own (spec "Hop count").
 const FROM_SLEEPY: u8 = 16;
+// Its notice, two bits: none, not there or arrived (spec "Notices").
+const NOTICE_SHIFT: u32 = 5;
+const NOTICE_MASK: u8 = 3 << NOTICE_SHIFT;
+const NOTICE_NOT_THERE: u8 = 1 << NOTICE_SHIFT;
+const NOTICE_ARRIVED: u8 = 2 << NOTICE_SHIFT;
+const _: () = assert!(
+    (DONE | HAS_PARENT | LAST_SEEN | OWN | FROM_SLEEPY) & NOTICE_MASK == 0,
+    "the notice in spare bits of the flags"
+);
 
 /// Stands in for the parent's home at the origin, which has no parent.
 const NO_HOME: Channel = match Channel::new(0) {
@@ -162,10 +172,41 @@ impl Record {
         self.highest_wrong
     }
 
-    /// Whether the message has arrived: this relay owns the destination
-    /// (spec "Owner"), or the relay it is addressed to took it from this one.
-    pub fn arrived(&self) -> bool {
-        self.flags & ARRIVED != 0
+    /// Whether this node is finished with the message: it owns the
+    /// destination (spec "Owner"), handed it to the node it is addressed
+    /// to, or gave it back for no way; a later copy is only ACKed.
+    pub fn done(&self) -> bool {
+        self.flags & DONE != 0
+    }
+
+    /// The last notice of the message that began here, was passed on from
+    /// here or ended here, if any (spec "Notices").
+    pub fn notice(&self) -> Option<NoticeKind> {
+        match self.flags & NOTICE_MASK {
+            NOTICE_ARRIVED => Some(NoticeKind::Arrived),
+            NOTICE_NOT_THERE => Some(NoticeKind::NotThere),
+            _ => None,
+        }
+    }
+
+    /// Whether a notice of `kind` moves the record forward: from none to
+    /// either kind, and from not there to arrived.
+    pub fn moves_to(&self, kind: NoticeKind) -> bool {
+        matches!(
+            (self.notice(), kind),
+            (None, _) | (Some(NoticeKind::NotThere), NoticeKind::Arrived)
+        )
+    }
+
+    /// Mark the record with a notice of `kind`, if that moves it forward.
+    pub fn set_notice(&mut self, kind: NoticeKind) {
+        if self.moves_to(kind) {
+            self.flags = self.flags & !NOTICE_MASK
+                | match kind {
+                    NoticeKind::Arrived => NOTICE_ARRIVED,
+                    NoticeKind::NotThere => NOTICE_NOT_THERE,
+                };
+        }
     }
 
     /// When the message was last received or sent here.
@@ -185,9 +226,9 @@ impl Record {
         slot < NEIGHBOURS && self.handed & (1 << slot) != 0
     }
 
-    /// Mark the message as arrived.
-    pub fn set_arrived(&mut self) {
-        self.flags |= ARRIVED;
+    /// Mark this node finished with the message.
+    pub fn set_done(&mut self) {
+        self.flags |= DONE;
     }
 
     /// Whether a packet of the message from `from` with `hops` repeats
@@ -512,12 +553,37 @@ mod tests {
         assert_eq!(core::mem::size_of::<Record>(), 48);
     }
 
+    /// spec "Notices": a record's notice only moves forward, from none to
+    /// either kind and from not there to arrived, and touches no other
+    /// field.
+    #[test]
+    fn a_record_s_notice_only_moves_forward() {
+        use NoticeKind::{Arrived, NotThere};
+        let p = NodeId([0, 0, 0, 0, 0xab, 0xcd]);
+        let fresh = Record::new(MsgId::test(7), Some((p, ch(4))), (3, 1), at(0));
+        assert_eq!(fresh.notice(), None);
+        assert!(fresh.moves_to(Arrived) && fresh.moves_to(NotThere));
+        let mut r = fresh;
+        r.set_notice(NotThere);
+        assert_eq!(r.notice(), Some(NotThere));
+        assert!(r.moves_to(Arrived) && !r.moves_to(NotThere));
+        r.set_notice(Arrived);
+        assert_eq!(r.notice(), Some(Arrived));
+        assert!(!r.moves_to(Arrived) && !r.moves_to(NotThere));
+        r.set_notice(NotThere);
+        assert_eq!(r.notice(), Some(Arrived), "never back");
+        assert_eq!(
+            (r.done(), r.parent(), r.from_sleepy()),
+            (fresh.done(), fresh.parent(), fresh.from_sleepy())
+        );
+    }
+
     #[test]
     fn record_fields() {
         let p = NodeId([0, 0, 0, 0, 0xab, 0xcd]);
         let mut r = Record::new(MsgId::test(7), Some((p, ch(4))), (3, 1), at(0));
         assert_eq!(r.parent(), Some((p, ch(4))));
-        assert!(!r.arrived());
+        assert!(!r.done());
         assert!(r.repeats(p, 3), "the packet that created it, again");
         assert!(!r.repeats(p, 2) && !r.repeats(NodeId([5; 6]), 3));
         r.received(NodeId([5; 6]), (2, 0), at(1));
@@ -545,8 +611,8 @@ mod tests {
         assert!(r.handed(63) && r.handed(0), "every child stays handed");
         r.sent(at(6));
         assert_eq!(r.last_active(), at(6));
-        r.set_arrived();
-        assert!(r.arrived());
+        r.set_done();
+        assert!(r.done());
 
         let origin = Record::new(MsgId::test(8), None, (0, 0), at(0));
         assert_eq!((origin.parent(), origin.tag()), (None, None));
@@ -559,7 +625,7 @@ mod tests {
         for tag in [0, 7, 255] {
             let own = Record::own(MsgId::test(9), tag, at(0));
             assert_eq!((own.parent(), own.tag()), (None, Some(tag)));
-            assert!(own.repeats(NodeId::NONE, 0) && !own.arrived());
+            assert!(own.repeats(NodeId::NONE, 0) && !own.done());
         }
         let anchor = Record::new(MsgId::test(10), Some((p, ch(4))), (0, 0), at(0));
         assert!(anchor.from_sleepy() && anchor.tag().is_none());
@@ -644,7 +710,7 @@ mod tests {
         let ttl = Duration::from_secs(600);
         let mut t = Records::new();
         let mut first = Record::new(a, Some((NodeId([5; 6]), ch(4))), (3, 1), at(1_000));
-        first.set_arrived();
+        first.set_done();
         t.put(0, first);
         let mut kept = t.kept(ttl, |_| false, at(2_000));
         let k = kept.next().unwrap();
@@ -653,7 +719,7 @@ mod tests {
         let then = Then::before(at(5_000), Duration::from_secs(3));
         assert!(back.restore(&k, then, ttl, at(5_000)));
         assert_eq!(back.get(a).map(Record::id), Some(a));
-        assert!(back.get(a).unwrap().arrived());
+        assert!(back.get(a).unwrap().done());
         assert!(back.get(b).is_none(), "another message with the same ID");
     }
 }

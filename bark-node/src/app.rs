@@ -18,6 +18,9 @@ pub struct Outgoing {
     pub dst_id: NodeId,
     /// Payload bytes copied into the buffer given with the ask.
     pub len: usize,
+    /// Whether it asks for notices (spec "Notices"); the mailbox's
+    /// replies never do.
+    pub ask: bool,
     /// Which of the application's senders it is from
     /// ([`Sender`]), which the core hands back with a give-back.
     pub tag: u8,
@@ -193,6 +196,7 @@ impl<S: Copy> App<S> {
                         dst_pos: m.dst_pos,
                         dst_id: m.dst_id,
                         len: m.payload.len(),
+                        ask: m.ask,
                         tag,
                     });
                 }
@@ -201,6 +205,7 @@ impl<S: Copy> App<S> {
         }
         parts.person(payload).or_else(|| {
             parts.reply(payload).map(|o| Outgoing {
+                ask: false,
                 tag: Sender::Mailbox.tag(),
                 ..o
             })
@@ -309,6 +314,7 @@ mod tests {
 
     fn slot(payload: &[u8]) -> [u8; SLOT_LEN] {
         encode(&Held {
+            ask: false,
             wrong: 0,
             dst_pos: Position::from_degrees(50.45, 30.52),
             dst_id: DST,
@@ -430,6 +436,7 @@ mod tests {
 
     fn out(sender: Sender) -> Outgoing {
         Outgoing {
+            ask: false,
             dst_pos: Position::from_degrees(1.0, 2.0),
             dst_id: DST,
             len: 1,

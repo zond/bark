@@ -307,6 +307,7 @@ impl Take {
     pub(crate) fn data(&self, me: NodeId) -> Data<'_> {
         Data {
             sender_home: self.home,
+            ask: self.message.ask(),
             dst_hop: me,
             src_hop: self.from,
             dst_pos: self.message.dst_pos(),
@@ -539,7 +540,7 @@ mod tests {
         use crate::position::Position;
         use crate::radio::MIN_PREAMBLE_SYMBOLS;
         use crate::tables::send_queue::Kind;
-        let message = Message::new(Position::default(), NodeId::NONE, &id.to_be_bytes());
+        let message = Message::new(Position::default(), NodeId::NONE, &id.to_be_bytes(), false);
         let out = Outgoing::new(
             message,
             1,

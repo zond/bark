@@ -159,6 +159,7 @@ fn a_hand_over_to_the_entry_that_gave_way_is_a_wrong_hop_and_routed_again() {
         hear_traced(&mut r, &mut now, heartbeat(name(100 + k), p, 5, true));
     }
     let data = Data {
+        ask: false,
         wrong: 0,
         sender_home: r.home,
         dst_hop: name(0),

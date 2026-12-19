@@ -117,7 +117,7 @@ pub enum AppCommand<'a> {
     /// Originate a message to `(dst_pos, dst_id)`, whose ID is
     /// [`MsgId::of`] the three. Offer it only while
     /// [`crate::Core::accepts_send`] holds; nothing is reported back but
-    /// [`AppEvent::GivenBack`].
+    /// [`AppEvent::GivenBack`] and, if it asks, [`AppEvent::Notice`].
     Send {
         /// The destination's position (spec "Addresses").
         dst_pos: Position,
@@ -125,6 +125,10 @@ pub enum AppCommand<'a> {
         dst_id: NodeId,
         /// Opaque payload; the core never looks inside.
         payload: &'a [u8],
+        /// Whether the message asks for notices (spec "Notices"): the
+        /// application gives it, and the core carries it in every DATA of
+        /// the message as given, never setting it itself.
+        ask: bool,
         /// Which of the application's senders it is from, a phone or the
         /// mailbox: opaque to the core, which keeps it with the message
         /// and hands it back in [`AppEvent::GivenBack`] (spec "Sending").
@@ -384,6 +388,17 @@ pub enum AppEvent {
         /// Why.
         why: Why,
         /// The tag it was sent with ([`AppCommand::Send`]).
+        tag: u8,
+    },
+    /// A notice of the application's message ended here, at its origin
+    /// (spec "Notices"): at most once for each kind, never a not-there
+    /// notice after an arrived one.
+    Notice {
+        /// The message it tells of.
+        msg_id: MsgId,
+        /// What it tells.
+        kind: crate::wire::NoticeKind,
+        /// The tag the message was sent with ([`AppCommand::Send`]).
         tag: u8,
     },
     /// The node's first rotation (spec "Channel at boot"): at boot, at
@@ -727,6 +742,14 @@ pub enum Trace {
         /// The transmissions the hand-over took, the last one answered
         /// (spec "Hand-over").
         attempts: u8,
+    },
+    /// This node began a notice of a message (spec "Notices"): sent
+    /// toward its origin, or told to its application here.
+    NoticeBegun {
+        /// The message it tells of.
+        of: MsgId,
+        /// What it tells.
+        kind: crate::wire::NoticeKind,
     },
     /// The parent acknowledged a returned message (spec "Return to parent").
     ReturnedToParent {

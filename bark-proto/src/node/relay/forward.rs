@@ -772,7 +772,7 @@ impl Node {
             Why::Busy | Why::NoNeighbour => self.records.forget(msg_id),
             Why::NoWay => {
                 if let Some(r) = self.records.get_mut(msg_id) {
-                    r.set_arrived();
+                    r.set_done();
                 }
             }
         }
@@ -1180,7 +1180,7 @@ impl Node {
         Arrival {
             case,
             slot,
-            copy: record.is_some_and(|r| !repeat && !r.arrived()),
+            copy: record.is_some_and(|r| !repeat && !r.done()),
             returned,
             owner: owner && matches!(case, Case::New | Case::Search),
             // Count 0: a sleepy node's own message (spec "Hop count").
@@ -1285,7 +1285,7 @@ impl Node {
             let parent = Some((d.src_hop, d.sender_home));
             let mut record = Record::new(id, parent, (d.hops, d.wrong), now);
             if a.owner {
-                record.set_arrived();
+                record.set_done();
             }
             if let Some(at) = room.record_at {
                 self.records.put(at, record);
@@ -1302,7 +1302,7 @@ impl Node {
                 r.received(d.src_hop, (d.hops, d.wrong), now);
             }
             if a.owner {
-                r.set_arrived();
+                r.set_done();
             }
         }
         if a.copy {
@@ -1365,7 +1365,7 @@ impl Node {
         let Some(r) = self.records.get(id) else {
             return Case::New;
         };
-        if r.arrived() {
+        if r.done() {
             return Case::AckOnly;
         }
         if repeat {
@@ -1453,7 +1453,7 @@ impl Node {
         if self.own.id == Some(id) {
             self.own.id = None;
         }
-        let Some(mut q) = Queued::new(id, d.dst_pos, node, payload, now) else {
+        let Some(mut q) = Queued::new(id, d.dst_pos, node, payload, d.ask, now) else {
             self.drop_msg(id, DropReason::PayloadTooLong, emit);
             return;
         };
@@ -1586,7 +1586,8 @@ impl Node {
     fn wait_for(&mut self, out: &Outgoing, by: NodeId, now: Instant, emit: &mut dyn FnMut(Action)) {
         let m = &out.message;
         let id = m.id();
-        let Some(mut q) = Queued::new(id, m.dst_pos(), m.dst_id(), m.payload(), now) else {
+        let Some(mut q) = Queued::new(id, m.dst_pos(), m.dst_id(), m.payload(), m.ask(), now)
+        else {
             return;
         };
         // The counts it arrived with, which it goes on from (`release`).
@@ -1929,7 +1930,7 @@ impl Node {
         &mut self,
         (dst_pos, dst_id): (Position, NodeId),
         payload: &[u8],
-        tag: u8,
+        (ask, tag): (bool, u8),
         now: Instant,
         emit: &mut dyn FnMut(Action),
     ) {
@@ -1957,6 +1958,7 @@ impl Node {
         self.own.id = Some(id);
         let d = Data {
             sender_home: self.home,
+            ask,
             dst_hop: NodeId::NONE,
             src_hop: self.id,
             dst_pos,
@@ -1967,7 +1969,7 @@ impl Node {
         };
         if self.ends_here(&self.ways(now), (dst_id, dst_pos), None, 0, None) {
             let mut record = Record::own(id, tag, now);
-            record.set_arrived();
+            record.set_done();
             self.records.put(at, record);
             if !self.has_room_for(dst_id, now) {
                 // Set aside until the delivery queue or the inbox has a
@@ -2194,14 +2196,14 @@ impl Node {
         match found {
             Way::EndsHere => {
                 if let Some(r) = self.records.get_mut(id) {
-                    r.set_arrived();
+                    r.set_done();
                 }
                 self.arrive(id, &out.data(self.id, self.home), now, emit);
                 Routed::Done
             }
             Way::SetAside => {
                 if let Some(r) = self.records.get_mut(id) {
-                    r.set_arrived();
+                    r.set_done();
                 }
                 Routed::Hold
             }
@@ -2307,7 +2309,8 @@ impl Node {
         emit: &mut dyn FnMut(Action),
     ) {
         let (id, m) = (out.msg_id(), &out.message);
-        let Some(mut q) = Queued::new(id, m.dst_pos(), m.dst_id(), m.payload(), now) else {
+        let Some(mut q) = Queued::new(id, m.dst_pos(), m.dst_id(), m.payload(), m.ask(), now)
+        else {
             return self.drop_msg(id, DropReason::PayloadTooLong, emit);
         };
         q.node = parent;
@@ -2822,7 +2825,7 @@ impl Node {
         if to == out.message.dst_id() {
             // The node it is addressed to took it: it has arrived.
             if let Some(r) = self.records.get_mut(id) {
-                r.set_arrived();
+                r.set_done();
             }
         }
         let trace = match out.kind {

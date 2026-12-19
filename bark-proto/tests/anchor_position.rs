@@ -93,6 +93,7 @@ fn a_carried_node_rebooted_with_no_place_has_its_anchor_s_address() {
     h.command(
         o,
         AppCommand::Send {
+            ask: false,
             dst_pos,
             dst_id,
             payload: text,

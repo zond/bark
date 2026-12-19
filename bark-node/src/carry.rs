@@ -178,6 +178,8 @@ pub fn decode(s: &[u8; SLOT_LEN]) -> Option<Held<'_>> {
         _ => HeldAt::Inbox { age: age_of(more) },
     };
     let m = Held {
+        // Part A: layout 2 keeps the ask.
+        ask: false,
         dst_pos: Position::decode(&pos),
         dst_id: NodeId(dst),
         payload: &s[PAYLOAD..PAYLOAD + len],
@@ -283,6 +285,7 @@ mod tests {
         let dst_pos = Position::from_degrees(50.45, 30.52);
         let dst_id = NodeId([1, 2, 3, 4, 5, 6]);
         Held {
+            ask: false,
             wrong: 9,
             dst_pos,
             dst_id,

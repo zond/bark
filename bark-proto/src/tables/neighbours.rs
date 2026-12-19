@@ -1745,13 +1745,19 @@ mod tests {
     /// A neighbour that shares no format is not live: no way on, no
     /// candidate, owed no answer, asked nothing, and no way on that keeps
     /// the node's own message; it is in the table, not expired, its byte
-    /// kept as heard and across a reboot. One that shares one, as by 0x22,
+    /// kept as heard and across a reboot. One that shares one, as by 0x23,
     /// is live (spec "Neighbour table", Live; "Packet formats").
     #[test]
     fn a_neighbour_that_shares_no_format_is_not_live() {
         use crate::wire::Formats;
         let every = Duration::from_secs(60);
-        for (byte, shares) in [(0x01, true), (0x22, true), (0x02, false), (0x00, false)] {
+        for (byte, shares) in [
+            (0x02, true),
+            (0x23, true),
+            (0x03, false),
+            (0x01, false),
+            (0x00, false),
+        ] {
             let mut t = Neighbours::new(params());
             let (relay, p) = hb(1, 0);
             let relay = Heartbeat {
