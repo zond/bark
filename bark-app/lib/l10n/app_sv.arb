@@ -79,7 +79,7 @@
   "sentArrived": "framme vid mottagarens nod",
   "sentArrivedHome": "framme vid mottagarens hem",
   "sentArrivedHelp": "Mottagarens nod tog emot det; deras telefon får det när den ansluter.",
-  "sentArrivedHomeHelp": "Mottagarens hem tog emot det; de får det nästa gång deras post når dem.",
+  "sentArrivedHomeHelp": "Mottaget av hem",
   "sentBusy": "Nätet är upptaget",
   "sentBusyHelp": "Nätet lämnade tillbaka det för stunden. Appen skickar det igen av sig själv när väntetiden är slut.",
   "sentNoNeighbourHelp": "Noden hör ingen annan nod just nu. Appen skickar det igen av sig själv så fort noden hör en.",
@@ -735,7 +735,7 @@
 
   "mailboxFetchQueued": "Väntar på en nod för att fråga ditt hem",
   "mailboxAtHome": "Hemma kommer posten av sig själv",
-  "mailboxStillWaiting": "Väntar fortfarande på att skicka förra frågan om post",
+  "mailboxStillWaiting": "Väntar fortfarande på svar",
   "mailboxNoPlace": "Den här noden har ingen plats än, så posten kan inte komma tillbaka hit",
   "mailboxFetching": "Frågar ditt hem efter din post",
   "mailboxNotConnected": "Inte ansluten till en nod",

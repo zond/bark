@@ -277,8 +277,7 @@ class AppLocalizationsSv extends AppLocalizations {
       'Mottagarens nod tog emot det; deras telefon får det när den ansluter.';
 
   @override
-  String get sentArrivedHomeHelp =>
-      'Mottagarens hem tog emot det; de får det nästa gång deras post når dem.';
+  String get sentArrivedHomeHelp => 'Mottaget av hem';
 
   @override
   String get sentBusy => 'Nätet är upptaget';
@@ -2645,8 +2644,7 @@ class AppLocalizationsSv extends AppLocalizations {
   String get mailboxAtHome => 'Hemma kommer posten av sig själv';
 
   @override
-  String get mailboxStillWaiting =>
-      'Väntar fortfarande på att skicka förra frågan om post';
+  String get mailboxStillWaiting => 'Väntar fortfarande på svar';
 
   @override
   String get mailboxNoPlace =>

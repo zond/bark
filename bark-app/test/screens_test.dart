@@ -1716,14 +1716,7 @@ void main() {
     await t.tap(inSheet(find.text('What the marks mean')));
     await t.pumpAndSettle();
     expect(inSheet(find.text('Arrived at their home')), findsOneWidget);
-    expect(
-      inSheet(
-        find.text(
-          'Their home took it; they get it when they next get their mail.',
-        ),
-      ),
-      findsOneWidget,
-    );
+    expect(inSheet(find.text('Received by their home')), findsOneWidget);
     expect(inSheet(find.text(notFoundHelp)), findsOneWidget);
     expect(
       inSheet(

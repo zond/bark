@@ -154,7 +154,7 @@
   },
   "sentArrivedHome": "arrived at their home",
   "sentArrivedHelp": "Their node took it; their phone gets it when it connects.",
-  "sentArrivedHomeHelp": "Their home took it; they get it when they next get their mail.",
+  "sentArrivedHomeHelp": "Received by their home",
   "sentBusy": "The network is busy",
   "sentBusyHelp": "The network gave it back for now. The app sends it again by itself once the wait is over.",
   "sentNoNeighbourHelp": "The node hears no other node now. The app sends it again by itself once it does.",
@@ -2218,7 +2218,7 @@
   "@mailboxAtHome": {
     "description": "After Check now, on the home node itself."
   },
-  "mailboxStillWaiting": "Still waiting to send the last check",
+  "mailboxStillWaiting": "Still waiting for an answer",
   "mailboxNoPlace": "This node has no place yet, so mail cannot come back to it",
   "mailboxFetching": "Asking your home for your mail",
   "mailboxNotConnected": "Not connected to a node",

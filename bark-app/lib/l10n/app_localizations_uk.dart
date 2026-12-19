@@ -274,8 +274,7 @@ class AppLocalizationsUk extends AppLocalizations {
       'Вузол одержувача його прийняв; телефон одержувача отримає його, коли під\'єднається.';
 
   @override
-  String get sentArrivedHomeHelp =>
-      'Дім одержувача його прийняв; одержувач отримає його, коли наступного разу отримає пошту.';
+  String get sentArrivedHomeHelp => 'Отримано домом';
 
   @override
   String get sentBusy => 'Мережа зайнята';
@@ -2661,8 +2660,7 @@ class AppLocalizationsUk extends AppLocalizations {
   String get mailboxAtHome => 'Удома пошта приходить сама';
 
   @override
-  String get mailboxStillWaiting =>
-      'Ще чекаємо, щоб надіслати попередню перевірку';
+  String get mailboxStillWaiting => 'Ще чекаємо на відповідь';
 
   @override
   String get mailboxNoPlace =>

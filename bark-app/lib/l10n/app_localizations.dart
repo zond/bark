@@ -529,7 +529,7 @@ abstract class AppLocalizations {
   /// No description provided for @sentArrivedHomeHelp.
   ///
   /// In en, this message translates to:
-  /// **'Their home took it; they get it when they next get their mail.'**
+  /// **'Received by their home'**
   String get sentArrivedHomeHelp;
 
   /// No description provided for @sentBusy.
@@ -4326,7 +4326,7 @@ abstract class AppLocalizations {
   /// No description provided for @mailboxStillWaiting.
   ///
   /// In en, this message translates to:
-  /// **'Still waiting to send the last check'**
+  /// **'Still waiting for an answer'**
   String get mailboxStillWaiting;
 
   /// No description provided for @mailboxNoPlace.

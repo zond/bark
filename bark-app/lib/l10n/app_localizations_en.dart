@@ -269,8 +269,7 @@ class AppLocalizationsEn extends AppLocalizations {
       'Their node took it; their phone gets it when it connects.';
 
   @override
-  String get sentArrivedHomeHelp =>
-      'Their home took it; they get it when they next get their mail.';
+  String get sentArrivedHomeHelp => 'Received by their home';
 
   @override
   String get sentBusy => 'The network is busy';
@@ -2615,7 +2614,7 @@ class AppLocalizationsEn extends AppLocalizations {
   String get mailboxAtHome => 'At your home, your mail comes by itself';
 
   @override
-  String get mailboxStillWaiting => 'Still waiting to send the last check';
+  String get mailboxStillWaiting => 'Still waiting for an answer';
 
   @override
   String get mailboxNoPlace =>

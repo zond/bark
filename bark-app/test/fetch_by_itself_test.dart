@@ -126,7 +126,7 @@ void main() {
       String? told;
       app.mailbox.checkNow().then((t) => told = t);
       async.flushMicrotasks();
-      expect(told, 'Still waiting to send the last check');
+      expect(told, 'Still waiting for an answer');
       expect(fetches(app).length, 1);
       app.disposeWithNode();
     });
