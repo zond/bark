@@ -128,7 +128,11 @@ Memory; `bark-image/src/layout.rs`. Every board also holds the mailbox
 ([mailbox](phone-link.md#mailbox)): an index of its ring's 1 024 slots, and for each of
 its eight records' rounds the number of the item at each of 32 places,
 8 × 32 × 3 bytes = 768 bytes (`bark-app-layer/src/mailbox.rs`,
-`PLACES_RAM`).
+`PLACES_RAM`); and the Notices value of each paired record and of the
+guest's link ([sending](phone-link.md#sending), Notices), 240 bytes each:
+2 184 bytes for the lists, 241 for the value as served and 160 for its
+attributes, which grew the image's static RAM by 2 560 bytes
+(`bark-fw/logic/src/notices.rs`, `bark-fw/src/ble/`; release build, 2026-12-19).
 
 **Stored state.** A node keeps in flash, written only when it changes, and
 comes back with ([channel at boot](protocol.md#channel-at-boot)):
@@ -136,7 +140,7 @@ comes back with ([channel at boot](protocol.md#channel-at-boot)):
 | | |
 |---|---|
 | home channel | a relay keeps it and makes no choice at the end of its first rotation; a carried sleepy node keeps the one it had when last fixed |
-| the place a fixed node stands | its position after the reboot, and whether it is a map point ([position](protocol.md#position)) |
+| the place a fixed node stands | its position after the reboot, and whether it is a map point; a map point's place is stored with the node's offset from the point, and not moved again ([position](protocol.md#position), the map point) |
 | carried flag | a node stored as carried boots with no place, and its first fix makes it carried there, not fixed, so it stores no place until it is fixed again; one built with a place boots fixed there ([position](protocol.md#position)) |
 | how long a relay has stood still | in whole hours, up to 48, past which its GPS changes no more; it counts on from there ([a relay's GPS](#a-relays-gps)) |
 | a fixed sleepy node's anchor, ID and position | taken at once ([relay choice](protocol.md#relay-choice)) |
@@ -354,8 +358,8 @@ sends a stop, which releases both lines whatever SCL does.
 A reboot the node asks for, into a new image gathered over the mesh or
 staged by a phone, or into the image it runs at a phone's ask, keeps
 more, in the external flash: what the node holds, a page for each
-message or notice, pages of layout 2, as a page marks whether its
-message asks for notices, or its notice's kind,
+message or notice, pages of layout 2, as a page marks its message's
+notify bit, or its notice's kind,
 and its tables, the records' notices among
 them, with each paired phone's tag and its give-back not yet read,
 a relay's slots, and the clock chip's reading

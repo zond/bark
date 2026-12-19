@@ -319,18 +319,13 @@ positions it hears ([positions on the wire](#positions-on-the-wire)).
 **The map point.** The app sets and clears it ([settings](phone-link.md#settings)).
 The node stands a little off the point it is given: by an offset of up
 to 8 counts on each axis ([positions on the wire](#positions-on-the-wire)),
-drawn uniformly from its ID, so its own and the same at every setting.
-Two nodes given one point, as by one phone in one spot, would otherwise
-hold one position and each own whatever is addressed to it
-([owner](#owner)), mail for a sleepy node that hears only one of them
-among it; with the offset they share one with probability
-1/17² ≈ 0.35 %. 8 counts is the most within what a point is worth at
-best, a phone's location under an open sky, within 4.9 m 95 % of the
-time ([sources](#sources)): the node stands at most 4.8 m north or south
-of the point and 4.8 m × cos(latitude) east or west, inside the point's
-own error. That place is its position, which it sends, stores and tells
-the phone. A fix is not moved: two fixes differ by their own noise
-(roadmap D317).
+drawn uniformly from its ID, so its own and the same at every setting,
+so that two nodes given one point seldom hold one position and both own
+what is addressed to it ([owner](#owner)). 8 counts, at most 4.8 m, is
+the most within a phone's location under an open sky, 4.9 m 95 % of the
+time ([sources](#sources)). That place is its position, which it sends,
+stores and tells the phone. A fix is not moved: two fixes differ by their
+own noise (roadmap D317).
 
 While set: the node takes no fix, a relay's GPS
 rests ([a relay's GPS](node.md#a-relays-gps)), a sleepy node starts no search ([beats](#beats)); a
@@ -772,9 +767,10 @@ Sending to an area: open item O7.
 The app hands a node a message only when the node says it will take one
 ([receiving DATA](#receiving-data)). Afterwards it hears of the message
 only if the node gives it back, with why ([sending](phone-link.md#sending), Given
-back; roadmap D244), or, for a message that asks, once it has reached the
-node it is addressed to or the owner that queued it for that node has dropped it ([notices](#notices);
-roadmap D316).
+back; roadmap D244), or, where the app set the message's **notify bit**,
+a bit of its DATA ([packet formats](#packet-formats)), once it has reached
+the node it is addressed to or the owner that queued it for that node has
+dropped it ([notices](#notices); roadmap D316).
 The network acknowledges each hop. It gives a message back:
 
 | why | |
@@ -842,8 +838,8 @@ seen the packet ([the ACK](#the-ack)).
    fresh 500 ms; nothing is counted against the neighbour. For a delivery
    to a sleepy node ([delivery](#delivery)), a give-up counts as an
    attempt.
-3. Transmit, the sender's home channel in `aux` and the message's ask
-   as the node received it ([notices](#notices)), in the format below,
+3. Transmit, the sender's home channel in `aux` and the message's notify
+   bit as the node received it ([notices](#notices)), in the format below,
    shortest preamble, or long to a sleepy neighbour
    ([duty-cycled receive and the long preamble](#duty-cycled-receive-and-the-long-preamble)).
 4. Retune home at once.
@@ -857,8 +853,8 @@ seen the packet ([the ACK](#the-ack)).
    ([bans](#bans)). The message keeps its place, untried at that
    neighbour, and is routed again with three fresh attempts
    ([next hop](#next-hop)). A return: [return to parent](#return-to-parent).
-   The delivery queue keeps a delivery whatever its hand-over does
-   ([delivery queue](#delivery-queue)). A node closing for a reboot
+   The delivery queue keeps a delivery whatever its hand-over does, until
+   it drops it by its own rule ([delivery queue](#delivery-queue)). A node closing for a reboot
    ([updates over the mesh](#updates-over-the-mesh), the install) begins
    no further check: a check under way that finds the channel clear still
    sends its frame, and an attempt awaits its ACK to the end; then the
@@ -888,8 +884,9 @@ and listens again (roadmap D22).
 
 #### The ACK
 
-The receiver retunes to the sender's channel, sends the ACK at once
-without listening first, and retunes home. The ACK is 18 bytes, 17.0 ms
+The receiver retunes to the sender's channel, the one the packet names
+([packet sender](#packet-sender)), sends the ACK at once without listening
+first, and retunes home. The ACK is 18 bytes, 17.0 ms
 ([packet formats](#packet-formats)). Its first byte: wait 0 takes
 the packet; a refusal carries the wait it asks ([bans](#bans)); the seen
 flag with wait 0 says the receiver has seen the message and takes nothing.
@@ -1021,6 +1018,15 @@ sender is in reach ([heard table](#heard-table)). To send something back:
 `dst_hop` = the packet's `src_hop`, on the channel in its `aux`
 ([packet formats](#packet-formats)); no neighbour-table entry is needed;
 if there is one, `aux` becomes its channel.
+
+A notice ([notices](#notices)) names its sender's channel in a field of
+its own, `channel`, which stands for `aux` in every rule that reads a DATA
+from a neighbour: the neighbour table and the heard table note it, one
+addressed to this node is an answer that ends a demotion, its ACK goes on
+that channel and is owed as a DATA's is ([the ACK](#the-ack)). It is not a
+DATA to the record's last packet ([message records](#message-records)), nor
+to a sleepy node's listen for its anchor after a reboot
+([relay choice](#relay-choice)).
 
 #### Message records
 
@@ -1205,14 +1211,9 @@ D155).
 A message entering the network, a sleepy node's own with count 0 or a
 node's own app's, takes no hop place ([addresses](#addresses)).
 
-A packet that finds the regular room full and no hop place it may take,
-a delivery ([delivery queue](#delivery-queue)) or a notice among them,
-takes the place of the oldest notice waiting in the regular room to be
-passed on, not a delivery of one held for a sleepy parent and not one
-whose hand-over is under way, the bucket judged as if that notice's
-frame were not queued; the notice is lost as the packet is taken, before
-the packet's ACK goes ([the ACK](#the-ack)), so that nothing starts it
-meanwhile ([notices](#notices), Giving its place).
+A packet that finds the regular room full and no hop place it may take
+may take the place of a notice waiting there
+([notices](#notices), Giving its place).
 
 **The gate.** Before either, a relay takes a message to send on only if
 its wait here would be within a hop's **budget**, 30 s, or its count is
@@ -1355,8 +1356,8 @@ Its senders treat the refusal as any ([bans](#bans)): a message for it
 is offered again about once a ban, 3600 s / 1.582 s, at most 2 277 times
 an hour, which with the long preamble a sleepy node needs can take most
 of a holder's duty budget. For a sleepy node the owner offers it for the
-delivery TTL and then drops it, with a not-there notice if it asks
-([delivery queue](#delivery-queue), [notices](#notices)). For a relay no
+delivery TTL and then drops it, with a not-there notice if its notify
+bit is set ([delivery queue](#delivery-queue), [notices](#notices)). For a relay no
 rule bounds this; one is made when such a node has been measured in the field
 (roadmap D307; `docs/inbox-keeps-2026-12-15.md`, "The cost of a node
 that takes no messages").
@@ -1533,7 +1534,10 @@ most 6 s + 9.83% × 162.9 s = 22.0 s of airtime
 (18 bytes, 17.0 ms) and an empty DATA (29 bytes, 23.4 ms), 40.3 ms: at
 most 546 messages. With the 103 held, whose records are never evicted:
 649 (roadmap D42). A message waiting for a refuser is not among the held
-([message records](#message-records)).
+([message records](#message-records)). A notice that comes back to a
+relay whose record of its message has been replaced ends there, nobody
+told ([notices](#notices), Taking one); the size counts no notices
+(roadmap D316).
 
 ## Sleepy nodes
 
@@ -1878,7 +1882,7 @@ beat in its **heard table**:
 | size | 256 entries, by ID: the sleepy nodes whose beats a relay on a roof can decode at the design density ([capacity and sizing](#capacity-and-sizing)). A roof's 2 dB of noise leaves 127 dB of the budget; a beat sent indoors loses a wall, 14.4 dB, and 25.2 dB in its first metre, and the 87.4 dB left reach 10^(87.4 / 36) = 268 m. The spread of 7.2 dB widens the mean area by e^(2 (7.2 ln 10 / 36)²) = 1.53, to 1.53 × π × 0.268² = 0.35 km², where 714 users a km² have 246 nodes. 256 holds them all even when every one beats on the relay's own channel (roadmap D300). The delivery queue is sized from it ([delivery queue](#delivery-queue)) |
 | each entry | the node's home channel; until when it listens ([delivery](#delivery)); whether a delivery to it went unanswered since its last beat |
 | kept | two beat periods, the delivery TTL, after the last frame heard from the node: a beat, its own DATA, whose `aux` also names its home channel ([packet sender](#packet-sender)), or its ACK of a delivery (roadmap D53) |
-| when full | a newcomer takes the place of an expired entry, else of the one heard longest ago (roadmap D61). That node's messages then wait for its next beat, at most a beat period, 300 s, which takes a place again: a delay, no loss |
+| when full | a newcomer takes the place of an expired entry, else of the one heard longest ago (roadmap D61). That node's messages then wait for its next beat, at most a beat period, 300 s, which takes a place again: a delay, though a message for it may reach its delivery TTL meanwhile, and a return or a notice held for it may be dropped as for a node gone from the table, each by the delivery queue's rule ([delivery queue](#delivery-queue)) |
 
 ### Delivery queue
 
@@ -1887,43 +1891,27 @@ turns sleepy keeps what it held only until it hands it on
 ([sleepy nodes](#sleepy-nodes)). 41 = ⌈256 × 23 / 144⌉: the heard table's
 nodes, 23 texts a day each, 144 TTLs a day. 23 a day was the load it was
 sized at, above the 13 to 16 the city carries with homes, so it holds
-([capacity and sizing](#capacity-and-sizing)).
+([capacity and sizing](#capacity-and-sizing)). The size counts no return
+or notice held for a sleepy parent: each takes a free place, or a
+notice's, and gives its own to a message for a node (below).
 
 | | |
 |---|---|
 | age | counted from arrival in the queue |
 | counts | its record's highest counts as it enters the queue ([message records](#message-records)), raised by every later copy ([receiving DATA](#receiving-data)); they outlive the record ([hop count](#hop-count)) |
-| dropped | a message for a node: undelivered once it has waited the delivery TTL, or when its hand-over under way then ends. Of one that asks, the owner that queued it sends a not-there notice ([notices](#notices)); of any other, nobody is told. A return or a notice held for a sleepy parent is dropped by no age, but, nobody told, when its node leaves the heard table ([heard table](#heard-table)) or gives its place (below) |
-| a message arriving at a full queue | a message for a node takes the place of the oldest return or notice held for a sleepy parent; a return or a notice for a sleepy parent, that of the oldest notice held there ([notices](#notices), Giving its place); never one whose hand-over is under way. With none, a message for another node is refused ([receiving DATA](#receiving-data)), a return dropped ([return to parent](#return-to-parent)) |
+| dropped | a message for a node: undelivered once it has waited the delivery TTL, or when its hand-over under way then ends. Of one whose notify bit is set, the owner that queued it sends a not-there notice ([notices](#notices)); of any other, nobody is told. A return or a notice held for a sleepy parent is dropped by no age, but, nobody told, when its node leaves the heard table ([heard table](#heard-table)) or gives its place (below) |
+| a message arriving at a full queue | a message for a node takes the place of the oldest return or notice held for a sleepy parent, never one whose hand-over is under way; a return or a notice for a sleepy parent may take a notice's ([notices](#notices), Giving its place). With none, a message for another node is refused ([receiving DATA](#receiving-data)), a return dropped ([return to parent](#return-to-parent)) |
 | **inbox** | every node, sleepy or not, keeps the messages for its own application, 23 of them, each until the application confirms it ([receiving](phone-link.md#receiving)). None makes way, whatever its age: a message for a full inbox is refused ([receiving DATA](#receiving-data)); how soon a board's mailbox frees a place: `bark-fw/README.md`, Mailbox |
 | a message set aside ([receiving DATA](#receiving-data)) | takes the first place that comes: in the delivery queue one freed; in the inbox one a confirmation frees. A DATA from the air is taken only for a place beyond it, so none is ACKed for a place the set-aside message then fills |
 
-**The cost of the age.** The drop loses only messages their node would
-have taken later; the notices add no loss, as a drop that sends none
-loses as many. In the simulator (`docs/arrival-confirmation-2026-12-18.md`),
-in the district of 4 km² at 23 texts a user a day, 8 seeds, texts not
-delivered rose from 510 to 636; the share of texts delivered fell by
-0.35 points a seed (standard deviation 0.24). Without the drop, 114
-delivered texts, 0.32 %, had waited longer than the delivery TTL, a
-median of 885 to 2 014 s by run. At twice and three times that load, 2
-seeds each, they were 0.35 and 0.30 %; in the city of 28 km² with 20 000
-people, at the rate "Capacity and sizing" gives and three times it, one
-run each, 0.61 and 0.55 %. No run dropped or refused a message for a
-full delivery queue; in the district the mean held fell from 0.52 to
-0.28.
-
 The case the age gives up: a person without a home whose node is out of
 reach for more than ten minutes gets none of the texts sent meanwhile;
-each sender that asked is told ([notices](#notices)) and may send again.
-A home keeps messages for a person who is away
+each sender whose text's notify bit is set is told ([notices](#notices))
+and may send again. A home keeps messages for a person who is away
 ([mailbox](phone-link.md#mailbox)); a text to a contact with a home goes
 there once their address is a minute old
-([mailbox](phone-link.md#mailbox), Where a text goes). In the simulator,
-with a fifth of the sleepy nodes without a home away 1 to 3 hours and
-back at the same place, 69 and 82 % of the texts sent to them meanwhile
-were delivered on their return without the drop, 4 % with it, and the
-senders of 74 and 84 % of those lost were told (the district at 23 texts
-a user a day, 2 seeds of 16 500 s).
+([mailbox](phone-link.md#mailbox), Where a text goes). What the age costs:
+roadmap D316.
 
 A queued message goes to the send queue one per node at a time, oldest
 first: when it arrives, when the node beats, when the node takes the one
@@ -2074,14 +2062,13 @@ as any sleepy node does and leaves anchorless mode.
 
 ## Notices
 
-A message may ask that its origin be told what became of it: the **ask**,
-a bit of its DATA's first byte ([packet formats](#packet-formats)), set
-by the origin's application. A node never sets or clears it itself:
-every DATA of the message it sends, forward, return or delivery, carries
-the ask as the node received it. The message's ID does not hash the ask, so a
-node keeps it with each copy it holds: in the send queue, in the
-delivery queue, and across an install's reboot
-([updates over the mesh](#updates-over-the-mesh), the install). The
+A message's notify bit ([addresses](#addresses)) says that its origin
+is to be told what became of it. The origin's application sets it; a node never
+sets or clears it itself: every DATA of the message it sends, forward,
+return or delivery, carries the bit as the node received it. The
+message's ID does not hash the bit, so a node keeps it with each copy it
+holds: in the send queue, in the delivery queue, and across an install's
+reboot ([updates over the mesh](#updates-over-the-mesh), the install). The
 origin is told by a **notice**, a frame
 ([packet formats](#packet-formats)) of one of two kinds (roadmap D316):
 
@@ -2098,7 +2085,7 @@ origin is told by a **notice**, a frame
 
 A missing notice says nothing.
 
-**Where one begins.** For a message that asks, a node begins an arrived
+**Where one begins.** For a message whose notify bit is set, a node begins an arrived
 notice as the ACK comes by which the node the message is addressed to,
 its `dst_id`, takes a hand-over of it from this node, forward, return or
 delivery ([delivery](#delivery); [the ACK](#the-ack)). A refusal or a
@@ -2143,15 +2130,18 @@ having travelled no hop, and at the gate as one queued for its parent
 ([send queue](#send-queue)).
 
 **Giving its place.** A notice waits only while nothing else needs its place.
-One in the regular room gives it up to a packet that finds the room full
-and no hop place it may take ([send queue](#send-queue)); one held for a
-sleepy parent, to a message for a node, a return or another notice that
+One waiting in the regular room to be passed on gives it up to a packet
+that finds the room full and no hop place it may take
+([send queue](#send-queue)), a delivery or a notice among them, the bucket
+judged as if the notice's frame were not queued; the delivery of one held
+for a sleepy parent gives no place there. One held for a sleepy parent
+gives it up to a message for a node, a return or another notice that
 finds the delivery queue full ([delivery queue](#delivery-queue)). Of
 those that may, the oldest gives it up, the first this node took or
-began, never one whose hand-over is under way. In the regular room a
-packet offered takes the place as the node decides to take it: the
-notice gives it up then, not once the ACK has gone
-([the ACK](#the-ack)), and is lost even if the ACK never goes. The notice given up is lost, nobody told; its record's notice
+began, never one whose hand-over is under way. A packet offered takes the
+place as the node decides to take it: the notice gives it up then, not
+once the ACK has gone ([the ACK](#the-ack)), and is lost even if the ACK
+never goes. The notice given up is lost, nobody told; its record's notice
 stays where it moved, so no other notice of that kind goes from here. An
 arrived notice that ends the not-there notice of its message (The record)
 takes that one's place before any other, ending it as it is taken. So a node lacks a place for a packet, or for a notice
@@ -2160,9 +2150,9 @@ is short, and two nodes whose rooms are full of notices for each other
 take each other's rather than refuse them while both stand.
 
 **Taking one.** A node acts on a notice whose `dst_hop` is its own; of any
-other it notes what it notes of a DATA, `home` standing for `aux`
-([packet sender](#packet-sender)). It answers as it answers a DATA
-([the ACK](#the-ack)). One it would pass on, its record holding a parent
+other it notes what it notes of a DATA ([packet sender](#packet-sender)).
+It answers as it answers a DATA, on the channel the notice names
+([packet sender](#packet-sender), [the ACK](#the-ack)). One it would pass on, its record holding a parent
 and the notice moving the record forward, it takes only for a place: in
 the regular room, with the bucket holding the reply reserve, the frame,
 its ACK and everything queued, as for a packet to send on
@@ -2188,37 +2178,17 @@ notice's kind and the message's sender ([sending](phone-link.md#sending),
 Notices). A sleepy node takes one in its window as it takes a DATA
 ([delivery](#delivery)).
 
-**Losses and figures.** A notice is lost where a return is: a hop
-unanswered and its parent demoted or gone, a sleepy parent its relay does
-not hear beat, no place in a delivery queue, a record replaced, any reset
-but an install's reboot ([updates over the mesh](#updates-over-the-mesh),
-the install); and where it gives its place (Giving its place). Nobody is told. A message lost before any delivery queue
-held it, as at the wrong-hop cap ([hop count](#hop-count)), or that its
-node refuses while it is a relay, has no notice at all. In the simulator,
-at 23 texts a user a day with every message asking, as measured on
-2026-12-18 (`docs/arrival-confirmation-2026-12-18.md`):
-
-| | a district of 4 km², 762 relays, 2 857 people; 3 runs | 16 km², people walking between stops; 1 run |
-|---|---|---|
-| delivered texts whose arrived notice reached the sender's node | 0.86 | 0.77 |
-| arrived notices for texts that had not arrived | 0 | 0 |
-| from the text's arrival to its arrived notice at the sender's node: median, 9 in 10, 99 in 100 | 122 s, 295 s, 1 142 s | 129 s, 393 s, 1 217 s |
-| texts not delivered, not told, that no delivery queue held | | 362 of 416, most dropped at the wrong-hop cap |
-
-Most senders are sleepy nodes, so a notice waits at the anchor for the
-sender's next beat, up to a beat period, 300 s ([beats](#beats)). In the
-district at 23 texts a user a day, 8 seeds, the senders of 184 of the 636
-texts not delivered got a not-there notice, a median of 714 to 933 s
-after sending by run ([delivery queue](#delivery-queue), The cost of the
-age). In the runs of that paragraph without nodes away, 107 of 961
-not-there notices, 11 %, named texts that were delivered: the node took
-the text and no ACK of it was heard, or another copy arrived and its
-arrived notice was lost; none came of a full inbox. Of the delivered
-texts whose arrived notice never came, about 40 % were lost to a parent
-that did not answer, 40 % at a sender's first relay that heard its burst
-but not its beats
-([a sleepy node's own message](#a-sleepy-nodes-own-message)), and 15 %
-were still on their way at the end of the run.
+**Losses.** A notice is lost where a return is: a hop unanswered and its
+parent demoted or gone, a sleepy parent its relay does not hear beat, no
+place in a delivery queue, a record replaced
+([message records](#message-records)), any reset but an install's reboot,
+and, queued, an install's reboot that erases the tables, as it is routed
+by its message's record
+([updates over the mesh](#updates-over-the-mesh), the install); and where
+it gives its place (Giving its place). Nobody is told. A message lost
+before any delivery queue held it, as at the wrong-hop cap
+([hop count](#hop-count)), or that its node refuses while it is a relay,
+has no notice at all. How often each comes: roadmap D316.
 
 ## Capacity and sizing
 
@@ -2347,19 +2317,10 @@ carried with homes can be raised is open ([open items](#open-items),
 O29). The simulator's scenarios text at 23 a user a day, a load the
 figures in this specification were first sized at.
 
-**Notices.** A text asks for notices ([notices](#notices)); an arrived
-notice costs on each hop back a 21-byte frame, 19.52 ms, and its ACK,
-17.0 ms. The rates above count no notices. In the simulator at 23 texts
-a user a day, in the district of 4 km² (3 runs) and in 16 km² with people
-walking between stops (1 run), with every message asking, fetches and the
-mailbox's replies too, arrived notices took 2.20 % and 2.13 % of all
-airtime, 6.6 % and 5.1 % of what the texts' own frames took
-(`docs/arrival-confirmation-2026-12-18.md`). Asked for texts alone, as
-the app does, they would take about 1.65 % of all airtime, 4 to 5 % of
-the texts' own (estimated from a trial that limited a smaller frame to
-texts). Not-there notices took 0.007 to 0.046 % of all
-airtime in the runs of "Delivery queue", The cost of the age, one figure
-a run, and 0.19 % in its two runs with nodes away for hours.
+**Notices.** The app sets the notify bit of every text
+([notices](#notices)); an arrived notice costs on each hop back a
+21-byte frame, 19.52 ms, and its ACK, 17.0 ms. The rates above count no
+notices; what notices took in the simulator: roadmap D316.
 
 **Loads that come with events**, counted in no figure above, each with
 its cost:
@@ -2670,7 +2631,7 @@ the swap, about a minute, the node is silent (roadmap D182, D286).
 | the wait for the mailbox, step 2 | at most 72 ms from the close, within the radio's wait: six writes at a 12 ms erase (ZD25WQ16B datasheet, tSE) |
 | the radio's wait, step 2 | at most 498.5 ms: an attempt whose channel check has begun, the retune 0.39 ms, the check 3.1 ms, the longest frame, 372.8 ms with the long preamble, and its 2 ms of turns, the retune home 0.39 ms and the ACK timeout 100 ms ([heartbeat](#heartbeat), [hand-over](#hand-over)); then an ACK owed, 17.0 ms, its 2 ms of turns and two retunes, 0.78 ms ([the ACK](#the-ack)) |
 | from about to reboot to the reset | at most 30 s + 498.5 ms, and, where the board's clock chip has shown no edge by the taking, at most 2 021.3 ms more, its search's longest attempt ([implementation notes](node.md#implementation-notes)), each time the power allows the swap |
-| what it holds at the reboot | written to flash, each message's ID logged, and put back after the reboot: a message to send on into the send queue with its count and parent ([return to parent](#return-to-parent)); one in the delivery queue there, with its counts, its age and the time away (roadmap D201), one in the inbox there, with its age and the time away, which the node takes as when it delivered the message among its delivered messages ([delivery queue](#delivery-queue)), a return held for a sleepy parent with that parent; a notice queued or held for a sleepy parent, with its parent ([notices](#notices)). Its application's own message that it still holds ([receiving DATA](#receiving-data)) is offered again as the application's, ahead of its phone's and its mailbox's, and its phone is told if it comes back for no way ([sending](phone-link.md#sending), Given back) |
+| what it holds at the reboot | written to flash, each message's ID logged, and put back after the reboot: a message to send on into the send queue with its count and parent ([return to parent](#return-to-parent)); one in the delivery queue there, with its counts, its age and the time away (roadmap D201), one in the inbox there, with its age and the time away, which the node takes as when it delivered the message among its delivered messages ([delivery queue](#delivery-queue)), a return held for a sleepy parent with that parent; a notice held for a sleepy parent, with that parent, and one queued, routed again by its message's record, which is kept (below), so that, with the tables erased, it is lost, nobody told ([notices](#notices)). Its application's own message that it still holds ([receiving DATA](#receiving-data)) is offered again as the application's, ahead of its phone's and its mailbox's, and its phone is told if it comes back for no way ([sending](phone-link.md#sending), Given back) |
 | kept across the reboot | the neighbour table, and the records, each with its long ID, its sender's tag and its flags, done and notice among them, of the messages active within the delivery TTL except that of its application's own message, and of those whose notice it holds whatever their age ([neighbour table](#neighbour-table), [message records](#message-records); roadmap D180); for each paired phone, its tag and what it was given back and has not read ([sending](phone-link.md#sending), Given back); a relay's slots, its next slot and that slot's channel, used only where the time away is measured within the slots' allowance (below). Every time in the tables is aged by the time away; a busy wait given back is aged by it too where it was measured, and else runs on from the boot. The bucket's level is kept as across any reset ([duty cycle cap](#duty-cycle-cap)) |
 | the time away | from the moment the node took what it keeps to its clock's start after the reboot. Where the board's clock chip, which counts through the reset and the swap, gave a reading, the time away is measured, `m`, with an error `e` the node computes for each reading ([implementation notes](node.md#implementation-notes)): the truth lies within `m − e` and `m + e`. Each use takes the end that errs safe: every age `m + e`, whatever `e`, so that nothing kept looks fresher than it is; a busy wait given back `m − e`, so that a phone waits at least what it was told; and, with `e` within the slots' allowance (below), a relay's next slot `m − e`, so that no heartbeat is early. The bucket is filled for no time ([duty cycle cap](#duty-cycle-cap)) |
 | the time away bounded | without a reading of the chip, after the reboot the node asked for or after a swap, but for the boots below. The time away is then bounded: below by none, so a busy wait given back runs on from the boot; above by its longest, which every age takes: the time to the reset, which the node leaves in the RAM with a mark just before it resets ([implementation notes](node.md#implementation-notes)); the board's bootloader's longest, 1 s, its half-second wait for a second press of the reset button and as much again for its start, provisional until the bench measures it; and the swap with every flash time at its datasheet's maximum, the loader's hashes of the images, the running one at the slot's longest, and the clock's longest start, 68.2 s to 80.4 s by the image's length, rounded up, or with no swap the clock's start alone, 1 s. After a swap without the mark the bound is the time since the tables' write plus 1 362.8 s: two watchdog periods of 600 s and two swaps at the slot's longest with the bootloader, 81.4 s each. That outlasts the delivery TTL, so the node keeps the messages it sends on, with no record, drops the messages for nodes in its delivery queue ([delivery queue](#delivery-queue)), and keeps only the neighbours whose expiry is longer still. A relay draws its slots afresh |
@@ -2726,8 +2687,8 @@ radio range can forge any frame, within its duty cycle:
 
 - refuse in a relay's name and ban it for up to 89 min ([bans](#bans));
 - take a message in a relay's name, and the message is lost;
-- send a notice of a message it heard, and the sender's app shows the
-  message arrived, or its recipient not found ([notices](#notices));
+- send a notice of a message it heard, and the sender's app is told the
+  message arrived, or was not there ([notices](#notices));
 - send a heartbeat in an anchor's name and send its sleepy nodes elsewhere
   ([relay choice](#relay-choice));
 - claim the position of a destination and own it ([owner](#owner));
@@ -2782,8 +2743,8 @@ fields, then the format version.
 | first byte | packet | the low bits |
 |---|---|---|
 | `10rr cccc` | heartbeat | `rr` the sender's role (below); `cccc` its home channel, 0 to 12 |
-| `00ak kkkk` | DATA | `a`, the ask ([notices](#notices)); `kkkkk`, called `aux`: 0 to 12, a message, and the sender's home channel; 13 to 31, a frame from node to node of kind `aux`, with `a` 0 |
-| `s1aa aaaa` | ACK | `aux`, 0 if the offer is taken or seen, else the code of the wait the refuser asks, 1 to 63 ([bans](#bans)); `s` the seen flag ([the ACK](#the-ack)), with `aux` 0 (roadmap D76) |
+| `00nk kkkk` | DATA | `n`, the notify bit ([notices](#notices)); `kkkkk`, called `aux`: 0 to 12, a message, and the sender's home channel; 13 to 31, a frame from node to node of kind `aux`, with `n` 0 |
+| `s1ww wwww` | ACK | `wait`, 0 if the offer is taken or seen, else the code of the wait the refuser asks, 1 to 63 ([bans](#bans)); `s` the seen flag ([the ACK](#the-ack)), with `wait` 0 (roadmap D76) |
 
 The second byte is the **format version**. This specification is format 2.
 
@@ -2800,8 +2761,9 @@ speaks format 2 alone, so the byte it sends is 2; a bench build that
 tests the rule (roadmap D208) sends 0x23, formats 3 and 2, not 0x03, so
 that it still shares format 2 with every node. Which format a DATA and
 its ACK take: [hand-over](#hand-over); an ask: the newest shared, and a
-status its ask's. Any change to what a field of DATA, the ACK, the ask or
-the status means, not only to where it is, takes a new format.
+status its ask's. Any change to what a field of DATA, the ACK, the ask,
+the status or a notice means, not only to where it is, takes a new
+format.
 
 **What every format keeps.** A node reads every heartbeat and piece
 whatever its second byte says, ignores what follows that it does not
@@ -2839,7 +2801,7 @@ A heartbeat's third byte is its **flags**, from the top bit down:
 | 7 | section | an update's section follows the 13 bytes (below) |
 | 6 | timing | the heartbeat's timing follows its 13 bytes and its section ([heartbeat](#heartbeat)) |
 | 5 | ping | a burst's heartbeat ([heartbeat](#heartbeat)) |
-| 4 | map point | its position is a map point a person set in the app, not a GPS fix ([position](#position)); set while that is so, kept across a reboot. Shown to a person ([the neighbour map](phone-link.md#the-neighbour-map)); the check of GPS fixes is to use it, trusting such a neighbour's position as no receiver's, and no rule reads it yet (roadmap D74, D282) |
+| 4 | map point | its position is the place a map point a person set in the app gives it, its offset from the point included, not a GPS fix ([position](#position), the map point); set while that is so, kept across a reboot. Shown to a person ([the neighbour map](phone-link.md#the-neighbour-map)); the check of GPS fixes is to use it, trusting such a neighbour's position as no receiver's, and no rule reads it yet (roadmap D74, D282) |
 | 3 | carried | the sender moves and holds mail for nobody ([nodes](#nodes)) |
 | 2–0 | | the low three bits of the channel the frame is sent on, set on every heartbeat ([heartbeat](#heartbeat)) |
 
@@ -2874,9 +2836,9 @@ later format that appends more puts it after these.
 channel bits differ from those of the channel it is heard on
 ([heartbeat](#heartbeat)); an ACK with
 the seen flag and a wait, or not of its 18 bytes; a DATA whose
-`aux` is a reserved kind; a frame from node to node whose ask is set; a
-notice not of its 21 bytes, or whose
-`home` is not a channel, 0 to 12; a DATA, ACK or frame from node to node in a
+`aux` is a reserved kind; a frame from node to node whose notify bit is
+set; a notice not of its 21 bytes, or whose
+`channel` is not a channel, 0 to 12; a DATA, ACK or frame from node to node in a
 format the node does not speak, a piece excepted; a DATA count in more bytes than it needs,
 its first group 0, or with a third byte whose top bit is set; a
 heartbeat shorter than 13 bytes or than its flags say; one with the timing flag and a
@@ -2905,8 +2867,9 @@ HEARTBEAT first(1) format(1) flags(1) id(6) short_pos(4)                    = 13
           timing = the units of 12 ms from the sender's latest slot on
           this channel to this heartbeat's start, 0 to 65 535
 ACK       first(1) format(1) id(4) from(6) to(6)                            = 18
-          the answer to a DATA, taken, refused or seen; sent on the channel
-          in the answered packet's aux
+          the answer to a DATA or a notice, taken, refused or seen; sent
+          on the channel the answered packet names, a DATA's aux or a
+          notice's channel
           id = the message ID; from, to = the IDs of the answering and the
           answered node
 DATA      first(1) format(1) dst_hop(6) src_hop(6) dst_pos(7) dst_id(6)
@@ -2914,7 +2877,8 @@ DATA      first(1) format(1) dst_hop(6) src_hop(6) dst_pos(7) dst_id(6)
                                                                               30 from 128 hops,
                                                                               31 from 16 384
           dst_hop, src_hop = IDs of the receiving and the sending node;
-          aux = sender's home channel, where the ACK goes; a = the ask;
+          aux = sender's home channel, where the ACK goes; n = the
+          notify bit;
           wrong, hops = the counts of [hop count](#hop-count); hops is the
           count in groups of 7 bits, the most significant first, one a
           byte, each byte's top bit set if another follows: one byte below
@@ -2922,10 +2886,10 @@ DATA      first(1) format(1) dst_hop(6) src_hop(6) dst_pos(7) dst_id(6)
 PIECE     first(1) format(1) version(4) block(1) index(1) piece(247)        = 255
           aux = 15; version = the image's; index = which coded piece of
           the block, 0 to 254
-NOTICE    first(1) format(1) dst_hop(6) src_hop(6) home(1) id(6)            = 21
+NOTICE    first(1) format(1) dst_hop(6) src_hop(6) channel(1) id(6)         = 21
           aux = 13, an arrived notice, or 14, a not-there notice; dst_hop, src_hop = the IDs of the receiving and the
-          sending node; home = the sender's home channel, where the ACK
-          goes; id = the long ID of the message it tells of: its 32-bit
+          sending node; channel = the sender's home channel, where the
+          ACK goes; id = the long ID of the message it tells of: its 32-bit
           message ID, as the ACK's `id`, then its top 16 bits
 ASK       first(1) format(1) to(6) from(6)                                  = 14
           aux = 16; to, from = the IDs of the node asked and the node asking

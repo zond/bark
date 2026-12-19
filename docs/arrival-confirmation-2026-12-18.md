@@ -1,4 +1,4 @@
-# Telling the sender a text arrived, or was not picked up, 2026-12-18
+# Telling the sender a text arrived, or that its recipient was not found, 2026-12-18
 
 **An approved change, roadmap D316.** The owner agreed parts of the proposal below in
 conversation on 2026-12-18, each marked *agreed*, chose the frame on 2026-12-18, and
@@ -1219,3 +1219,37 @@ in place of Send again, and the help does not offer it. The strings, their keys
 (`sentNoPath`, `sentNotFound` and their help, `sendTextNoPath`, `sendTextNotFound`,
 `sentAgainNoMore`), the tests, the manual in three languages, `bark-app/README.md`,
 `docs/status.md` and `docs/phone-link.md` changed with them.
+
+## The words and the promise, 2026-12-19
+
+A read of the specification for coherence found these, mended the same day.
+
+**Names.** The DATA bit that asks for notices is the **notify bit**, `n` in the first
+byte `00nk kkkk`, `Data::notify`, `AppCommand::Send::notify`, the link's Send `notify(1)`;
+"ask" names only the neighbour-status question. The notice's field is `channel`, the
+sender's home channel, so "home" names only a person's home node. The protocol calls the
+second outcome "not there" and the app "Recipient not found"; "not picked up" stays only
+in this note's history. No byte on the air or the link changed, and the shared test
+vectors are the same.
+
+**The delivery queue's promise.** A packet taken into the regular room holds its place
+until its ACK has gone (the step before). The delivery queue had the same gap: a relay
+that answered taken to a message for a sleepy node, or to a notice it would hold for a
+sleepy parent, held no place meanwhile, and a notice taken in between, which may give a
+place, took it; the message whose take was answered was then dropped for a full queue
+(two tests in `bark-proto/src/node/relay/tests/notices.rs` failed so). The take now names
+the room it holds, `Promised::Regular` or `Promised::Delivery`, the delivery queue counts
+a promised place as taken (`Claims`), and once the ACK has gone a held notice gives its
+place for the promise, as in the regular room.
+
+**What the specification left unsaid.** A notice counts as a DATA in the neighbour table,
+the heard table, demotion and the ACK, its `channel` for `aux`, and its ACK goes on that
+channel; it does not set the record's last packet nor lengthen a sleepy node's listen
+after a reboot. A queued notice is put back after an install's reboot by its message's
+kept record, so with the tables erased it is lost. The records' size, 649, counts no
+notices; a notice that finds its record replaced ends there: in the simulator, no time in
+a district run and 1 and 3 times in two runs of 16 km² (`target/claude/notice-sims`),
+beside some 7 800 arrived notices a run lost to a parent that did not answer or was not
+heard beating. The figures that stood in the specification's Delivery queue, Notices and
+Capacity, and the build's RAM in the phone link, are those of this note and roadmap D316;
+the RAM moved to `docs/node.md`, Implementation notes.

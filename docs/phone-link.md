@@ -142,7 +142,7 @@ and its characteristics in the order of this table, `000f` unused:
 | service | `28bc0001-a1b8-4893-9537-2ee3559d7644` | | | |
 | Node | `28bc0002-…` | read | version(1) oldest(1) id(6) image(4) room(1) faults(1) | 14 |
 | Status | `28bc0003-…` | read, notify | flags(1) address(7) battery(2) relays(1) heard(1) boot_left(2) installing(2) inbox(1) phones(1) gps(1) gps_age(1) | 20 |
-| Send | `28bc0004-…` | write | ask(1) dst_pos(7) dst_id(6) payload(0–224) | 14–238 |
+| Send | `28bc0004-…` | write | notify(1) dst_pos(7) dst_id(6) payload(0–224) | 14–238 |
 | Inbox | `28bc0005-…` | read | msg_id(4) payload(0–224), empty when none | 0, 4–228 |
 | | | write | msg_id(4) | 4 |
 | Given back | `28bc0006-…` | read, notify | msg_id(4) wait(2) why(1), empty when none | 0, 7 |
@@ -323,14 +323,14 @@ notice's kind, as on the air, first in Notices for the phone the
 record's tag names, and notifies it. Notices keeps as many entries as one
 notification carries at an MTU of 247: the MTU less 3 (Vol 3 Part F
 §3.4.7.1), 244 bytes, so 48 of 5 bytes, 240 bytes; a notification carries
-the newest whole entries that fit, 4 at the default MTU. The value is that phone's own, by the same tag as Given
-back's, and a notice of a message whose pairing or guest's link has ended
-since it was taken is told to no one. A paired phone's value stays in RAM
-across its links, 240 bytes for each pairing and the guest's link: the
-lists take 2 184 bytes, the value as served 241 and its attributes 160,
-and the image's static RAM grew by 2 560 bytes with them, which leaves
-the node's call stack 19 240 bytes above its floor (`core-interface.md`,
-Memory; release build, 2026-12-19). Any reboot empties it, and a phone
+the newest whole entries that fit ([the service](#the-service)). The
+value is that phone's own, by the same tag as Given back's, and a notice
+of a message whose pairing or guest's link has ended since it was taken
+is told to no one. A guest's link lasts 30 s
+([public nodes](#public-nodes)), and most notices come later, so a guest
+is seldom told. A paired phone's value stays in RAM across its links
+([implementation notes](node.md#implementation-notes), RAM). Any reboot
+empties it, an install's too, which keeps Given back (above), and a phone
 away while more than 48 notices come misses the older ones.
 
 The app reads Notices at every link, as it reads Given back. Reading a
@@ -339,10 +339,12 @@ parts, and a notice put first between them moves the value by whole
 entries: the read still decodes, but the entry across the tear may join
 one message's ID to another's kind. So the app reads the value until two
 reads agree, at most three times, and else reports the read failed. It
-writes Send's ask 1, which asks for
-notices ([notices](protocol.md#notices)), for every text and text part a
+writes Send's `notify` 1, which sets the message's notify bit
+([notices](protocol.md#notices)), for every text and text part a
 person writes to a contact, and 0 for any other message: a fetch, a
-reaction, a card or a home's setting.
+reaction, a card or a home's setting. A `notify` byte other than 0 or 1
+is answered 0x13, a field the node does not take
+([the service](#the-service)).
 
 - **Arrived.** It marks as arrived each message whose ID comes with an
   arrived notice, earlier attempts of a text sent again included, even one
@@ -355,11 +357,9 @@ reaction, a card or a home's setting.
   Sent again), when a not-there notice names the newest attempt of a part
   and not every part has arrived; a not-there notice for an attempt
   already sent again changes nothing shown. Otherwise it shows the text as
-  sent, never as lost: notices are sometimes lost. In the simulator about
-  one delivered text in seven, and one in four or five where people walk
-  between stops, got no arrived notice, and of the texts not delivered
-  seven in ten got no notice at all ([notices](protocol.md#notices),
-  Losses and figures), so a text without a mark has most often arrived.
+  sent, never as lost: notices are sometimes lost
+  ([notices](protocol.md#notices), Losses), and a text without a mark
+  has most often arrived (roadmap D316).
 - **What it keeps.** For each part of a text: its attempt, the message ID
   of each attempt sent, and whether an arrived or a not-there notice named
   each (`bark.json`, version 7).
@@ -958,7 +958,8 @@ their last fetch said they are (roadmap D315).
   once its round's places are used, waits for the next fetch.
 - A reply given back to the mailbox as busy or for no neighbour goes
   again; one given back for no way does not.
-- A reply that the person's owner drops after the delivery TTL
+- A reply that the node owning the person's address
+  ([owner](protocol.md#owner)) drops after the delivery TTL
   ([delivery queue](protocol.md#delivery-queue)) comes again in a later
   round: after the app's 10 minutes for a place not come, or at worst
   after 6 hours when it was the round's last (When the app fetches,
@@ -1036,7 +1037,7 @@ twice, and the app takes a payload once ([the payload](#the-payload)).
 it reads the mail there through Inbox ([receiving](#receiving)).
 Elsewhere it fetches by itself, and the person may also fetch at once
 (Check now). The phone uses the node it is linked to or, as a guest, the
-public node of its latest errand ([public nodes](#public-nodes)), and is
+public node it last linked to as a guest ([public nodes](#public-nodes)), and is
 **in reach** while that node has an address and a live neighbour, as
 Status shows: bit 5, and `heard` above 0 ([the service](#the-service)).
 

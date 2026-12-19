@@ -177,15 +177,15 @@ the store, `Action::Store` and
 
 `AppCommand::Send` originates a message to `(dst_pos, dst_id)` with an opaque payload of
 at most 224 bytes (§7) and a one-byte `tag`, which of the application's senders it is
-from: a phone, the mailbox, whatever the driver tells apart, and `ask`, whether the message
-asks for notices, which the core carries in every DATA of the message as given (spec
+from: a phone, the mailbox, whatever the driver tells apart, and `notify`, the message's
+notify bit, which the core carries in every DATA of the message as given (spec
 "Notices"). The core never reads the tag;
 the message's record keeps it at the origin (spec "Message records") and hands it back
 with the message, so a give-back that comes minutes later reaches the sender that sent it.
 The driver offers one only while `accepts_send(now)` is true, and asks again after every
 `handle`, so an application waits for its node; a firmware's async send awaits it. The core
-reports nothing back about the message but a give-back and, for a message that asks, its
-notices (below), not even the first hop's ACK, which a user could read as delivered: from
+reports nothing back about the message but a give-back and, for a message whose notify bit
+is set, its notices (below), not even the first hop's ACK, which a user could read as delivered: from
 the moment it is taken the node is either sending it, waiting to, or will give it back. A
 message the node drops is reported only as `Trace::Dropped` (§3 rule 9).
 
@@ -259,7 +259,8 @@ nothing breaks this: the driver counts it, does not wait on the application agai
 its clock or its radio wakes it, and logs it at most once a minute.
 
 `AppCommand::SetPosition` sets own position from a map point set in the app, which wins
-over GPS: the node takes it and is fixed (spec "Position"). `AppCommand::ClearMapPoint`
+over GPS: the core stands the node off the point by the offset its ID gives, and the node
+is fixed there (spec "Position", the map point). `AppCommand::ClearMapPoint`
 clears it: the node stays where it is and its next accepted fix is its place (roadmap
 D84). `Platform::Fix` hands the core a GPS fix that passed the checks of spec
 "Position": the satellites' C/N0, which the driver makes from what the receiver reports,
@@ -498,14 +499,15 @@ the pieces carry no bytes and a block decodes when its count of distinct pieces 
   way, at most 72 ms from the close, so that a message it confirms is not placed
   twice. DATA the node answers as at any time throughout.
   `held(now)` is every message the node then holds, each once, as `Held { dst_pos, dst_id,
-  payload, ask, notice, hops, wrong, at }`: the same message after the reboot, as its long ID,
-  `Held::msg_id()`, is `MsgId::of` the three, its ask, the counts it goes on from, and in `at` where it was, the application's own,
+  payload, notify, notice, hops, wrong, at }`: the same message after the reboot, as its long ID,
+  `Held::msg_id()`, is `MsgId::of` the three, its notify bit, the counts it goes on from, and in `at` where it was, the application's own,
   a forward with its parent and its place in the send queue, or a message in the delivery
   queue or the inbox with its age, a return held for a sleepy parent with that parent
   (spec "Return to parent"); a notice queued or held for a sleepy parent is a `Held` too,
   `notice` its kind and the message it tells of, its other fields empty, `Held::msg_id()`
-  the notice's own ID; one queued is routed by that message's kept record, one held names
-  its parent in `at` (spec "Notices"). `remembered(now)` is the neighbour table and the
+  the notice's own ID; one queued is routed by that message's kept record, and is not put
+  back where the tables were not kept, one held names its parent in `at` (spec "Updates
+  over the mesh", the install). `remembered(now)` is the neighbour table and the
   message records as `Kept` entries in the core's own encoding, and `kept_slot(now)` a relay's
   first slot strictly after `now` as `KeptSlot { after, channel }`, `after` the time from
   `now` to it, rounded up, a slot still pending at `now`, held by the close or late on a
@@ -612,7 +614,7 @@ simulator keeps the last one across a `restart` and drops it at a `wipe`.
 | GPS (§4) | `Action::Locate` starts a search, one at or before now ends it; a fix after a hot or a cold start under the sky, none indoors for the share `[gps] no_sky`; `gps_tracks` read after each call, its time counted at the receiver's current, a walking relay handed a fix at each heartbeat while it holds; with `[gps] checks`, `fix_in_reach` asked of each fix (`bark-sim/src/gps.rs`, `sim.rs`) | `bark-driver` keeps the search's end and tells the application to rest, search or track after each call (`bark_driver::Gps`), ends a search at the first fix in reach, and asks `fix_in_reach` of each fix; the L76K's NMEA over UARTE1, its WAKEUP line high to run and low for standby, the UART off at rest (`bark-fw/src/gps.rs`) |
 | Store (§4) | the last `Stored` per node, kept across `restart`, dropped at `wipe` | a log of records on one of two flash pages, `STORE`, that take turns, so a power cut leaves one whole, written after the step that asked, through the MPSL's flash timeslots (`bark-fw/src/store.rs`, `bark-fw/logic/src/store.rs`, `bark-image/src/layout.rs`) |
 | Update (§4) | the policy takes every image offered; a piece kept is counted, and a block decodes at its count of pieces, a release's table proving it and a forged one never, the store beginning when the core asks; a piece's bytes are not written; a scenario's forger holds an image whose table proves nothing and streams it (`bark-sim/src/update.rs`) | `Holds` for the running image if the record's header is its version's and the slot hashes to it; the policy of `bark_image::policy`; a table sought in RAM and proved, the store begun with it when the core asks and once it is opened, then the pieces in the external flash's store, a step at a time; a piece served coded from the slot or the decoded blocks, or not sent if not filled within 372.8 ms; the image checked and staged as from the phone, and a reboot at a quiet moment; at its first boot the image confirms itself at `AppEvent::Heard`, or, with none within `update::heard_within` of its start, resets for the swap back, and the image back gives it up (`bark-fw/src/update/mesh.rs`, `update.rs` `trial`, `bark-fw/README.md` "Updates") |
-| Notice (§4) | counted against the traffic model's texts, each by its tag (`bark-sim`) | a phone's Notices, the newest 48 for each paired record in RAM across its links, the guest's dropped with its link, emptied by any reboot; the mailbox's and the bench's logged (`bark-fw/src/ble/`) |
+| Notice (§4) | counted against the traffic model's texts, each by its tag (`bark-sim`) | each notice logged, and a phone's put in its Notices, the newest 48 for each paired record in RAM across its links, the guest's dropped with its link, emptied by any reboot; the mailbox's replies set no notify bit, so none comes for them (`bark-fw/src/node.rs`, `bark-fw/src/ble/`) |
 | Inbox (§4) | the application reads and confirms each message at once | the node keeps the oldest in its mailbox's ring and confirms it once its slot is written; the phones read their own from the ring (`bark-fw/src/node.rs`, spec "Phone link", Receiving) |
 | Give-back (§4) | a tag for the traffic model's texts, the mailbox and what a node kept across a reboot; a text goes again for busy while young enough and for no neighbour, and ends for no way; a mailbox's reply and a kept message go again but for no way (`bark-sim/src/sim.rs`, `install.rs`) | a tag for each paired record, the guest's link, the mailbox, the message carried across a reboot and the bench; a phone's give-back is its Given back value, a record's kept in RAM across its links, a guest's dropped with its link; the mailbox's reply and the carried message go again but for no way; the bench's is logged (`bark-fw/logic/src/given_back.rs`, `bark-fw/src/node.rs`, `bark-fw/src/ble/`) |
 
@@ -657,7 +659,8 @@ There is no fixed target;
 the sizes follow from the design. The board's application has 255 KiB of RAM
 (`bark-image/src/layout.rs`), 261 120 B. The node image leaves its call stack 43 816 B,
 `bark-fw/scripts/uf2.py --stack` on the release build of 2026-12-19,
-against a floor of 24 576 B (`bark-fw/README.md`, "Tasks and the stack").
+against a floor of 24 576 B (`bark-fw/README.md`, "Tasks and the stack"); the phone link's
+Notices, outside the core, took 2 560 B of it (node.md "Implementation notes").
 The tests in `tables/mod.rs` and `node/relay/tests.rs` fix each entry's size and bound
 each table by its entries and the node outside its tables by 1 KiB; the totals above are
 those that `sizes` prints, copied by hand (2026-12-14).
