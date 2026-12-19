@@ -335,9 +335,11 @@ away while more than 48 notices come misses the older ones.
 
 The app reads Notices at every link, as it reads Given back. Reading a
 value twice changes nothing. Below an MTU of 247 a read takes several
-parts, and a notice that comes between them leaves parts of two values:
-the app reads a value that does not decode once more before it reports
-the read failed. It writes Send's ask 1, which asks for
+parts, and a notice put first between them moves the value by whole
+entries: the read still decodes, but the entry across the tear may join
+one message's ID to another's kind. So the app reads the value until two
+reads agree, at most three times, and else reports the read failed. It
+writes Send's ask 1, which asks for
 notices ([notices](protocol.md#notices)), for every text and text part a
 person writes to a contact, and 0 for any other message: a fetch, a
 reaction, a card or a home's setting.
