@@ -726,10 +726,41 @@ impl Node {
             return Ok(0);
         };
         let freed_place = current.map(|o| o.place).filter(|&k| k > 0);
-        match self.queue.free_place(hops, freed_place) {
-            Some(place) => Ok(place),
-            None if taking == Taking::Taken && why == Refused::Budget => Ok(0),
-            None => Err(why),
+        let notice = (why == Refused::SendQueueFull)
+            .then(|| self.notice_place().and_then(|i| self.queue.get(i)))
+            .flatten();
+        match (self.queue.free_place(hops, freed_place), notice) {
+            (Some(place), _) => Ok(place),
+            // The oldest notice gives its place, its frame no longer queued.
+            (None, Some(n)) => match self.radio.budget().available(now) + n.airtime() >= needs {
+                true => Ok(0),
+                false if taking == Taking::Taken => Ok(0),
+                false => Err(Refused::Budget),
+            },
+            (None, None) if taking == Taking::Taken && why == Refused::Budget => Ok(0),
+            (None, None) => Err(why),
+        }
+    }
+
+    /// The oldest notice waiting in the regular room whose hand-over is not
+    /// under way: its place is the one a packet that finds no other takes
+    /// (spec "Notices", Giving its place).
+    fn notice_place(&self) -> Option<usize> {
+        let under_way = self.in_flight().map(Outgoing::msg_id);
+        self.queue.iter().position(|o| {
+            o.place == 0 && o.message.notice().is_some() && Some(o.msg_id()) != under_way
+        })
+    }
+
+    /// Before a packet enters the regular room: if the room is full, its
+    /// oldest notice, which admission let the packet take the place of,
+    /// gives it up and is lost (spec "Notices", Giving its place).
+    pub(super) fn give_notice_place(&mut self, emit: &mut dyn FnMut(Action)) {
+        if self.regular() < SEND_QUEUE {
+            return;
+        }
+        if let Some(o) = self.notice_place().and_then(|i| self.queue.remove(i)) {
+            self.drop_msg(o.msg_id(), DropReason::NoticeGavePlace, emit);
         }
     }
 
@@ -750,7 +781,7 @@ impl Node {
     /// ahead of everything queued (spec "Delivery"), so the bucket need fit
     /// only its own frame.
     pub(super) fn no_room_to_deliver(&self, airtime: Duration, now: Instant) -> Option<Refused> {
-        if self.regular() >= SEND_QUEUE {
+        if self.regular() >= SEND_QUEUE && self.notice_place().is_none() {
             Some(Refused::SendQueueFull)
         } else if !self.affordable(airtime, now) {
             Some(Refused::Budget)
@@ -1499,6 +1530,9 @@ impl Node {
             since: now,
             ..self.onward(Message::of(d), (d.hops, d.wrong))
         };
+        if out.place == 0 {
+            self.give_notice_place(emit);
+        }
         if self.queue.push(out).is_err() {
             self.drop_msg(id, DropReason::SendQueueFull, emit);
         }
@@ -1531,7 +1565,7 @@ impl Node {
             return;
         }
         if !self.delivery.iter().any(|e| e.msg_id == id) {
-            self.give_place(emit);
+            self.give_place(false, emit);
         }
         match self.delivery.push(q) {
             Pushed::Duplicate => return,
@@ -1546,7 +1580,7 @@ impl Node {
             Pushed::Queued => self.forwarding.feed_due = true,
         }
         emit(Action::Trace(Trace::Queued { msg_id: id, node }));
-        self.deliver_now(node, now);
+        self.deliver_now(node, now, emit);
     }
 
     /// When a sleepy node next hands on the first message of its delivery
@@ -1616,7 +1650,7 @@ impl Node {
             };
             self.records
                 .put(at, Record::new(id, None, (hops, q.wrong), now));
-            if !self.push_forward(out, place, now) {
+            if !self.push_forward(out, place, now, emit) {
                 return;
             }
             self.delivery.remove(id);
@@ -1638,7 +1672,8 @@ impl Node {
             .get(by)
             .is_some_and(|n| n.leaving() && self.ends_at(n, (m.dst_id(), m.dst_pos())));
         let id = m.id();
-        ends && (self.delivery.has_room() || self.delivery.iter().any(|q| q.msg_id == id))
+        ends && (self.delivery.has_room(self.delivery_under_way())
+            || self.delivery.iter().any(|q| q.msg_id == id))
     }
 
     /// The current forward `out` leaves the send queue to wait for `by`
@@ -1655,7 +1690,7 @@ impl Node {
         q.hops = record.map_or(out.hops.saturating_sub(1), Record::highest_hops);
         q.wrong = record.map_or(out.wrong, Record::highest_wrong);
         q.holds = Holds::For(by);
-        self.give_place(emit);
+        self.give_place(false, emit);
         let pushed = self.delivery.push(q);
         debug_assert!(pushed != Pushed::Full, "a place was found for it");
         self.cancel_handover();
@@ -1721,7 +1756,7 @@ impl Node {
                 self.records
                     .put(at, Record::new(id, None, (hops, q.wrong), now));
             }
-            if !self.push_forward(out, place, now) {
+            if !self.push_forward(out, place, now, emit) {
                 return;
             }
             self.delivery.remove(id);
@@ -1748,7 +1783,16 @@ impl Node {
 
     /// Queue the forward `out`, whose record is in the table, into
     /// `place`, routed from the state as it is now: whether it was.
-    pub(super) fn push_forward(&mut self, out: Outgoing, place: u8, now: Instant) -> bool {
+    pub(super) fn push_forward(
+        &mut self,
+        out: Outgoing,
+        place: u8,
+        now: Instant,
+        emit: &mut dyn FnMut(Action),
+    ) -> bool {
+        if place == 0 {
+            self.give_notice_place(emit);
+        }
         let mut out = Outgoing {
             place,
             since: now,
@@ -1915,7 +1959,7 @@ impl Node {
     fn places_for(&self, node: NodeId) -> usize {
         match node == self.id {
             true => self.inbox.free(),
-            false => self.delivery.places(),
+            false => self.delivery.places(self.delivery_under_way()),
         }
     }
 
@@ -2048,6 +2092,7 @@ impl Node {
                         Kind::Forward,
                     )
                 };
+                self.give_notice_place(emit);
                 let _ = self.queue.push(out);
             } else {
                 self.arrive(id, &d, now, emit);
@@ -2376,6 +2421,9 @@ impl Node {
         q.node = parent;
         q.hops = record.highest_hops();
         q.wrong = record.highest_wrong();
+        if !self.delivery.iter().any(|e| e.msg_id == id) {
+            self.give_place(true, emit);
+        }
         match self.delivery.push(q) {
             Pushed::Full => self.drop_msg(id, DropReason::ReturnNoPlace, emit),
             Pushed::Duplicate => {}
@@ -2385,7 +2433,7 @@ impl Node {
                     node: parent,
                 }));
                 self.forwarding.feed_due = true;
-                self.deliver_now(parent, now);
+                self.deliver_now(parent, now, emit);
             }
         }
     }
@@ -2941,7 +2989,7 @@ impl Node {
             sleepy: true,
             attempts: out.tries,
         }));
-        self.deliver_now(to, now);
+        self.deliver_now(to, now, emit);
     }
 
     /// Every attempt of the current hand-over went unanswered

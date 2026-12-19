@@ -235,7 +235,7 @@ impl Bench {
                 toward: 0,
                 ..template
             };
-            assert!(r.push_forward(out, place, b.now), "room");
+            assert!(r.push_forward(out, place, b.now, &mut |_| {}), "room");
         };
         while self.relay.queue.regular() < SEND_QUEUE {
             add(self, 0);

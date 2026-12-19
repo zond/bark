@@ -3,8 +3,8 @@
 //! holds those for a sleepy node it hears, each for the delivery TTL at
 //! most ([`DeliveryQueue::expired`]), those that wait for a neighbour
 //! leaving the air, and the returns and notices held for a sleepy parent,
-//! which give their places up to a message for a node
-//! ([`DeliveryQueue::give_place`]). The inbox holds those for the node's
+//! which give their places up to a message for a node, and a notice to a
+//! return or another notice ([`DeliveryQueue::give_place`]). The inbox holds those for the node's
 //! own application, each until the application confirms it: none makes
 //! way.
 //!
@@ -333,35 +333,53 @@ impl<const N: usize> DeliveryQueue<N> {
     }
 
     /// Whether a message for a node finds a place: a free one, or one a
-    /// return or a notice held for a sleepy parent would give up.
-    pub fn has_room(&self) -> bool {
-        self.places() > 0
+    /// return or a notice held for a sleepy parent would give up; but
+    /// `except`, whose hand-over is under way.
+    pub fn has_room(&self, except: Option<MsgId>) -> bool {
+        self.places(except) > 0
     }
 
     /// How many messages for a node, one after another, find a place: the
     /// free ones, and those [`Self::give_place`] would give up in turn.
-    pub fn places(&self) -> usize {
-        N - self.len() + self.iter().filter(|q| q.for_parent()).count()
+    pub fn places(&self, except: Option<MsgId>) -> usize {
+        let gives = self.iter().filter(|q| Self::gives(q, false, except));
+        N - self.len() + gives.count()
     }
 
     /// When a message for a node finds a place ([`Self::has_room`]): at
     /// once if it does now, else once the first message for a node but
     /// `except` has waited the TTL; `None` if none will.
     pub fn room_at(&self, except: Option<MsgId>) -> Option<Instant> {
-        match self.has_room() {
+        match self.has_room(except) {
             true => Some(Instant::ZERO),
             false => self.expires_at(except),
         }
     }
 
-    /// Make a place in a full queue for a message for a node: the oldest
-    /// return or notice held for a sleepy parent gives it up, and is
-    /// returned (spec "Delivery queue").
-    pub fn give_place(&mut self) -> Option<Queued> {
+    /// Whether `q` gives its place up in a full queue: one held for a
+    /// sleepy parent, a return or a notice, or a notice alone where
+    /// `notices`; never `except`, whose hand-over is under way (spec
+    /// "Delivery queue").
+    fn gives(q: &Queued, notices: bool, except: Option<MsgId>) -> bool {
+        q.for_parent() && (!notices || q.notice().is_some()) && Some(q.msg_id) != except
+    }
+
+    /// Whether the queue is full and a notice held for a sleepy parent,
+    /// but `except`, would give its place up to a return or a notice
+    /// (spec "Notices", Giving its place).
+    pub fn notice_gives_place(&self, except: Option<MsgId>) -> bool {
+        self.is_full() && self.iter().any(|q| Self::gives(q, true, except))
+    }
+
+    /// Make a place in a full queue: for a message for a node the oldest
+    /// return or notice held for a sleepy parent gives it up, for a return
+    /// or a notice, `notices`, the oldest notice held there; never
+    /// `except`. The one given up is returned (spec "Delivery queue").
+    pub fn give_place(&mut self, notices: bool, except: Option<MsgId>) -> Option<Queued> {
         if !self.is_full() {
             return None;
         }
-        let i = self.iter().position(Queued::for_parent)?;
+        let i = self.iter().position(|q| Self::gives(q, notices, except))?;
         Some(self.entries.remove(i))
     }
 
@@ -560,20 +578,23 @@ mod tests {
         let mut ret = msg(2, 2, 200);
         ret.node = leaf(9);
         q.push(ret);
-        assert_eq!(q.give_place(), None, "not full");
-        assert_eq!(q.places(), 3);
+        assert_eq!(q.give_place(false, None), None, "not full");
+        assert_eq!(q.places(None), 3);
         q.push(msg(3, 3, 300));
-        assert!(q.is_full() && q.has_room());
-        assert_eq!(q.places(), 2, "the notice and the return");
+        assert!(q.is_full() && q.has_room(None));
+        assert_eq!(q.places(None), 2, "the notice and the return");
         assert_eq!(q.room_at(None), Some(Instant::ZERO));
         assert_eq!(
-            q.give_place().map(|e| e.msg_id),
+            q.give_place(false, None).map(|e| e.msg_id),
             Some(MsgId::test(1).notice(NoticeKind::Arrived))
         );
         q.push(msg(4, 4, 400));
-        assert_eq!(q.give_place().map(|e| e.msg_id), Some(MsgId::test(2)));
+        assert_eq!(
+            q.give_place(false, None).map(|e| e.msg_id),
+            Some(MsgId::test(2))
+        );
         q.push(msg(5, 5, 500));
-        assert!(!q.has_room() && q.give_place().is_none());
+        assert!(!q.has_room(None) && q.give_place(false, None).is_none());
         assert_eq!(q.room_at(None), Some(at(600)), "the oldest's age");
         assert_eq!(q.room_at(Some(MsgId::test(0))), Some(at(900)));
     }

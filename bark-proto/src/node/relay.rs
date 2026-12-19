@@ -932,7 +932,7 @@ impl Node {
             Timer::HandOn => self.hand_on(now, emit),
             Timer::HeardExpiry => self.heard_expired(now, emit),
             Timer::WaitedExpiry => self.neighbours.expire(now),
-            Timer::DeliveryRetry => self.delivery_retry(now),
+            Timer::DeliveryRetry => self.delivery_retry(now, emit),
             Timer::Seek => self.seek_step(now, emit),
         }
     }
@@ -1002,7 +1002,7 @@ impl Node {
             self.release_held(now, emit);
             self.release(now, emit);
             if self.forwarding.feed_due || self.forwarding.feed_at.is_some_and(|t| t <= now) {
-                self.feed(false, now);
+                self.feed(false, now, emit);
             }
         }
         while self.radio.idle() {

@@ -287,6 +287,10 @@ impl Node {
                         }
                     }
                 };
+                // What it held fitted: a notice gives no place to it.
+                if place == 0 && self.queue.regular() >= SEND_QUEUE {
+                    return false;
+                }
                 if self.records.get(id).is_none() {
                     // The table outnumbers what a node holds
                     // (`tables/records.rs`).
@@ -296,7 +300,7 @@ impl Node {
                     self.records
                         .put(at, Record::new(id, parent, (m.hops, m.wrong), now));
                 }
-                self.push_forward(out, place, now)
+                self.push_forward(out, place, now, &mut |_| {})
             }
             HeldAt::Delivery { age, flushed } => {
                 self.put_back_delivery(queued(age, m.dst_id, here(flushed)))
@@ -354,7 +358,8 @@ impl Node {
                     Kind::Forward,
                 );
                 let room = self.queue.regular() < SEND_QUEUE;
-                room && self.records.get(of).is_some() && self.push_forward(out, 0, now)
+                room && self.records.get(of).is_some()
+                    && self.push_forward(out, 0, now, &mut |_| {})
             }
             HeldAt::Return {
                 parent,

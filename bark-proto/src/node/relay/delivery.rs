@@ -53,6 +53,7 @@ impl Node {
         node: NodeId,
         retry: bool,
         now: Instant,
+        emit: &mut dyn FnMut(Action),
     ) -> Result<(), Option<Instant>> {
         let Some(n) = self.heard.get(node).copied() else {
             return Ok(());
@@ -102,6 +103,7 @@ impl Node {
         let (msg_id, airtime) = (q.msg_id, out.airtime());
         if early {
             if self.spares_long(airtime, Some(msg_id), now) {
+                self.give_notice_place(emit);
                 let _ = self.queue.push(out);
             }
             return Ok(());
@@ -114,6 +116,7 @@ impl Node {
             Some(Refused::SendQueueFull) => return Err(None),
             Some(_) => return Err(self.radio.budget().allowed_at(airtime, REPLY_RESERVE, now)),
         }
+        self.give_notice_place(emit);
         let _ = self.queue.push(out);
         Ok(())
     }
@@ -144,7 +147,7 @@ impl Node {
 
     /// Offer the send queue the oldest queued message of each node, oldest
     /// first, until it has no room, and note when to offer again.
-    pub(super) fn feed(&mut self, retry: bool, now: Instant) {
+    pub(super) fn feed(&mut self, retry: bool, now: Instant, emit: &mut dyn FnMut(Action)) {
         self.forwarding.feed_due = false;
         self.forwarding.feed_at = None;
         if self.sleepy() {
@@ -164,22 +167,22 @@ impl Node {
                 .take(i)
                 .any(|q| q.node == node && !q.waits());
             if first && !q.waits() {
-                if let Err(at) = self.try_deliver(node, retry, now) {
+                if let Err(at) = self.try_deliver(node, retry, now, emit) {
                     self.forwarding.feed_at = at;
                     return;
                 }
             }
             i += 1;
         }
-        if let Err(at) = self.feed_direct(now) {
+        if let Err(at) = self.feed_direct(now, emit) {
             self.forwarding.feed_at = at;
         }
     }
 
     /// Hand `node`'s oldest message to the send queue as [`Self::feed`]
     /// would.
-    pub(super) fn deliver_now(&mut self, node: NodeId, now: Instant) {
-        if let Err(Some(at)) = self.try_deliver(node, false, now) {
+    pub(super) fn deliver_now(&mut self, node: NodeId, now: Instant, emit: &mut dyn FnMut(Action)) {
+        if let Err(Some(at)) = self.try_deliver(node, false, now, emit) {
             self.forwarding.feed_at = Some(self.forwarding.feed_at.map_or(at, |t| t.min(at)));
         }
     }
@@ -201,14 +204,18 @@ impl Node {
         self.heard.took(node, now);
         emit(Action::Trace(Trace::Delivered { msg_id, node, by }));
         self.begin_notice(msg_id, NoticeKind::Arrived, m.ask(), now, emit);
-        self.deliver_now(node, now);
+        self.deliver_now(node, now, emit);
     }
 
     /// Hand the send queue the next message that goes whether or not its
     /// node is in a window, one at a time: to a node heard as a relay, or
     /// the flush once this node leaves to turn sleepy (spec "Delivery").
     /// Returns when the bucket will fit it, if only the bucket lacks.
-    fn feed_direct(&mut self, now: Instant) -> Result<(), Option<Instant>> {
+    fn feed_direct(
+        &mut self,
+        now: Instant,
+        emit: &mut dyn FnMut(Action),
+    ) -> Result<(), Option<Instant>> {
         if self.queue.iter().any(|o| o.kind == Kind::Direct) {
             return Ok(());
         }
@@ -267,6 +274,7 @@ impl Node {
                 *flushed |= q.relay_home().is_none();
             }
         }
+        self.give_notice_place(emit);
         let _ = self.queue.push(out);
         Ok(())
     }
@@ -314,17 +322,24 @@ impl Node {
         Some(q)
     }
 
-    /// Make a place in the full delivery queue for a message for a node,
-    /// if a return or a notice held for a sleepy parent can give it up
-    /// (spec "Delivery queue"). Nobody is told.
-    pub(super) fn give_place(&mut self, emit: &mut dyn FnMut(Action)) {
-        let Some(q) = self.delivery.give_place() else {
+    /// Make a place in the full delivery queue: for a message for a node
+    /// a return or a notice held for a sleepy parent gives it up, for a
+    /// return or a notice, `notices`, a notice held there; never the one
+    /// whose hand-over is under way (spec "Delivery queue", "Notices").
+    /// Nobody is told.
+    pub(super) fn give_place(&mut self, notices: bool, emit: &mut dyn FnMut(Action)) {
+        let under_way = self.delivery_under_way();
+        let Some(q) = self.delivery.give_place(notices, under_way) else {
             return;
         };
         self.unqueue(q.msg_id);
+        let reason = match q.notice() {
+            Some(_) => DropReason::NoticeGavePlace,
+            None => DropReason::ReturnEvicted,
+        };
         emit(Action::Trace(Trace::Dropped {
             msg_id: q.msg_id,
-            reason: DropReason::ReturnEvicted,
+            reason,
         }));
     }
 
@@ -407,9 +422,9 @@ impl Node {
         )
     }
 
-    pub(super) fn delivery_retry(&mut self, now: Instant) {
+    pub(super) fn delivery_retry(&mut self, now: Instant, emit: &mut dyn FnMut(Action)) {
         self.forwarding.delivery_retry_at = now + DELIVERY_RETRY;
-        self.feed(true, now);
+        self.feed(true, now, emit);
     }
 
     /// When the send queue's feed, which `schedule` runs on every event,

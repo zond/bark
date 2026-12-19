@@ -300,9 +300,13 @@ pub enum DropReason {
     /// or carried, or a held one's parent left the heard table (spec
     /// "Return to parent").
     ReturnUnheard,
-    /// A return or a notice held for a sleepy parent gave its place in the
-    /// delivery queue up to a message for a node (spec "Delivery queue").
+    /// A return held for a sleepy parent gave its place in the delivery
+    /// queue up to a message for a node (spec "Delivery queue").
     ReturnEvicted,
+    /// A notice gave its place, in the send queue's regular room or held
+    /// for a sleepy parent in the delivery queue, up to a packet that had
+    /// no other (spec "Notices", Giving its place).
+    NoticeGavePlace,
     /// A return or a notice held for a sleepy parent that the flush of a
     /// relay turning sleepy did not deliver (spec "Return to parent",
     /// "Sleepy nodes").

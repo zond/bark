@@ -102,8 +102,8 @@ fn an_arrived_notice_ends_a_held_not_there_one_in_a_full_queue() {
 }
 
 /// A message for a node arriving at a full delivery queue takes the place
-/// of a notice held for a sleepy parent, which is dropped, nobody told
-/// (spec "Delivery queue").
+/// of a notice held for a sleepy parent, which is lost, nobody told
+/// (spec "Delivery queue", "Notices").
 #[test]
 fn a_message_for_a_node_takes_a_held_notice_s_place() {
     let (mut r, of, s, mut now) = holding_for_parent();
@@ -127,9 +127,45 @@ fn a_message_for_a_node_takes_a_held_notice_s_place() {
     assert!(held(&r, s).is_empty(), "its place given");
     let evicted = Trace::Dropped {
         msg_id: notice,
-        reason: DropReason::ReturnEvicted,
+        reason: DropReason::NoticeGavePlace,
     };
     assert!(traces.contains(&evicted), "{traces:?}");
+}
+
+/// A notice for a sleepy parent that finds the delivery queue full takes
+/// the place of the oldest notice held there, which is lost, nobody told;
+/// with none held there it is not begun (spec "Notices", Giving its
+/// place; "Delivery queue").
+#[test]
+fn a_notice_takes_a_held_notice_s_place() {
+    let (mut r, of, s, now) = holding_for_parent();
+    begin(&mut r, of, NoticeKind::NotThere, now);
+    fill(&mut r, now);
+    let other = MsgId::test(77);
+    let at = r.record_place().unwrap();
+    let home = r.home;
+    r.records
+        .put(at, Record::new(other, Some((s, home)), (0, 0), now));
+    let traces = begin(&mut r, other, NoticeKind::NotThere, now);
+    let gave = Trace::Dropped {
+        msg_id: of.notice(NoticeKind::NotThere),
+        reason: DropReason::NoticeGavePlace,
+    };
+    assert!(traces.contains(&gave), "{traces:?}");
+    assert_eq!(held(&r, s), [NoticeKind::NotThere]);
+    assert!(r
+        .delivery
+        .iter()
+        .any(|q| q.msg_id == other.notice(NoticeKind::NotThere)));
+    // None held now but that one: a third is not begun.
+    r.delivery.remove(other.notice(NoticeKind::NotThere));
+    fill(&mut r, now);
+    let third = MsgId::test(78);
+    let at = r.record_place().unwrap();
+    r.records
+        .put(at, Record::new(third, Some((s, home)), (0, 0), now));
+    let traces = begin(&mut r, third, NoticeKind::NotThere, now);
+    assert!(traces.is_empty(), "{traces:?}");
 }
 
 /// A notice held for a sleepy parent is dropped by no age, but once its
@@ -367,14 +403,14 @@ impl Pair {
 }
 
 /// Two relays, each the other's parent for different messages, each with
-/// its regular room full of notices for the other: each refuses the
-/// other's notices for want of room, and a message that has travelled no
-/// hop finds no place at either. Nothing bounds a notice's wait for a
-/// refusing parent, so this lasts while both stand (the reviewer's case,
-/// 2026-12-19).
+/// its regular room full of notices for the other: each takes the other's
+/// notices, each in the place of its own oldest, which is lost, and the
+/// rooms drain. Before a notice gave its place, each refused the other's
+/// for want of room for as long as both stood, and a message that had
+/// travelled no hop found no place at either (the reviewer's case,
+/// 2026-12-19; spec "Notices", Giving its place).
 #[test]
-#[ignore = "demonstrates the lock that nothing ends: an hour of refusals"]
-fn two_relays_full_of_notices_for_each_other_refuse_each_other() {
+fn two_relays_full_of_notices_for_each_other_drain() {
     use crate::tables::budget::ACK_AIRTIME;
     use crate::tables::send_queue::{Kind, Message, Outgoing, SEND_QUEUE};
     let mut p = Pair::new();
@@ -408,7 +444,7 @@ fn two_relays_full_of_notices_for_each_other_refuse_each_other() {
                 r.forward_preamble(),
                 Kind::Forward,
             );
-            assert!(r.push_forward(out, 0, now));
+            assert!(r.push_forward(out, 0, now, &mut |_| {}));
         }
         p.nodes[me].forwarding.feed_due = true;
     }
@@ -424,20 +460,27 @@ fn two_relays_full_of_notices_for_each_other_refuse_each_other() {
         )
     };
     let passed = |t: &Trace| matches!(t, Trace::NoticePassed { .. });
-    for i in 0..2 {
-        std::eprintln!(
-            "node {i}: refused for room {}, notices passed {}, regular room {}",
-            p.count(i, full),
-            p.count(i, passed),
-            p.nodes[i].queue.regular()
-        );
-    }
+    let gave = |t: &Trace| {
+        matches!(
+            t,
+            Trace::Dropped {
+                reason: DropReason::NoticeGavePlace,
+                ..
+            }
+        )
+    };
     for i in 0..2 {
         let r = &p.nodes[i];
         let air = crate::radio::time_on_air(40, MIN_PREAMBLE_SYMBOLS);
         let fresh = r.admit(air, Taking::Offered(ACK_AIRTIME), 0, false, p.now);
-        assert_eq!(fresh, Err(Refused::SendQueueFull), "{i}: no hop travelled");
-        assert!(p.count(i, full) > 100, "{i} refused all the hour");
-        assert_eq!(p.count(i, passed), 0, "{i} passed none");
+        assert_eq!(fresh, Ok(0), "{i}: no hop travelled");
+        assert_eq!(p.count(i, full), 0, "{i} refused for room");
+        assert!(p.count(i, passed) > 0, "{i} passed");
+        assert!(
+            !r.queue.iter().any(|o| o.message.notice().is_some()),
+            "{i} drained"
+        );
     }
+    // A notice taken found the room full.
+    assert!(p.count(0, gave) + p.count(1, gave) > 0, "places given");
 }
