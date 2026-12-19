@@ -13,7 +13,7 @@ use super::gatt::{access, open_handles, tell_of_change, Cccd, Gatt, Server};
 use super::node_side::{ask, phones_moved, public, turn_moved};
 use super::state::{From, Notify, Request, LINK, NOTIFY};
 use super::values::{
-    answer_now, given_back_now, inbox_now, inbox_read, progress, refresh, status_now,
+    answer_now, given_back_now, inbox_now, inbox_read, notices_now, progress, refresh, status_now,
 };
 use super::writes::{
     write_ask, write_clock, write_confirm, write_home, write_image, write_map_point,
@@ -178,6 +178,14 @@ impl Serving<'_, '_, '_> {
                 .notify(conn, &given_back_now(slot), true)
                 .await;
         }
+        // The newest that fit the link's MTU; the value read stays whole.
+        if n.notices {
+            let room = bark_link::value_room(conn.raw().att_mtu());
+            let _ = link
+                .notices
+                .notify_raw(conn, &notices_now(slot, room), false)
+                .await;
+        }
         if n.answer && record_of(conn).is_some() {
             let _ = link.ask.notify(conn, &answer_now(), true).await;
         }
@@ -315,6 +323,14 @@ impl Serving<'_, '_, '_> {
         if inbox && continued {
             if let Err(e) = conn.set(&link.inbox, &inbox_now(slot)) {
                 log::error!("ble: inbox {}", HostError(&e));
+            }
+        }
+        // So is Notices, read in parts only below the MTU the app asks for:
+        // a later part reads this phone's, unless a notice came between.
+        if continued && read_of(&incoming) == Some(link.notices.handle) {
+            let all = bark_link::Notices::MAX_LEN;
+            if let Err(e) = conn.set(&link.notices, &notices_now(slot, all)) {
+                log::error!("ble: notices {}", HostError(&e));
             }
         }
         let writing = written(&incoming).is_some();

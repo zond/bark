@@ -168,12 +168,15 @@ pub struct Link {
     pub ask: heapless::Vec<u8, { bark_link::Answer::LEN }>,
     #[characteristic(uuid = le_bytes(uuid::PHONES), read, write, permissions(authenticated))]
     pub phones: heapless::Vec<u8, { bark_link::phones::MAX_LEN }>,
+    #[characteristic(uuid = le_bytes(uuid::NOTICES), read, notify)]
+    pub notices: heapless::Vec<u8, { bark_link::Notices::MAX_LEN }>,
 }
 
 /// The handles a guest may use on a public node: the values of Node,
-/// Status, Send, Inbox, Given back and Recipient, and the subscriptions
-/// to Status and Given back (spec "Phone link", Public nodes).
-pub(super) fn open_handles(link: &Link) -> [u16; 8] {
+/// Status, Send, Inbox, Given back, Notices and Recipient, and the
+/// subscriptions to Status, Given back and Notices (spec "Phone link",
+/// Public nodes).
+pub(super) fn open_handles(link: &Link) -> [u16; 10] {
     let cccd = |h: Option<u16>| h.expect("it notifies");
     [
         link.node.handle,
@@ -183,6 +186,8 @@ pub(super) fn open_handles(link: &Link) -> [u16; 8] {
         link.inbox.handle,
         link.given_back.handle,
         cccd(link.given_back.cccd_handle),
+        link.notices.handle,
+        cccd(link.notices.cccd_handle),
         link.recipient.handle,
     ]
 }
@@ -211,6 +216,7 @@ pub(super) fn access<'a>(att: &'a AttClient<'_>) -> Access<'a> {
                 uuid::SEND,
                 uuid::INBOX,
                 uuid::GIVEN_BACK,
+                uuid::NOTICES,
                 uuid::RECIPIENT,
             ]
             .map(|u| Uuid::new_long(le_bytes(u)));

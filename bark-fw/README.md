@@ -139,7 +139,8 @@ with the place the board stands at. Every protocol event (`Trace`, in
 the bench build only, below), every message for the node, and
 a message given back, with why and the time left to wait
 (`given back ... why=busy retry_in_ms=`; `mailbox:` and `carry:` lines
-for the node's own), is a log line, and at
+for the node's own), and a notice of a phone's message
+(`notice id=... kind=arrived tag=...` or `kind=not-there`) is a log line, and at
 the first event 10 s or more after the last a `driver` line gives the
 loop's counters (`sniffs` counts the starts of duty-cycled receive) and
 its longest times and `stack_used`, the call stack's high-water mark;
@@ -499,9 +500,9 @@ step shows on the board as `longest_handle_us` in the 10 s line.
 over the mesh sends it in, the table's among them, and its static RAM,
 and fails past a budget of 40 blocks, under the 48 the update carries
 (`BUDGET_BLOCKS` in the script says why and what to do when it is
-reached); CI runs it on the release build. On 2026-12-14 the node image
-is 593 048 B of flash, 39 blocks, with 215 688 B of static RAM, which
-leaves the stack 45 432 B.
+reached); CI runs it on the release build. On 2026-12-19 the node image
+is 501 528 B of flash, 33 blocks, with 217 304 B of static RAM, which
+leaves the stack 43 816 B.
 
 The same line counts what the radio heard since boot: `frames` passed
 their CRC, and `failed` began and gave no frame, split into
@@ -1670,7 +1671,7 @@ time. A link neither paired nor pairing, a guest's or a stranger's on a
 private node, ends 30 s after it began, one pairing 60 s after its code
 was shown (`bark_fw_logic::link::ends_at`), and a second guest's as soon
 as it writes Recipient while one is up. Node, Status, Send, Inbox,
-Given back and Recipient have no permission in the attribute
+Given back, Notices and Recipient have no permission in the attribute
 table, as the host cannot tell a public node from another, and
 `allowed` refuses them on a link that is no record's while the node is
 not public, as the host refused them before. The node's loop puts every
@@ -1705,7 +1706,12 @@ Sending). Each message the node hands the core carries a tag naming its
 sender, a record's phone, the guest's link, the mailbox, the message
 carried across a reboot or the bench (`bark_fw_logic::given_back`), and
 a message given back goes by its tag: kept with its phone's record, in
-RAM until a reboot, a guest's with its link and dropped with it. The
+RAM until a reboot, a guest's with its link and dropped with it. A
+notice of a message goes by the same tag, first into its phone's
+Notices, the newest 48 for each record and for the guest's link, in RAM
+alone (`bark_fw_logic::notices`): 2.2 KB of static RAM, and 0.4 KB more
+for the characteristic's value and attributes. Its notification carries
+the newest whole entries that fit the link's MTU. The
 mailbox's reply and the carried message go again unless given back for
 no way. The console's
 `status` has `public=true` or `public=false`, read from the phones in

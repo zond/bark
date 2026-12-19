@@ -19,6 +19,7 @@ pub mod lfclk;
 pub mod line;
 pub mod link;
 pub mod mesh;
+pub mod notices;
 pub mod reset;
 pub mod store;
 pub mod watchdog;
