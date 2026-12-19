@@ -6441,6 +6441,7 @@ fn the_default_wrong_hop_cap() {
 mod anchor_wait;
 mod formats;
 mod gave_way;
+mod notices;
 mod queue;
 mod reach;
 mod timing;
