@@ -86,10 +86,6 @@ class NodeRecord {
   /// When a guest's errand last read its ring through, and what the last
   /// errand there read of it.
   DateTime? ringReadAt;
-
-  /// When a guest's link last read its ring through, on the boot clock,
-  /// for its signal ([Links.signalled]).
-  Duration? ringReadBoot;
   GuestReading? asGuest;
 
   /// Paired, and the node still holds the phone's bond: the phone is

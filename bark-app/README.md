@@ -1160,9 +1160,11 @@ the filter on it is not known to work for a node's random static
 address on every phone, and calls the running Dart session under a wake
 lock as the alarm's receiver does, one call at a time. The session
 (`Links.signalled`) starts a round whose errand goes to that node,
-unless a link is up or being made, or a link of the phone's own read the
-node's ring within the last 30 s by the boot clock, as the bit stays up
-after the read for what it has just read. With no session running the
+unless a link is up or being made, or an errand a report started there
+began within the last 30 s by the boot clock, whatever came of it, as
+the bit stays up after the read for what was just read and a node with
+another guest's link up turns the errand away. Such an errand turned
+away is not counted toward giving up the node. With no session running the
 receiver stops the scan, so that a report does not start the process
 again and again. What one phone did with such a scan, the screen off,
 and what is not yet measured, are in `docs/guest-signal-2026-12-19.md`;

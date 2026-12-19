@@ -4,6 +4,7 @@
 // changed during a run, the fetches kept in the queue, Android's wakes,
 // and a guest of public nodes away from its home.
 
+import 'dart:async';
 import 'dart:typed_data';
 
 import 'package:bark_app/alerts.dart';
@@ -524,16 +525,15 @@ void main() {
       });
     });
 
-    test('a signal from the guest\'s node: an errand at once, unless a link '
-        'of its own read the node within 30 s; another device\'s, or one '
-        'while a signal\'s errand runs, does nothing', () {
+    test('a signal from the guest\'s node: an errand at once, and none '
+        'for 30 s after it began, however often the signal comes; another '
+        'device\'s, or one while a signal\'s errand runs, does nothing', () {
       run((async, app, ble, n, sleep) {
         final name = nodeName(aId);
         while (ble.connects.isEmpty || app.session.connected) {
           async.elapse(const Duration(milliseconds: 100));
         }
         expect(app.links.guestNode, name);
-        final read = app.session.file.nodes[name]!.ringReadBoot!;
         final errands = ble.connects.length;
         bool signal(String device) {
           var done = false;
@@ -542,13 +542,8 @@ void main() {
           return done;
         }
 
-        // Just read: nothing.
-        expect(signal(a), isTrue);
-        expect(ble.connects, hasLength(errands));
-        // Past the 30 s, before the minute's errand.
-        async.elapse(read + Links.signalQuiet - async.elapsed);
-        expect(ble.connects, hasLength(errands));
         expect(signal(b), isTrue);
+        final began = async.elapsed;
         var done = false;
         n.signalled!(a).then((_) => done = true);
         async.flushMicrotasks();
@@ -557,10 +552,40 @@ void main() {
           async.elapse(const Duration(milliseconds: 10));
         }
         expect(ble.connects, hasLength(errands + 1));
-        expect(async.elapsed - read, lessThan(guestCheck));
+        expect(app.session.file.nodes[name]!.ringReadAt, isNotNull);
+        // Android's reports, about one a second while the bit is up.
+        while (async.elapsed + const Duration(seconds: 1) <
+            began + Links.signalQuiet) {
+          async.elapse(const Duration(seconds: 1));
+          expect(signal(a), isTrue);
+        }
+        expect(ble.connects, hasLength(errands + 1));
         expect(log(app).where((l) => l.startsWith('Signal from')), [
           'Signal from $name',
         ]);
+      });
+    });
+
+    test('a signal every second for a minute from the guest\'s node, whose '
+        'links another guest holds: at most two errands, and the node '
+        'kept', () {
+      run((async, app, ble, n, sleep) {
+        final name = nodeName(aId);
+        while (ble.connects.isEmpty || app.session.connected) {
+          async.elapse(const Duration(milliseconds: 100));
+        }
+        expect(app.links.guestNode, name);
+        final errands = ble.connects.length;
+        final node = ble.nodes[a]!;
+        for (var t = 0; t < 60; t++) {
+          if (node.guests.isEmpty) node.connectGuest();
+          unawaited(n.signalled!(a));
+          async.elapse(const Duration(seconds: 1));
+        }
+        final made = ble.connects.length - errands;
+        expect(made, inInclusiveRange(1, 2));
+        expect(app.links.guestNode, name);
+        expect(log(app).where((l) => l.startsWith('Not reached')), isEmpty);
       });
     });
 

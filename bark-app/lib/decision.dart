@@ -290,8 +290,8 @@ bool countsMiss(Situation s) {
 /// the phone keeps to between a guest's errands: did not hear it as
 /// [chooseNode] would choose it, usable and one it may use ([mayUse]), so
 /// that a node made private, or passed over since, is missed as one not
-/// heard. An errand there that the node did not serve is a miss too
-/// (`Links`).
+/// heard. An errand there that the node did not serve is a miss too,
+/// unless only a signal started it ([errandOwed], `Links`).
 /// [ownGone] such rounds in a row give it up, by the test and count that
 /// call the paired nodes out of reach. The node starts advertising again
 /// as soon as it sees a guest's link end (`bark-fw/src/ble/mod.rs`,
@@ -468,11 +468,16 @@ String? _stopAt(Situation s) {
   return s.own.length == 1 ? s.own.single : null;
 }
 
-/// Whether a public node is due a guest's errand: something waits to be
-/// sent, it signalled something for the person, or its ring has not been
-/// read for [guestCheck].
-bool _errandDue(Situation s, String node) {
-  if (s.toSend || s.signalled == node) return true;
+/// Whether a public node is due a guest's errand: it signalled something
+/// for the person, or the errand is owed it anyway ([errandOwed]).
+bool _errandDue(Situation s, String node) =>
+    s.signalled == node || errandOwed(s, node);
+
+/// Whether a public node is owed a guest's errand whatever it signals:
+/// something waits to be sent, or its ring has not been read for
+/// [guestCheck].
+bool errandOwed(Situation s, String node) {
+  if (s.toSend) return true;
   final at = s.nodes[node]?.ringReadAt;
   return at == null || s.now.difference(at) >= guestCheck;
 }
