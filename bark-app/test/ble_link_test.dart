@@ -315,21 +315,32 @@ void main() {
     await link.close();
   });
 
-  // "Notices keeps as many entries as one notification carries at an MTU
-  // of 247": below it a read takes several parts, and a notice between
-  // them tears it, so a value that does not decode is read once more.
-  test('Notices torn by a notice between the parts of a read is read once '
-      'more; twice, the read fails', () async {
+  // "A read that a notice put first tears still decodes, but may join one
+  // message's ID to another's kind: the app reads the value until two
+  // reads agree, at most three times, and else reports the read failed."
+  test('Notices torn by a notice between the parts of a read is read until '
+      'two reads agree', () async {
     final node = HiddenNode(device)..scanned = true;
     UniversalBle.setInstance(node);
     final (link, _) = await BleLink.connect(device, name: 'bark-7572482fc367');
-    final torn = Uint8List.fromList([1, 2, 3, 4, 99]);
-    final whole = Notice.encode([const Notice(0x01020304, NoticeKind.arrived)]);
-    node.notices.addAll([torn, whole]);
-    expect((await link.readNotices()).map((n) => (n.msgId, n.kind)), [
-      (0x01020304, NoticeKind.arrived),
+    const e0 = Notice(0x22222222, NoticeKind.arrived);
+    const e1 = Notice(0x11111111, NoticeKind.notThere);
+    const e2 = Notice(0x33333333, NoticeKind.arrived);
+    final old = Notice.encode([e1, e0]), now = Notice.encode([e2, e1, e0]);
+    // Torn at e0's kind: e0's ID with e1's kind.
+    final torn = Uint8List.fromList([...old.take(9), ...now.skip(9)]);
+    expect(Notice.decode(torn).map((n) => (n.msgId, n.kind)), [
+      (e1.msgId, e1.kind),
+      (e0.msgId, NoticeKind.notThere),
+      (e0.msgId, e0.kind),
     ]);
-    node.notices.addAll([torn, torn]);
+    node.notices.addAll([torn, now, now]);
+    expect(
+      (await link.readNotices()).map((n) => (n.msgId, n.kind)),
+      [e2, e1, e0].map((n) => (n.msgId, n.kind)),
+    );
+    expect(node.notices, isEmpty);
+    node.notices.addAll([old, torn, now]);
     await expectLater(link.readNotices(), throwsA(isA<Malformed>()));
     await link.close();
   });

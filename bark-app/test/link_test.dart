@@ -82,6 +82,39 @@ void main() {
     }
   });
 
+  // "A notice put first between them moves the value by whole entries,
+  // so a torn read decodes, but the entry across the tear may join one
+  // message's ID to another's kind" (spec "Phone link", Sending, Notices).
+  test('Notices torn by notices put first between the parts of a read '
+      'decodes, one entry garbled', () {
+    Notice entry(int i) => Notice(
+      (0x9e3779b1 * (i + 1)) & 0xffffffff,
+      i.isEven ? NoticeKind.arrived : NoticeKind.notThere,
+    );
+    for (final mtu in [23, 50, 100, 185]) {
+      final part = mtu - 1;
+      for (var n = 1; n <= Notice.most; n++) {
+        for (final more in [1, 2, 3]) {
+          // Newest first: entry n + more - 1 is the newest after.
+          final before = [for (var i = n - 1; i >= 0; i--) entry(i)];
+          final after = [for (var i = n + more - 1; i >= 0; i--) entry(i)]
+              .take(Notice.most)
+              .toList();
+          final old = Notice.encode(before), now = Notice.encode(after);
+          final real = {for (final e in after) (e.msgId, e.kind)};
+          for (var at = part; at < old.length; at += part) {
+            final torn = [...old.take(at), ...now.skip(at)];
+            final read = Notice.decode(torn);
+            final garbled = read
+                .where((e) => !real.contains((e.msgId, e.kind)))
+                .toList();
+            expect(garbled.length, lessThanOrEqualTo(1));
+          }
+        }
+      }
+    }
+  });
+
   test('FNV-1a as published', () {
     int fnv(List<int> b) =>
         b.fold(0x811c9dc5, (h, x) => ((h ^ x) * 0x01000193) & 0xffffffff);

@@ -335,9 +335,11 @@ away while more than 48 notices come misses the older ones.
 
 The app reads Notices at every link, as it reads Given back. Reading a
 value twice changes nothing. Below an MTU of 247 a read takes several
-parts, and a notice that comes between them leaves parts of two values:
-the app reads a value that does not decode once more before it reports
-the read failed. It writes Send's ask 1, which asks for
+parts, and a notice put first between them moves the value by whole
+entries: the read still decodes, but the entry across the tear may join
+one message's ID to another's kind. So the app reads the value until two
+reads agree, at most three times, and else reports the read failed. It
+writes Send's ask 1, which asks for
 notices ([notices](protocol.md#notices)), for every text and text part a
 person writes to a contact, and 0 for any other message: a fetch, a
 reaction, a card or a home's setting.
@@ -848,10 +850,17 @@ its card and its address change nothing. Payloads are not padded.
   of a long text do. It never counts as having told the address, as its
   `sent` is old; the next message carries it. A first message sent again
   whose card, grown since, no longer fits whole carries no address and
-  its card less the node it names, then less the name, as far as it
-  must; the first carried a home or a node, so this always fits. The app
-  offers it while the highest attempt among the parts is below 7. Send
-  again sends texts alone.
+  its card less the node it names, only where the card has a home, so
+  that the card always holds an address, then with its name shortened,
+  in whole characters, as far as it must, and wholly only where nothing
+  else fits. The first carried a home or a node, so this fits, but where
+  the first went from a node with no address under a name of fewer than
+  4 bytes and the card's home has since been cleared: Send again then
+  refuses it as too long. A receiver never lets the card of a first
+  message sent again, its attempt above 0, replace the name it holds with
+  a shorter one. The app offers it while
+  the highest attempt among the parts is below 7. Send again sends texts
+  alone.
 - A reaction names the text by its first part's `sent`; the newest by its
   message's `sent` stands. A reader drops a message whose reaction is no
   character, more than one, or longer than the bound (roadmap D185, D187).

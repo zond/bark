@@ -918,8 +918,10 @@ D90).
 reception whether it takes or refuses, but acts on a packet it takes, into
 its send queue, delivery queue or inbox and record, only once the ACK has
 left the antenna. An ACK that cannot go out, for want of budget or a radio
-fault, leaves the packet untaken. The decision holds no place meanwhile.
-Once the ACK has gone the packet is kept unless no place is left for it,
+fault, leaves the packet untaken. The decision holds no place meanwhile
+but one in the regular room of the send queue
+([send queue](#send-queue)), which nothing else takes until the ACK has
+gone or been given up. Once the ACK has gone the packet is kept unless no place is left for it,
 in the record table, the send queue, the delivery queue or the inbox: a
 bucket spent or a next hop banned meanwhile makes it
 wait, as it does any queued message (roadmap D265). A packet that gives no work
@@ -1204,10 +1206,12 @@ node's own app's, takes no hop place ([addresses](#addresses)).
 
 A packet that finds the regular room full and no hop place it may take,
 a delivery ([delivery queue](#delivery-queue)) or a notice among them,
-takes the place of the oldest notice waiting in the regular room, but
-one whose hand-over is under way, the bucket judged as if that notice's
-frame were not queued; the notice is lost ([notices](#notices), Giving its
-place).
+takes the place of the oldest notice waiting in the regular room to be
+passed on, not a delivery of one held for a sleepy parent and not one
+whose hand-over is under way, the bucket judged as if that notice's
+frame were not queued; the notice is lost as the packet is taken, before
+the packet's ACK goes ([the ACK](#the-ack)), so that nothing starts it
+meanwhile ([notices](#notices), Giving its place).
 
 **The gate.** Before either, a relay takes a message to send on only if
 its wait here would be within a hop's **budget**, 30 s, or its count is
@@ -2143,11 +2147,13 @@ and no hop place it may take ([send queue](#send-queue)); one held for a
 sleepy parent, to a message for a node, a return or another notice that
 finds the delivery queue full ([delivery queue](#delivery-queue)). Of
 those that may, the oldest gives it up, the first this node took or
-began, never one whose hand-over is under way. The notice given up is
-lost, nobody told; its record's notice stays where it moved, so no other
-notice of that kind goes from here. An arrived notice that ends the
-not-there notice of its message (The record) takes that one's place
-before any other. So a node lacks a place for a packet, or for a notice
+began, never one whose hand-over is under way. In the regular room a
+packet offered takes the place as the node decides to take it: the
+notice gives it up then, not once the ACK has gone
+([the ACK](#the-ack)), and is lost even if the ACK never goes. The notice given up is lost, nobody told; its record's notice
+stays where it moved, so no other notice of that kind goes from here. An
+arrived notice that ends the not-there notice of its message (The record)
+takes that one's place before any other, ending it as it is taken. So a node lacks a place for a packet, or for a notice
 it would begin or pass on, only where no notice waits there or the bucket
 is short, and two nodes whose rooms are full of notices for each other
 take each other's rather than refuse them while both stand.
@@ -2720,7 +2726,7 @@ radio range can forge any frame, within its duty cycle:
 - refuse in a relay's name and ban it for up to 89 min ([bans](#bans));
 - take a message in a relay's name, and the message is lost;
 - send a notice of a message it heard, and the sender's app shows the
-  message arrived, or was not picked up ([notices](#notices));
+  message arrived, or its recipient not found ([notices](#notices));
 - send a heartbeat in an anchor's name and send its sleepy nodes elsewhere
   ([relay choice](#relay-choice));
 - claim the position of a destination and own it ([owner](#owner));

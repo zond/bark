@@ -484,3 +484,205 @@ fn two_relays_full_of_notices_for_each_other_drain() {
     // A notice taken found the room full.
     assert!(p.count(0, gave) + p.count(1, gave) > 0, "places given");
 }
+
+/// A relay with a live relay neighbour, the parent of its record of
+/// message `of`, whose regular room is full with exactly one notice of
+/// `of` in it, the oldest, nothing in flight; and a DATA with no hop
+/// travelled, which no hop place takes, for it to send on.
+fn one_notice_in_a_full_room() -> (Node, Instant, MsgId, Data<'static>) {
+    use crate::tables::send_queue::{Kind, Message, Outgoing, SEND_QUEUE};
+    let hour = Duration::from_secs(3600);
+    let config = Config {
+        numbers: Numbers {
+            boot_listen: Duration::from_secs(1),
+            sweep_interval: hour,
+            heartbeat_min: hour,
+            heartbeat_max: hour,
+            ..Numbers::DEFAULT
+        },
+        switches: Switches {
+            home_override: Channel::new(3),
+            ..Switches::DEFAULT
+        },
+        ..Config::default()
+    };
+    let mut r = Node::new(config, 1);
+    let mut now = Instant::ZERO;
+    drive(&mut r, &mut now, Instant::ZERO + Duration::from_secs(2));
+    now = Instant::ZERO + Duration::from_secs(10);
+    let parent = name(4);
+    hear_neighbour(&mut r, &mut now, parent, false);
+    // The packets that fill the room go south, to another neighbour, so
+    // that the gate toward the parent stays open.
+    let me = r.config.node.position;
+    let south = |d: i32| Position {
+        lat: me.lat - d,
+        ..me
+    };
+    let hb = crate::wire::Heartbeat {
+        sent: 0,
+        role: crate::wire::HeartbeatRole::Relay,
+        carried: false,
+        home: r.home,
+        formats: crate::wire::Formats::OURS,
+        map_point: false,
+        ping: false,
+        timing: Some(0),
+        id: name(5),
+        short: south(10_000).short(),
+        section: None,
+    };
+    hear(&mut r, &mut now, &Packet::Heartbeat(hb));
+    let of = MsgId::test(1);
+    let at = r.record_place().unwrap();
+    let home = r.home;
+    r.records
+        .put(at, Record::new(of, Some((parent, home)), (1, 0), now));
+    begin(&mut r, of, NoticeKind::Arrived, now);
+    let mut k = 10u8;
+    while r.queue.regular() < SEND_QUEUE {
+        let m = Message::new(south(100_000), NodeId([3; 6]), &[k], false);
+        let out = Outgoing::new(m, 1, NodeId::NONE, r.home, 8, Kind::Forward);
+        let at = r.record_place().unwrap();
+        r.records.put(
+            at,
+            Record::new(out.msg_id(), Some((parent, home)), (1, 0), now),
+        );
+        assert!(r.push_forward(out, 0, now, &mut |_| {}));
+        k += 1;
+    }
+    assert!(r.handover_idle(), "nothing in flight");
+    let far = Position {
+        lat: me.lat + 100_000,
+        ..me
+    };
+    let d = Data {
+        ask: false,
+        wrong: 0,
+        sender_home: Channel::new(5).unwrap(),
+        dst_hop: r.id(),
+        src_hop: name(9),
+        dst_pos: far,
+        dst_id: NodeId([7; 6]),
+        hops: 0,
+        payload: b"no hop place",
+    };
+    (r, now, of, d)
+}
+
+/// Whether `id` was dropped, by the traces.
+fn dropped(traces: &[Trace], id: MsgId) -> Option<DropReason> {
+    traces.iter().find_map(|t| match t {
+        Trace::Dropped { msg_id, reason } if *msg_id == id => Some(*reason),
+        _ => None,
+    })
+}
+
+/// A packet taken into the place of the room's one notice is kept once its
+/// ACK has gone, though the pass that owed the ACK went on to choose what to
+/// send before sending it: the notice gave its place as the packet was
+/// taken, so no hand-over of it began meanwhile (spec "Notices", Giving its
+/// place; "The ACK").
+#[test]
+fn a_packet_taken_for_a_notice_s_place_is_kept_once_its_ack_has_gone() {
+    let (mut r, mut now, of, d) = one_notice_in_a_full_room();
+    let (frames, traces) = heard(&mut r, &mut now, &Packet::Data(d));
+    let acks: Vec<_> = frames
+        .iter()
+        .filter_map(|f| match Packet::decode(f.payload()) {
+            Ok(Packet::Ack(a)) if a.msg_id == d.msg_id().wire() => Some(a.outcome),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(acks, [crate::wire::Outcome::Taken]);
+    assert_eq!(dropped(&traces, d.msg_id()), None, "{traces:?}");
+    assert!(r.holding().any(|m| m == d.msg_id()), "kept");
+    let notice = of.notice(NoticeKind::Arrived);
+    assert_eq!(
+        dropped(&traces, notice),
+        Some(DropReason::NoticeGavePlace),
+        "{traces:?}"
+    );
+}
+
+/// The place a notice gave for a packet taken is that packet's until its
+/// ACK has gone: the application's message offered meanwhile finds the
+/// room full, with no notice to give it a place, and is not taken; the
+/// packet is kept (spec "Notices", Giving its place; "The ACK").
+#[test]
+fn a_place_given_for_a_packet_taken_is_not_taken_twice() {
+    let (mut r, now, of, d) = one_notice_in_a_full_room();
+    let mut traces = Vec::new();
+    let mut pending = Vec::new();
+    r.data(d, now, &mut |a| match a {
+        Action::Trace(t) => traces.push(t),
+        a => pending.push(a),
+    });
+    assert!(r.radio.replies.pending(), "owed");
+    let send = AppCommand::Send {
+        ask: false,
+        dst_pos: d.dst_pos,
+        dst_id: NodeId([8; 6]),
+        payload: b"mine",
+        tag: 1,
+    };
+    r.handle(Event::App(send), now, &mut |a| match a {
+        Action::Trace(t) => traces.push(t),
+        a => pending.push(a),
+    });
+    let mut now = now;
+    let until = now + Duration::from_secs(1);
+    drive_all(&mut r, &mut now, until, pending, &mut |_, a| {
+        if let Action::Trace(t) = a {
+            traces.push(t)
+        }
+    });
+    assert_eq!(dropped(&traces, d.msg_id()), None, "{traces:?}");
+    assert!(r.holding().any(|m| m == d.msg_id()), "kept");
+    let mine = MsgId::of(d.dst_pos, NodeId([8; 6]), b"mine");
+    assert!(!r.holding().any(|m| m == mine), "not taken: {traces:?}");
+    let notice = of.notice(NoticeKind::Arrived);
+    assert_eq!(dropped(&traces, notice), Some(DropReason::NoticeGavePlace));
+}
+
+/// A notice held for a sleepy parent, its delivery's copy in the regular
+/// room of the send queue, gives no place there: it waits in the delivery
+/// queue, and only a notice waiting in the regular room as one to send on
+/// gives its place in that room (spec "Notices", Giving its place).
+#[test]
+fn a_held_notice_s_delivery_gives_no_place_in_the_regular_room() {
+    use crate::tables::budget::ACK_AIRTIME;
+    use crate::tables::send_queue::{Kind, Message, Outgoing, SEND_QUEUE};
+    let (mut r, of, s, now) = holding_for_parent();
+    begin(&mut r, of, NoticeKind::Arrived, now);
+    assert_eq!(held(&r, s), [NoticeKind::Arrived]);
+    let notice = of.notice(NoticeKind::Arrived);
+    if !r.queue.iter().any(|o| o.msg_id() == notice) {
+        let q = r.delivery.iter().find(|q| q.msg_id == notice).unwrap();
+        let out = Outgoing::new(q.message(), 0, s, r.home, 8, Kind::Deliver);
+        r.queue.push(out).unwrap();
+    }
+    let copy = r.queue.iter().find(|o| o.msg_id() == notice).unwrap();
+    assert!(copy.kind.delivers() && copy.place == 0);
+    let mut k = 10u8;
+    while r.queue.regular() < SEND_QUEUE {
+        let m = Message::new(Default::default(), NodeId([3; 6]), &[k], false);
+        let out = Outgoing::new(m, 1, NodeId::NONE, r.home, 8, Kind::Forward);
+        r.queue.push(Outgoing { place: 0, ..out }).unwrap();
+        k += 1;
+    }
+    let air = crate::radio::time_on_air(40, MIN_PREAMBLE_SYMBOLS);
+    let fresh = r.admit(air, Taking::Offered(ACK_AIRTIME), 0, false, now);
+    assert_eq!(fresh, Err(Refused::SendQueueFull));
+    let mut traces = Vec::new();
+    r.give_notice_place(&mut |a| {
+        if let Action::Trace(t) = a {
+            traces.push(t)
+        }
+    });
+    assert!(traces.is_empty(), "{traces:?}");
+    assert!(
+        r.queue.iter().any(|o| o.msg_id() == notice),
+        "its copy stays"
+    );
+}

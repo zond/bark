@@ -3,6 +3,7 @@
 import 'dart:async';
 import 'dart:typed_data';
 
+import 'package:flutter/foundation.dart' show listEquals;
 import 'package:universal_ble/universal_ble.dart';
 
 import 'l10n.dart';
@@ -484,16 +485,20 @@ class BleLink implements NodeLink {
   Future<GivenBack?> readGivenBack() async =>
       GivenBack.decode(await _read(Uuids.givenBack));
 
-  /// Read once more when it does not decode: below an MTU of 247 the
-  /// value comes in several reads, and a notice put first between them
-  /// leaves parts of two values (spec "Phone link", Sending, Notices).
+  /// Read until two reads agree, at most three times: below an MTU of 247
+  /// the value comes in several parts, and a notice put first between
+  /// them moves it by whole entries, so a torn read decodes but may join
+  /// one message's ID to another's kind (spec "Phone link", Sending,
+  /// Notices).
   @override
   Future<List<Notice>> readNotices() async {
-    try {
-      return Notice.decode(await _read(Uuids.notices));
-    } on Malformed {
-      return Notice.decode(await _read(Uuids.notices));
+    var last = await _read(Uuids.notices);
+    for (var i = 0; i < 2; i++) {
+      final again = await _read(Uuids.notices);
+      if (listEquals(again, last)) return Notice.decode(again);
+      last = again;
     }
+    throw const Malformed('Notices');
   }
 
   @override

@@ -80,14 +80,15 @@ impl Node {
     /// hop place and not by the gate; for a sleepy parent, a place in the
     /// delivery queue that a return held there would take, or the place of
     /// the not-there notice of its message that an arrived one ends. A node
-    /// about to turn sleepy takes no more mail, and has none.
+    /// about to turn sleepy takes no more mail, and has none. Whether it
+    /// takes the place of a notice in the full regular room.
     fn notice_room(
         &self,
         way: Way,
         (of, kind): (MsgId, NoticeKind),
         taking: Taking,
         now: Instant,
-    ) -> Result<(), Refused> {
+    ) -> Result<bool, Refused> {
         // An arrived notice takes the place of the not-there one it ends.
         let replaces =
             |held| kind == NoticeKind::Arrived && self.waiting_not_there(of) == Some((held, true));
@@ -95,9 +96,9 @@ impl Node {
             Way::Parent(parent) => {
                 let air = airtime(self.preamble_to(parent));
                 // Count 0: no hop place.
-                match self.admit(air, taking, 0, false, now) {
-                    Err(Refused::SendQueueFull) if replaces(false) => Ok(()),
-                    room => room.map(|_| ()),
+                match self.admit_giving(air, taking, 0, false, now) {
+                    Err(Refused::SendQueueFull) if replaces(false) => Ok(true),
+                    room => room.map(|(_, gives)| gives),
                 }
             }
             Way::Held(_) if self.leaving() => Err(Refused::DeliveryFull),
@@ -105,10 +106,10 @@ impl Node {
                 || replaces(true)
                 || self.delivery.notice_gives_place(self.delivery_under_way())
             {
-                true => Ok(()),
+                true => Ok(false),
                 false => Err(Refused::DeliveryFull),
             },
-            _ => Ok(()),
+            _ => Ok(false),
         }
     }
 
@@ -147,7 +148,8 @@ impl Node {
         let (of, kind) = (n.of, n.kind);
         let way = self.notice_way(of, kind);
         let offered = Taking::Offered(ACK_AIRTIME);
-        let refusal = self.notice_room(way, (of, kind), offered, now).err();
+        let room = self.notice_room(way, (of, kind), offered, now);
+        let refusal = room.err();
         let outcome = match refusal {
             Some(why) => {
                 let air = airtime(MIN_PREAMBLE_SYMBOLS);
@@ -168,10 +170,22 @@ impl Node {
             hops: 0,
             wrong: 0,
             returned: false,
+            regular: matches!(way, Way::Parent(_)) && room.is_ok(),
         };
+        // A copy of a notice whose reply is owed already has its place.
+        let promised = self.radio.replies.takes().any(|m| m == offer.id);
         // A sleepy node listens a hand-over more after a notice it takes,
         // as after a DATA (spec "Delivery").
-        self.answer(offer, outcome, refusal, (true, Some(take)), now, emit);
+        let taken = self.answer(offer, outcome, refusal, (true, Some(take)), now, emit);
+        // The place it takes in the full room is given up as it is taken,
+        // and held for it until its ACK has gone (spec "Notices", Giving
+        // its place).
+        if taken && room == Ok(true) && !promised {
+            match self.waiting_not_there(of) {
+                Some((false, true)) if kind == NoticeKind::Arrived => self.end_not_there(of),
+                _ => self.give_notice_place(emit),
+            }
+        }
     }
 
     /// The ACK that takes a notice of `kind` of `of` has gone: the node
@@ -507,8 +521,8 @@ mod tests {
         let room = |r: &Node, of, kind| {
             r.notice_room(way, (of, kind), Taking::Offered(ACK_AIRTIME), Instant::ZERO)
         };
-        assert_eq!(room(&r, other, NoticeKind::Arrived), Ok(()), "its place");
-        assert_eq!(room(&r, of, NoticeKind::Arrived), Ok(()));
+        assert_eq!(room(&r, other, NoticeKind::Arrived), Ok(true), "its place");
+        assert_eq!(room(&r, of, NoticeKind::Arrived), Ok(true));
         let mut seen = Vec::new();
         r.begin_notice(other, NoticeKind::Arrived, true, Instant::ZERO, &mut |a| {
             seen.push(a)
