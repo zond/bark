@@ -95,6 +95,9 @@ pub enum Purpose {
     /// When a node's clock chip's reading arrives after its boot, and its
     /// error (`scenario::Installs::away`).
     Away = 33,
+    /// Which sleepy nodes go out of reach for hours, and when
+    /// (`scenario::Absent`).
+    Absent = 34,
 }
 
 /// SplitMix64 output function: a bijective 64-bit mixer.

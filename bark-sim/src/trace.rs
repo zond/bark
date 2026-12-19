@@ -105,8 +105,14 @@ impl Tracer {
             }
             Ok(Packet::Update(u)) => format!("UPDATE {u:?}"),
             Ok(Packet::Status(s)) => format!("STATUS {s:?}"),
-            // Part A: named as a DATA is.
-            Ok(Packet::Notice(notice)) => format!("NOTICE {notice:?}"),
+            Ok(Packet::Notice(x)) => format!(
+                "NOTICE {:?} of {} to {} from {} (home {})",
+                x.kind,
+                self.msg(x.of, tags),
+                n.node(x.dst_hop),
+                n.node(x.src_hop),
+                x.home.index()
+            ),
             Ok(Packet::Data(d)) => {
                 let src = n.node(d.src_hop);
                 format!(
@@ -265,6 +271,21 @@ impl Tracer {
                         self.msg(msg_id, tags),
                         n.node(node)
                     ),
+                    Trace::NoticeBegun { of, kind } => {
+                        write!(what, "{kind:?} notice of {} begun", self.msg(of, tags))
+                    }
+                    Trace::NoticePassed {
+                        of,
+                        kind,
+                        to,
+                        sleepy,
+                    } => write!(
+                        what,
+                        "{kind:?} notice of {} passed to {}{}",
+                        self.msg(of, tags),
+                        n.node(to),
+                        if sleepy { " in its window" } else { "" }
+                    ),
                     Trace::Queued { msg_id, node } => {
                         write!(
                             what,
@@ -295,8 +316,13 @@ impl Tracer {
             Action::App(AppEvent::ScanRefused(why)) => {
                 let _ = write!(what, "app scan refused: {why:?}");
             }
-            // Part A: traced with the message's tag.
-            Action::App(AppEvent::Notice { .. }) => return,
+            Action::App(AppEvent::Notice { msg_id, kind, tag }) => {
+                let _ = write!(
+                    what,
+                    "app told {kind:?} of {}, tag {tag}",
+                    self.msg(*msg_id, tags)
+                );
+            }
             Action::Store(s) => {
                 let _ = write!(what, "store {s:?}");
             }

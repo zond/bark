@@ -384,6 +384,9 @@ impl Sim {
     /// `Trace::Dropped`. The protocol sends no failure notice, so this is
     /// the only record of where a lost message died.
     pub fn message_dropped(&mut self, node: u32, msg_id: MsgId, reason: DropReason) {
+        if self.notice_dropped(msg_id, reason) {
+            return;
+        }
         self.return_ended(node, msg_id, Some(reason));
         self.metrics.app.drops.add(reason);
         self.metrics.nodes[node as usize].drops.add(reason);

@@ -1034,9 +1034,12 @@ mod tests {
         let mut sim = Sim::new(&sc).unwrap();
         sim.run();
         let h = sim.homes_summary().unwrap();
-        let [person, address, ..] = h.settled_fetches;
+        // No person asks; the app fetches by itself, after the settle
+        // time too. Most fetches for a new address come as people take
+        // their first anchors, before it.
+        let [person, by_itself @ ..] = h.settled_fetches;
         assert_eq!(person, 0, "{h:?}");
-        assert!(h.fetches > 20 && address > 0, "{h:?}");
+        assert!(h.fetches > 20 && by_itself.iter().sum::<u64>() > 0, "{h:?}");
         assert!(h.items_came > h.items_said, "sent on: {h:?}");
         let m = &h.mail;
         assert!(m.texts > 50, "{m:?}");

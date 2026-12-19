@@ -138,8 +138,7 @@ impl Sim {
                 self.app.nodes[node as usize] = app;
                 return;
             }
-            // Part A: counted against the traffic model's texts.
-            AppEvent::Notice { .. } => return,
+            AppEvent::Notice { msg_id, kind, .. } => return self.notice_told(msg_id, kind),
             AppEvent::Boot { .. }
             | AppEvent::Heard
             | AppEvent::Status { .. }
@@ -227,8 +226,8 @@ impl Sim {
             return false;
         };
         let cmd = AppCommand::Send {
-            // Part A: the traffic model's texts ask.
-            ask: false,
+            // As the traffic model's texts.
+            ask: true,
             dst_pos,
             dst_id: self.node_id(dst),
             payload,

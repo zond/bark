@@ -30,6 +30,7 @@ pub mod links;
 pub mod margin;
 pub mod metrics;
 mod noise;
+pub mod notices;
 pub mod phy;
 mod power;
 mod queue;
