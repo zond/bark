@@ -459,7 +459,7 @@ class Sending {
     var again = true;
     var seenCleared = false;
     try {
-      await link.send(encodeSend(o.dst, o.payload, ask: o.asks));
+      await link.send(encodeSend(o.dst, o.payload, notify: o.notify));
       _askedAt = null;
       o.state = OutState.taken;
       if (o is OutFetch) {

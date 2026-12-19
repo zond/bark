@@ -321,7 +321,7 @@ impl Take {
     pub(crate) fn data(&self, me: NodeId) -> Data<'_> {
         Data {
             sender_home: self.home,
-            ask: self.message.ask(),
+            notify: self.message.notify(),
             dst_hop: me,
             src_hop: self.from,
             dst_pos: self.message.dst_pos(),

@@ -131,8 +131,8 @@ pub enum Wait {
 }
 
 /// A message as a node holds it: what its ID is taken of
-/// (spec "Packet formats"), its long ID, and its ask, which every copy it
-/// sends carries (spec "Notices"). Or a notice, which the send queue
+/// (spec "Packet formats"), its long ID, and its notify bit, which every
+/// copy it sends carries (spec "Notices"). Or a notice, which the send queue
 /// serves as it serves a return: its ID is the notice's own, which its
 /// ACK carries, and it holds no destination and no payload.
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -147,24 +147,24 @@ pub struct Message {
     payload: [u8; MAX_PAYLOAD],
 }
 
-/// What a [`Message`] is, in one byte: a message that asks for notices or
-/// not, or a notice of either kind, which asks for none. Without data, so
+/// What a [`Message`] is, in one byte: a message with its notify bit set
+/// or not, or a notice of either kind, which has none. Without data, so
 /// that a zeroed table is a valid one, as the firmware builds its tables:
 /// zero is a plain message.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 #[repr(u8)]
 pub(crate) enum Form {
     Plain = 0,
-    Asks,
+    Notify,
     Arrived,
     NotThere,
 }
 
 impl Form {
-    /// A message, asking for notices if `ask`.
-    pub(crate) const fn of(ask: bool) -> Form {
-        match ask {
-            true => Form::Asks,
+    /// A message, its notify bit `notify`.
+    pub(crate) const fn of(notify: bool) -> Form {
+        match notify {
+            true => Form::Notify,
             false => Form::Plain,
         }
     }
@@ -177,9 +177,9 @@ impl Form {
         }
     }
 
-    /// Whether it is a message that asks for notices.
-    pub(crate) fn ask(self) -> bool {
-        self == Form::Asks
+    /// Whether it is a message with its notify bit set.
+    pub(crate) fn notify(self) -> bool {
+        self == Form::Notify
     }
 
     /// The kind of notice it is, if it is one.
@@ -187,7 +187,7 @@ impl Form {
         match self {
             Form::Arrived => Some(NoticeKind::Arrived),
             Form::NotThere => Some(NoticeKind::NotThere),
-            Form::Plain | Form::Asks => None,
+            Form::Plain | Form::Notify => None,
         }
     }
 }
@@ -195,15 +195,15 @@ impl Form {
 impl Message {
     /// The message to `(dst_pos, dst_id)` carrying `payload`, of at most
     /// [`MAX_PAYLOAD`] bytes, with its position as the wire carries it,
-    /// asking for notices if `ask`.
-    pub fn new(dst_pos: Position, dst_id: NodeId, payload: &[u8], ask: bool) -> Message {
+    /// its notify bit `notify`.
+    pub fn new(dst_pos: Position, dst_id: NodeId, payload: &[u8], notify: bool) -> Message {
         debug_assert!(payload.len() <= MAX_PAYLOAD, "{} bytes", payload.len());
         let len = payload.len().min(MAX_PAYLOAD);
         let dst_pos = Position::decode(&dst_pos.encode());
         let mut m = Message {
             dst_pos,
             dst_id,
-            form: Form::of(ask),
+            form: Form::of(notify),
             id: MsgId::of(dst_pos, dst_id, &payload[..len]),
             len: len as u8,
             payload: [0; MAX_PAYLOAD],
@@ -214,7 +214,7 @@ impl Message {
 
     /// The message a DATA carries.
     pub fn of(d: &Data<'_>) -> Message {
-        Message::new(d.dst_pos, d.dst_id, d.payload, d.ask)
+        Message::new(d.dst_pos, d.dst_id, d.payload, d.notify)
     }
 
     /// The notice of `kind` of message `of` (spec "Notices").
@@ -255,9 +255,9 @@ impl Message {
         &self.payload[..self.len as usize]
     }
 
-    /// Whether it asks for notices (spec "Notices").
-    pub fn ask(&self) -> bool {
-        self.form.ask()
+    /// Its notify bit (spec "Notices").
+    pub fn notify(&self) -> bool {
+        self.form.notify()
     }
 
     /// Its ID.
@@ -376,7 +376,7 @@ impl Outgoing {
         debug_assert!(self.message.notice().is_none(), "a notice is no DATA");
         Data {
             sender_home: home,
-            ask: self.message.ask(),
+            notify: self.message.notify(),
             dst_hop: self.to,
             src_hop: me,
             dst_pos: self.message.dst_pos(),
@@ -400,7 +400,7 @@ impl Outgoing {
                 kind,
                 dst_hop: self.to,
                 src_hop: me,
-                home,
+                channel: home,
                 of: self.message.record_id(),
             }),
             None => Packet::Data(self.data(me, home)),
@@ -758,13 +758,13 @@ mod tests {
     }
 
     /// spec "Notices": every DATA a node sends of a message carries the
-    /// ask as it received it, and the ID does not hash it.
+    /// notify bit as it received it, and the ID does not hash it.
     #[test]
-    fn a_message_carries_its_ask_into_every_frame() {
+    fn a_message_carries_its_notify_bit_into_every_frame() {
         let p = Position::from_degrees(50.45, 30.52);
-        for ask in [false, true] {
-            let m = Message::new(p, NodeId([1; 6]), b"hi", ask);
-            assert_eq!(m.id(), Message::new(p, NodeId([1; 6]), b"hi", !ask).id());
+        for notify in [false, true] {
+            let m = Message::new(p, NodeId([1; 6]), b"hi", notify);
+            assert_eq!(m.id(), Message::new(p, NodeId([1; 6]), b"hi", !notify).id());
             let out = Outgoing::new(
                 m,
                 3,
@@ -777,7 +777,7 @@ mod tests {
             let Ok(Packet::Data(d)) = Packet::decode(f.payload()) else {
                 panic!("a DATA");
             };
-            assert_eq!(d.ask, ask);
+            assert_eq!(d.notify, notify);
             assert_eq!(Message::of(&d), m, "and back");
         }
     }
@@ -803,7 +803,7 @@ mod tests {
                 kind,
                 dst_hop: to,
                 src_hop: me,
-                home,
+                channel: home,
                 of,
             };
             assert_eq!(Packet::decode(f.payload()), Ok(Packet::Notice(n)));

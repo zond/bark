@@ -209,7 +209,7 @@ fn a_low_battery_s_flush_keeps_the_gps_at_rest() {
     h.command(
         o,
         AppCommand::Send {
-            ask: false,
+            notify: false,
             dst_pos,
             dst_id,
             payload: text,

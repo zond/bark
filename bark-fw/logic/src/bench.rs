@@ -51,15 +51,15 @@ impl Power {
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Command<'a> {
-    /// Send `payload` to `to` at `at`, as a phone's message, asking for
-    /// notices if `ask`: a text does, as the app's do, and a payload,
+    /// Send `payload` to `to` at `at`, as a phone's message, its notify bit
+    /// `notify`: a text sets it, as the app's do, and a payload,
     /// which may be any of the app's messages, does not (spec "Phone
     /// link", Notices).
     Send {
         to: NodeId,
         at: Position,
         payload: Payload<'a>,
-        ask: bool,
+        notify: bool,
     },
     Power(Power),
     /// The transmit power, dBm conducted, before the radio's limits.
@@ -228,7 +228,7 @@ fn text(rest: &str) -> Result<Command<'_>, &'static str> {
         to,
         at,
         payload: Payload::Words(words),
-        ask: true,
+        notify: true,
     })
 }
 
@@ -254,7 +254,7 @@ fn payload(rest: &str) -> Result<Command<'_>, &'static str> {
         to: to.node,
         at: to.position,
         payload: Payload::Hex(bytes),
-        ask: false,
+        notify: false,
     })
 }
 
@@ -317,7 +317,7 @@ mod tests {
         assert_eq!(CARRIER_MAX_S, 1800);
     }
 
-    /// A text asks for notices, as a person's text from the app does; a
+    /// A text sets the notify bit, as a person's text from the app does; a
     /// payload does not.
     #[test]
     fn a_text_keeps_its_words_as_typed() {
@@ -328,7 +328,7 @@ mod tests {
                 to: NodeId([0x0a, 0x1b, 0x2c, 0x3d, 0x4e, 0x5f]),
                 at: Position::from_degrees(59.3293, -18.0686),
                 payload: Payload::Words("hello  there"),
-                ask: true,
+                notify: true,
             }
         );
         let Command::Send { payload, .. } = c else {
@@ -383,7 +383,7 @@ mod tests {
                 to: to.node,
                 at: to.position,
                 payload: Payload::Hex("02E2ff00"),
-                ask: false,
+                notify: false,
             }
         );
         let Command::Send {

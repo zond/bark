@@ -101,7 +101,7 @@ fn a_neighbour_that_shares_no_format_is_no_next_hop() {
     assert_eq!(r.neighbour_counts(now).heard, 1, "Status's heard");
     assert_eq!(r.relays_known(now), 2, "the boot counts every relay heard");
     let send = AppCommand::Send {
-        ask: false,
+        notify: false,
         dst_pos: north(&r, 100_000),
         dst_id: NOBODY,
         payload: b"far",
@@ -159,7 +159,7 @@ fn a_neighbour_that_shares_no_format_does_not_keep_a_relay_from_owning() {
         // The destination about 6 m north; the other relay nearer it.
         let (c, _) = hear_at(&mut r, &mut now, 12, HeartbeatRole::Relay, formats, false);
         let data = Data {
-            ask: false,
+            notify: false,
             wrong: 0,
             sender_home: r.home,
             dst_hop: name(0),

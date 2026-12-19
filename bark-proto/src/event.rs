@@ -117,7 +117,8 @@ pub enum AppCommand<'a> {
     /// Originate a message to `(dst_pos, dst_id)`, whose ID is
     /// [`MsgId::of`] the three. Offer it only while
     /// [`crate::Core::accepts_send`] holds; nothing is reported back but
-    /// [`AppEvent::GivenBack`] and, if it asks, [`AppEvent::Notice`].
+    /// [`AppEvent::GivenBack`] and, if its notify bit is set,
+    /// [`AppEvent::Notice`].
     Send {
         /// The destination's position (spec "Addresses").
         dst_pos: Position,
@@ -125,10 +126,10 @@ pub enum AppCommand<'a> {
         dst_id: NodeId,
         /// Opaque payload; the core never looks inside.
         payload: &'a [u8],
-        /// Whether the message asks for notices (spec "Notices"): the
-        /// application gives it, and the core carries it in every DATA of
-        /// the message as given, never setting it itself.
-        ask: bool,
+        /// The notify bit (spec "Notices"): the application gives it, and
+        /// the core carries it in every DATA of the message as given,
+        /// never setting it itself.
+        notify: bool,
         /// Which of the application's senders it is from, a phone or the
         /// mailbox: opaque to the core, which keeps it with the message
         /// and hands it back in [`AppEvent::GivenBack`] (spec "Sending").
@@ -267,7 +268,7 @@ pub enum UpdateStore {
 /// "Notices"), for logs and metrics through [`Trace::Dropped`]. Of these
 /// only a message for a node dropped at its owner, [`DropReason::QueueExpired`]
 /// and [`DropReason::DeliveryFull`], begins a not-there notice, where the
-/// message asks for one.
+/// message's notify bit is set.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum DropReason {
     /// A message with no application to go back to, handed on when its

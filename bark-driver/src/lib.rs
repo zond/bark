@@ -1103,7 +1103,7 @@ impl<C: WithBattery, R: Radio, K: Clock, A: Host> Driver<C, R, K, A> {
         };
         let payload = self.payload;
         let send = AppCommand::Send {
-            ask: out.ask,
+            notify: out.notify,
             dst_pos: out.dst_pos,
             dst_id: out.dst_id,
             payload: &payload[..out.len.min(MAX_PAYLOAD)],

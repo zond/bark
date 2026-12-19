@@ -514,11 +514,15 @@ class Status {
   }
 }
 
-/// Send, write: with `ask`, the message asks for notices of what became
-/// of it (spec "Phone link", Sending, Notices).
-Uint8List encodeSend(Address dst, List<int> payload, {required bool ask}) {
+/// Send, write: with `notify`, the message's notify bit is set, and its
+/// sender is told what became of it (spec "Phone link", Sending, Notices).
+Uint8List encodeSend(Address dst, List<int> payload, {required bool notify}) {
   if (payload.length > maxPayload) throw const Malformed('payload');
-  return Uint8List.fromList([if (ask) 1 else 0, ...dst.encode(), ...payload]);
+  return Uint8List.fromList([
+    if (notify) 1 else 0,
+    ...dst.encode(),
+    ...payload,
+  ]);
 }
 
 /// Inbox, read: the oldest message, or null when the inbox is empty. The

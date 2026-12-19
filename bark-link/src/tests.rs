@@ -42,14 +42,14 @@ proptest! {
     }
 
     #[test]
-    fn send_round_trips(ask: bool, dst_pos in pos(), dst_id in id(), payload in payload()) {
-        let s = Send { ask, dst_pos, dst_id, payload: &payload };
+    fn send_round_trips(notify: bool, dst_pos in pos(), dst_id in id(), payload in payload()) {
+        let s = Send { notify, dst_pos, dst_id, payload: &payload };
         let mut b = [0; Send::MAX_LEN];
         let n = s.encode(&mut b);
         prop_assert_eq!(n, Send::HEADER + payload.len());
         prop_assert_eq!(Send::decode(&b[..n]), Ok(s));
-        // The ask is not the message's: its ID is the same either way.
-        prop_assert_eq!(Send { ask: !ask, ..s }.msg_id(), s.msg_id());
+        // The notify bit is not the message's: its ID is the same either way.
+        prop_assert_eq!(Send { notify: !notify, ..s }.msg_id(), s.msg_id());
     }
 
     #[test]
@@ -143,7 +143,7 @@ fn vectors() {
     assert_eq!(kyiv.encode(), [0x47, 0xc0, 0x49, 0x0a, 0xd9, 0xff, 0x80]);
     let to = NodeId([1, 2, 3, 4, 5, 6]);
     let send = Send {
-        ask: true,
+        notify: true,
         dst_pos: kyiv,
         dst_id: to,
         payload: b"hello",
@@ -157,7 +157,10 @@ fn vectors() {
             b'o'
         ]
     );
-    let plain = Send { ask: false, ..send };
+    let plain = Send {
+        notify: false,
+        ..send
+    };
     assert_eq!(plain.encode(&mut b), n);
     assert_eq!(b[0], 0);
     assert_eq!(send.msg_id(), MsgId::of(kyiv, to, b"hello").wire());
@@ -353,7 +356,7 @@ fn uuids_are_one_base_counted() {
 fn writes_are_taken_only_whole() {
     assert_eq!(Send::decode(&[0; 13]), Err(Malformed::Length));
     assert!(Send::decode(&[0; 14]).is_ok());
-    assert!(Send::decode(&[1; 14]).is_ok_and(|s| s.ask));
+    assert!(Send::decode(&[1; 14]).is_ok_and(|s| s.notify));
     let mut asks_two = [0; 14];
     asks_two[0] = 2;
     assert_eq!(Send::decode(&asks_two), Err(Malformed::Value));

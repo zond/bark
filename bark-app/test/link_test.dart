@@ -37,20 +37,23 @@ void main() {
 
   test('send and its message ID', () {
     final dst = Address(kyiv, to);
-    // "ask(1) dst_pos(7) dst_id(6) payload(0–224)": the ask first, 1
-    // asks for notices, 0 not (spec "Phone link", The service).
-    expect(encodeSend(dst, hello, ask: true), [
+    // "notify(1) dst_pos(7) dst_id(6) payload(0–224)": the notify bit
+    // first, 1 set, 0 not (spec "Phone link", The service).
+    expect(encodeSend(dst, hello, notify: true), [
       1, 0x47, 0xc0, 0x49, 0x0a, 0xd9, 0xff, 0x80, 1, 2, 3, 4, 5, 6, //
       ...hello,
     ]);
-    expect(encodeSend(dst, hello, ask: false)[0], 0);
+    expect(encodeSend(dst, hello, notify: false)[0], 0);
     // The ask is not hashed: the message ID is the same either way.
     expect(msgId(dst, hello), 0x357b6010);
     expect(
-      () => encodeSend(dst, List.filled(maxPayload + 1, 0), ask: true),
+      () => encodeSend(dst, List.filled(maxPayload + 1, 0), notify: true),
       throwsA(isA<Malformed>()),
     );
-    expect(encodeSend(dst, List.filled(maxPayload, 0), ask: false).length, 238);
+    expect(
+      encodeSend(dst, List.filled(maxPayload, 0), notify: false).length,
+      238,
+    );
   });
 
   // "msg_id(4) kind(1) for each of up to 48, newest first, kind 13

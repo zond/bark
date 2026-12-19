@@ -18,9 +18,9 @@ pub struct Outgoing {
     pub dst_id: NodeId,
     /// Payload bytes copied into the buffer given with the ask.
     pub len: usize,
-    /// Whether it asks for notices (spec "Notices"); the mailbox's
-    /// replies never do.
-    pub ask: bool,
+    /// Its notify bit (spec "Notices"), never set in the mailbox's
+    /// replies.
+    pub notify: bool,
     /// Which of the application's senders it is from
     /// ([`Sender`]), which the core hands back with a give-back.
     pub tag: u8,
@@ -196,7 +196,7 @@ impl<S: Copy> App<S> {
                         dst_pos: m.dst_pos,
                         dst_id: m.dst_id,
                         len: m.payload.len(),
-                        ask: m.ask,
+                        notify: m.notify,
                         tag,
                     });
                 }
@@ -205,7 +205,7 @@ impl<S: Copy> App<S> {
         }
         parts.person(payload).or_else(|| {
             parts.reply(payload).map(|o| Outgoing {
-                ask: false,
+                notify: false,
                 tag: Sender::Mailbox.tag(),
                 ..o
             })
@@ -314,7 +314,7 @@ mod tests {
 
     fn slot(payload: &[u8]) -> [u8; SLOT_LEN] {
         encode(&Held {
-            ask: false,
+            notify: false,
             notice: None,
             wrong: 0,
             dst_pos: Position::from_degrees(50.45, 30.52),
@@ -437,7 +437,7 @@ mod tests {
 
     fn out(sender: Sender) -> Outgoing {
         Outgoing {
-            ask: false,
+            notify: false,
             dst_pos: Position::from_degrees(1.0, 2.0),
             dst_id: DST,
             len: 1,
@@ -469,21 +469,21 @@ mod tests {
         assert_eq!(node.said, ["kept offered"]);
     }
 
-    /// The kept message is offered again asking for notices as it asked
-    /// (spec "Notices": the ask is kept across an install's reboot).
+    /// The kept message is offered again with its notify bit as it was
+    /// (spec "Notices": the bit is kept across an install's reboot).
     #[test]
-    fn a_kept_message_offered_again_keeps_its_ask() {
+    fn a_kept_message_offered_again_keeps_its_notify_bit() {
         let plain = slot(b"kept");
-        for ask in [false, true] {
+        for notify in [false, true] {
             let kept = Held {
-                ask,
+                notify,
                 ..decode(&plain).expect("whole")
             };
             let mut app = App::new();
             app.keep(encode(&kept).expect("fits"), true);
             let mut payload = [0; MAX_PAYLOAD];
             let o = app.take(&mut Node::default(), &mut payload);
-            assert_eq!(o.map(|o| (o.ask, o.tag)), Some((ask, PHONE)));
+            assert_eq!(o.map(|o| (o.notify, o.tag)), Some((notify, PHONE)));
         }
     }
 

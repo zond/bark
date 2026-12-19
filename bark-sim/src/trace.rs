@@ -106,12 +106,12 @@ impl Tracer {
             Ok(Packet::Update(u)) => format!("UPDATE {u:?}"),
             Ok(Packet::Status(s)) => format!("STATUS {s:?}"),
             Ok(Packet::Notice(x)) => format!(
-                "NOTICE {:?} of {} to {} from {} (home {})",
+                "NOTICE {:?} of {} to {} from {} (channel {})",
                 x.kind,
                 self.msg(x.of, tags),
                 n.node(x.dst_hop),
                 n.node(x.src_hop),
-                x.home.index()
+                x.channel.index()
             ),
             Ok(Packet::Data(d)) => {
                 let src = n.node(d.src_hop);

@@ -117,7 +117,7 @@ struct Asked {
 
 #[derive(Clone, Copy)]
 struct Message {
-    ask: bool,
+    notify: bool,
     dst_pos: Position,
     dst_id: NodeId,
     len: usize,
@@ -368,7 +368,7 @@ fn execute(line: &str) -> Then {
                 to,
                 at,
                 payload,
-                ask,
+                notify,
             } => {
                 // Held in RAM, so lost to a reset before the core takes
                 // it: said, so that no command goes unanswered.
@@ -380,7 +380,7 @@ fn execute(line: &str) -> Then {
                 let mut bytes = [0; MAX_PAYLOAD];
                 let len = payload.write(&mut bytes);
                 a.message = Some(Message {
-                    ask,
+                    notify,
                     dst_pos: at,
                     dst_id: to,
                     len,
@@ -597,7 +597,7 @@ impl<A: bark_driver::App> bark_driver::App for App<A> {
                 dst_pos: t.dst_pos,
                 dst_id: t.dst_id,
                 len: t.len,
-                ask: t.ask,
+                notify: t.notify,
                 tag: Sender::Bench.tag(),
             })
         })

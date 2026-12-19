@@ -312,7 +312,7 @@ fn offer_full(
     use crate::wire::{Ack, Data, Outcome, MAX_PAYLOAD};
     let payload = [from as u8; MAX_PAYLOAD];
     let d = Data {
-        ask: false,
+        notify: false,
         wrong: 0,
         sender_home: Channel::new(5).unwrap(),
         dst_hop: r.id(),

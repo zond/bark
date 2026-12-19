@@ -1492,7 +1492,7 @@ fn the_anchor_named_by_its_sleepy_node_is_silenced_and_back() {
     assert!(!trace.contains("(S): seek image"), "S takes no image");
 }
 
-/// A sleepy node's texts ask (spec "Notices"): each delivered one brings
+/// A sleepy node's texts set the notify bit (spec "Notices"): each delivered one brings
 /// its sender an arrived notice, in its window at its anchor, and none of
 /// the protocol's rules on notices is broken.
 #[test]
@@ -1514,7 +1514,7 @@ fn a_sleepy_sender_is_told_its_texts_arrived() {
     let mut sim = Sim::new(&sc).expect("builds");
     sim.run();
     let s = sim.summary();
-    let n = s.app.notices.as_ref().expect("texts ask");
+    let n = s.app.notices.as_ref().expect("texts set the notify bit");
     assert!(n.delivered >= 10, "{}", s.table());
     assert_eq!(n.arrived_told, n.delivered, "{}", s.table());
     assert_eq!(
@@ -1559,7 +1559,7 @@ fn a_sender_is_told_a_text_was_not_there() {
     let mut sim = Sim::new(&sc).expect("builds");
     sim.run();
     let s = sim.summary();
-    let n = s.app.notices.as_ref().expect("texts ask");
+    let n = s.app.notices.as_ref().expect("texts set the notify bit");
     assert_eq!(s.app.delivered, 0, "{}", s.table());
     // Each dropped at the TTL is told; one sent once the node has gone
     // from its anchor's table comes back to the sender as no way.

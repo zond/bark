@@ -350,7 +350,7 @@ fn a_carried_sleepy_node_plugged_in_is_a_carried_relay() {
     h.command(
         o,
         AppCommand::Send {
-            ask: false,
+            notify: false,
             dst_pos: dst,
             dst_id: tid,
             payload: text,
@@ -376,7 +376,7 @@ fn a_carried_sleepy_node_plugged_in_is_a_carried_relay() {
     h.command(
         o,
         AppCommand::Send {
-            ask: false,
+            notify: false,
             dst_pos: dst,
             dst_id: tid,
             payload: text,

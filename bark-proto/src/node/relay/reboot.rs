@@ -27,8 +27,8 @@ pub struct Held<'a> {
     pub dst_id: NodeId,
     /// Its payload.
     pub payload: &'a [u8],
-    /// Whether it asks for notices (spec "Notices").
-    pub ask: bool,
+    /// Its notify bit (spec "Notices").
+    pub notify: bool,
     /// A notice of this kind of this message, in place of a message.
     pub notice: Option<(NoticeKind, MsgId)>,
     /// The count it goes on from (spec "Hop count").
@@ -96,7 +96,7 @@ impl Held<'_> {
         dst_pos: Position { lat: 0, lon: 0 },
         dst_id: NodeId::NONE,
         payload: &[],
-        ask: false,
+        notify: false,
         notice: None,
         hops: 0,
         wrong: 0,
@@ -179,7 +179,7 @@ impl Node {
                     dst_pos: o.message.dst_pos(),
                     dst_id: o.message.dst_id(),
                     payload: o.message.payload(),
-                    ask: o.message.ask(),
+                    notify: o.message.notify(),
                     notice: None,
                     // It carries the count received plus one until its
                     // hand-over stamps it (`relay/forward.rs`).
@@ -193,7 +193,7 @@ impl Node {
                 dst_pos: q.dst_pos,
                 dst_id: q.dst_id,
                 payload: q.payload(),
-                ask: q.ask(),
+                notify: q.notify(),
                 notice: q.notice().map(|k| (k, q.record_id())),
                 hops: q.hops,
                 wrong: q.wrong,
@@ -240,7 +240,7 @@ impl Node {
                 m.dst_pos,
                 node,
                 m.payload,
-                m.ask,
+                m.notify,
                 Instant::from_micros(enqueued),
             )
             .map(|mut q| {
@@ -265,7 +265,7 @@ impl Node {
                     return false;
                 }
                 let out = self.onward(
-                    Message::new(m.dst_pos, m.dst_id, m.payload, m.ask),
+                    Message::new(m.dst_pos, m.dst_id, m.payload, m.notify),
                     (m.hops, m.wrong),
                 );
                 let free = match place {
@@ -436,11 +436,12 @@ mod tests {
         assert_eq!(gone, Some(id(1)));
     }
 
-    /// A message that asks, kept in the delivery queue to deliver, waiting
-    /// for a neighbour or held as a return for a sleepy parent, is put back
-    /// asking (spec "Notices": a node keeps the ask with each copy).
+    /// A message with its notify bit set, kept in the delivery queue to
+    /// deliver, waiting for a neighbour or held as a return for a sleepy
+    /// parent, is put back with it set (spec "Notices": a node keeps the
+    /// bit with each copy).
     #[test]
-    fn a_message_put_back_in_the_delivery_queue_keeps_its_ask() {
+    fn a_message_put_back_in_the_delivery_queue_keeps_its_notify_bit() {
         let config = Config::default();
         let node = NodeId([9; 6]);
         let age = Duration::from_secs(5);
@@ -460,12 +461,12 @@ mod tests {
             },
         ];
         for at_ in ats {
-            for ask in [false, true] {
+            for notify in [false, true] {
                 let m = Held {
                     dst_pos: Position::default(),
                     dst_id: node,
                     payload: b"asks",
-                    ask,
+                    notify,
                     at: at_,
                     ..Held::NONE
                 };
@@ -478,12 +479,12 @@ mod tests {
                 back.rebooted(exactly, None, at(5_000));
                 assert!(back.put_back(&m, at(5_000)), "{at_:?}");
                 let q = back.delivery.iter().find(|q| q.msg_id == m.msg_id());
-                assert_eq!(q.map(Queued::ask), Some(ask), "{at_:?}");
+                assert_eq!(q.map(Queued::notify), Some(notify), "{at_:?}");
             }
         }
     }
 
-    /// A message that asks, queued for a node, kept across an install
+    /// A message with its notify bit set, queued for a node, kept across an install
     /// whose time away passes the delivery TTL: it is dropped at the first
     /// step, and as its record, active no later than its queueing, was not
     /// kept either, no not-there notice begins (spec "Updates over the

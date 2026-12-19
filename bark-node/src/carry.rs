@@ -61,11 +61,11 @@ const FLUSHED: u8 = 4;
 /// A delivery that returns to the sleepy parent in `NODE`.
 const RETURN: u8 = 8;
 
-/// What it is, in the count's high two bits: a message that does not ask,
-/// one that asks (spec "Notices"), or an arrived or a not-there notice.
+/// What it is, in the count's high two bits: a message with its notify bit
+/// clear or set (spec "Notices"), or an arrived or a not-there notice.
 const FORM_SHIFT: u32 = 22;
 const PLAIN: u8 = 0;
-const ASKS: u8 = 1;
+const NOTIFY: u8 = 1;
 const ARRIVED: u8 = 2;
 const NOT_THERE: u8 = 3;
 
@@ -112,7 +112,7 @@ pub fn encode(m: &Held<'_>) -> Option<[u8; SLOT_LEN]> {
     let (form, dst) = match m.notice {
         Some((NoticeKind::Arrived, of)) => (ARRIVED, of.to_bytes()),
         Some((NoticeKind::NotThere, of)) => (NOT_THERE, of.to_bytes()),
-        None if m.ask => (ASKS, m.dst_id.0),
+        None if m.notify => (NOTIFY, m.dst_id.0),
         None => (PLAIN, m.dst_id.0),
     };
     s[DST..HOPS].copy_from_slice(&dst);
@@ -200,14 +200,14 @@ pub fn decode(s: &[u8; SLOT_LEN]) -> Option<Held<'_>> {
     };
     let count = u32::from_be_bytes([0, s[HOPS], s[HOPS + 1], s[HOPS + 2]]);
     let notice = |kind| Some((kind, MsgId::from_bytes(dst)));
-    let (ask, notice, dst_id) = match (count >> FORM_SHIFT) as u8 {
+    let (notify, notice, dst_id) = match (count >> FORM_SHIFT) as u8 {
         PLAIN => (false, None, NodeId(dst)),
-        ASKS => (true, None, NodeId(dst)),
+        NOTIFY => (true, None, NodeId(dst)),
         ARRIVED => (false, notice(NoticeKind::Arrived), NodeId::NONE),
         _ => (false, notice(NoticeKind::NotThere), NodeId::NONE),
     };
     let m = Held {
-        ask,
+        notify,
         notice,
         dst_pos: Position::decode(&pos),
         dst_id,
@@ -313,7 +313,7 @@ mod tests {
         let dst_pos = Position::from_degrees(50.45, 30.52);
         let dst_id = NodeId([1, 2, 3, 4, 5, 6]);
         Held {
-            ask: false,
+            notify: false,
             notice: None,
             wrong: 9,
             dst_pos,
@@ -364,9 +364,9 @@ mod tests {
             },
         ];
         for payload in [&b""[..], b"a text", &[7; MAX_PAYLOAD]] {
-            for (at, ask) in ats.into_iter().flat_map(|at| [(at, false), (at, true)]) {
+            for (at, notify) in ats.into_iter().flat_map(|at| [(at, false), (at, true)]) {
                 let m = Held {
-                    ask,
+                    notify,
                     ..held(payload, at)
                 };
                 let s = encode(&m).expect("fits");
@@ -386,7 +386,7 @@ mod tests {
         assert!(encode(&held(&[0; MAX_PAYLOAD + 1], HeldAt::Own { tag: 3 })).is_none());
         // The highest count beside what the slot keeps, in the same bytes.
         let most = Held {
-            ask: true,
+            notify: true,
             hops: bark_proto::wire::MAX_HOPS,
             ..held(b"far", HeldAt::Own { tag: 3 })
         };
@@ -415,7 +415,7 @@ mod tests {
                     dst_pos: Position::default(),
                     dst_id: NodeId::NONE,
                     payload: &[],
-                    ask: false,
+                    notify: false,
                     notice: Some((kind, of)),
                     hops: 0,
                     wrong: 0,

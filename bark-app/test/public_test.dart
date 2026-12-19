@@ -693,7 +693,7 @@ void main() {
       var told = 0;
       final sub = g.statusNotified.listen((_) => told++);
       Uint8List send(int n) =>
-          encodeSend(there, payloadFor(tagOf(paired), n), ask: false);
+          encodeSend(there, payloadFor(tagOf(paired), n), notify: false);
       // The paired phone's link came first: its turn.
       expect(ready(), [true, false]);
       // Both idle: the turn stays, and nobody is told anything.

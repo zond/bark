@@ -44,7 +44,7 @@ fn notice(n: &bark_link::Notice) -> String {
 /// Sends `text` to the contact `to` through the node `sel` names: to where
 /// the app would send it with nobody asked ([`Contact::destination`]), in
 /// as many messages as it takes, each a part of a person's text and so
-/// asking for notices. A line to `say` for each message as the
+/// with its notify bit set. A line to `say` for each message as the
 /// node takes it, so that the parts that went are told when a later one
 /// fails.
 #[allow(clippy::too_many_arguments)]
@@ -385,8 +385,8 @@ mod tests {
         let sent = radio.nodes[0].borrow().sent.clone();
         assert_eq!(sent.len(), 1);
         let v = bark_link::Send::decode(&sent[0]).unwrap();
-        // A person's text asks for notices (spec "Sending", Notices).
-        assert!(v.ask);
+        // A person's text sets the notify bit (spec "Sending", Notices).
+        assert!(v.notify);
         assert_eq!(v.dst_id, NodeId::from_u64(0xfa4e_0000_0003));
         assert_eq!(Form::of(v.payload), Ok(Form::Introduction));
         let f = friend();

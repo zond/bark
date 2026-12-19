@@ -1587,7 +1587,7 @@ impl Node {
         if self.own.id == Some(id) {
             self.own.id = None;
         }
-        let Some(mut q) = Queued::new(id, d.dst_pos, node, payload, d.ask, now) else {
+        let Some(mut q) = Queued::new(id, d.dst_pos, node, payload, d.notify, now) else {
             self.drop_msg(id, DropReason::PayloadTooLong, emit);
             return;
         };
@@ -1617,7 +1617,7 @@ impl Node {
                 // to refuse: its owner drops it undelivered (spec
                 // "Notices").
                 self.drop_msg(id, DropReason::DeliveryFull, emit);
-                self.begin_notice(id, NoticeKind::NotThere, d.ask, now, emit);
+                self.begin_notice(id, NoticeKind::NotThere, d.notify, now, emit);
                 return;
             }
             Pushed::Queued => self.forwarding.feed_due = true,
@@ -1724,7 +1724,7 @@ impl Node {
     fn wait_for(&mut self, out: &Outgoing, by: NodeId, now: Instant, emit: &mut dyn FnMut(Action)) {
         let m = &out.message;
         let id = m.id();
-        let Some(mut q) = Queued::new(id, m.dst_pos(), m.dst_id(), m.payload(), m.ask(), now)
+        let Some(mut q) = Queued::new(id, m.dst_pos(), m.dst_id(), m.payload(), m.notify(), now)
         else {
             return;
         };
@@ -2078,7 +2078,7 @@ impl Node {
         &mut self,
         (dst_pos, dst_id): (Position, NodeId),
         payload: &[u8],
-        (ask, tag): (bool, u8),
+        (notify, tag): (bool, u8),
         now: Instant,
         emit: &mut dyn FnMut(Action),
     ) {
@@ -2106,7 +2106,7 @@ impl Node {
         self.own.id = Some(id);
         let d = Data {
             sender_home: self.home,
-            ask,
+            notify,
             dst_hop: NodeId::NONE,
             src_hop: self.id,
             dst_pos,
@@ -2457,7 +2457,7 @@ impl Node {
         emit: &mut dyn FnMut(Action),
     ) {
         let (id, m) = (out.msg_id(), &out.message);
-        let Some(mut q) = Queued::new(id, m.dst_pos(), m.dst_id(), m.payload(), m.ask(), now)
+        let Some(mut q) = Queued::new(id, m.dst_pos(), m.dst_id(), m.payload(), m.notify(), now)
         else {
             return self.drop_msg(id, DropReason::PayloadTooLong, emit);
         };
@@ -2994,7 +2994,7 @@ impl Node {
             if let Some(r) = self.records.get_mut(id) {
                 r.set_done();
             }
-            self.begin_notice(id, NoticeKind::Arrived, out.message.ask(), now, emit);
+            self.begin_notice(id, NoticeKind::Arrived, out.message.notify(), now, emit);
         }
         let trace = match out.kind {
             Kind::Forward => {
@@ -3263,16 +3263,16 @@ mod tests {
     use crate::wire::HeartbeatRole;
 
     /// spec "Notices": a copy that waits in the delivery queue, for a
-    /// refuser or as a return for a sleepy parent, keeps the ask, and its
-    /// DATA carries it when it goes on.
+    /// refuser or as a return for a sleepy parent, keeps its notify bit, and
+    /// its DATA carries it when it goes on.
     #[test]
-    fn a_copy_held_in_the_delivery_queue_keeps_its_ask() {
+    fn a_copy_held_in_the_delivery_queue_keeps_its_notify_bit() {
         let now = Instant::ZERO;
         let (by, parent) = (NodeId([4; 6]), NodeId([6; 6]));
-        for ask in [false, true] {
+        for notify in [false, true] {
             let mut r = Node::new(crate::Config::default(), 1);
             let message =
-                |text: &[u8]| Message::new(Position::default(), NodeId([3; 6]), text, ask);
+                |text: &[u8]| Message::new(Position::default(), NodeId([3; 6]), text, notify);
             let (waits, returns) = (message(b"waits"), message(b"returns"));
             let out = Outgoing::new(waits, 2, by, r.home, 8, Kind::Forward);
             r.wait_for(&out, by, now, &mut |_| {});
@@ -3285,7 +3285,11 @@ mod tests {
                     .iter()
                     .find(|q| q.msg_id == m.id())
                     .expect("held");
-                assert_eq!((q.ask(), q.message().ask()), (ask, ask), "{q:?}");
+                assert_eq!(
+                    (q.notify(), q.message().notify()),
+                    (notify, notify),
+                    "{q:?}"
+                );
             }
         }
     }

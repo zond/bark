@@ -1,4 +1,4 @@
-//! The notices of the traffic model's texts, which ask for them (spec
+//! The notices of the traffic model's texts, which set the notify bit (spec
 //! "Notices"): counted as they begin, are passed on and reach the origin,
 //! by kind, and as they are lost, by why; their airtime with the ACKs that
 //! answer them; and per text, when each kind reached its sender, to tell
@@ -93,7 +93,7 @@ pub struct NoticesSummary {
 }
 
 impl Sim {
-    /// Text `tag` is message `id`, and asks: its notices are known by
+    /// Text `tag` is message `id`, its notify bit set: its notices are known by
     /// their own IDs.
     pub(crate) fn notices_of(&mut self, id: MsgId, tag: u32) {
         for kind in [NoticeKind::Arrived, NoticeKind::NotThere] {
@@ -156,7 +156,7 @@ impl Sim {
     }
 
     /// The summary of the notices, against `airtime_us`, all the run's;
-    /// none if no text asked.
+    /// none if no text set the notify bit.
     pub(crate) fn notices_summary(&self, airtime_us: u64) -> Option<NoticesSummary> {
         let n = &self.notices;
         if n.by_id.is_empty() {

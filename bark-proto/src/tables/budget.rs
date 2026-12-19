@@ -24,7 +24,7 @@ use crate::radio::{time_on_air, DUTY_CYCLE_PERCENT, DUTY_CYCLE_WINDOW, MIN_PREAM
 use crate::sniff::LONG_PREAMBLE_SYMBOLS;
 use crate::tables::{retrying_span, ACK_TIMEOUT, HOP_ATTEMPTS, RETRY_BACKOFF};
 use crate::time::{Duration, Instant};
-use crate::wire::{ACK_LEN, AUX_MASK, HEARTBEAT_LEN, TIMING_LEN};
+use crate::wire::{ACK_LEN, HEARTBEAT_LEN, TIMING_LEN, WAIT_MASK};
 
 /// Airtime allowed in any window: 10 % of an hour, 360 s.
 pub const BUDGET: Duration =
@@ -151,10 +151,10 @@ const STEP_PARTS: u64 = 8;
 /// How many bans the ACK's wait code `v` means (spec "Bans"). Steps of an
 /// eighth reach 3384 bans, 89 min, more than an hour; a ninth would reach
 /// only 44 min.
-const TOLD_BANS: [u64; AUX_MASK as usize + 1] = {
-    let mut t = [0; AUX_MASK as usize + 1];
+const TOLD_BANS: [u64; WAIT_MASK as usize + 1] = {
+    let mut t = [0; WAIT_MASK as usize + 1];
     let mut v = 1;
-    while v <= AUX_MASK as usize {
+    while v <= WAIT_MASK as usize {
         let last = t[v - 1];
         let step = last / STEP_PARTS;
         t[v] = if (v as u64) <= STEP_PARTS || step == 0 {
@@ -167,16 +167,16 @@ const TOLD_BANS: [u64; AUX_MASK as usize + 1] = {
     t
 };
 
-const _: () = assert!(TOLD_BANS[16] == 16 && TOLD_BANS[AUX_MASK as usize] == 3384);
+const _: () = assert!(TOLD_BANS[16] == 16 && TOLD_BANS[WAIT_MASK as usize] == 3384);
 
 /// The wait a refusal telling code `code` means (spec "Bans"): never
 /// less than one [`BAN`].
 pub fn told(code: u8) -> Duration {
-    BAN.mul(TOLD_BANS[code.clamp(1, AUX_MASK) as usize])
+    BAN.mul(TOLD_BANS[code.clamp(1, WAIT_MASK) as usize])
 }
 
 /// The longest wait a refusal tells: code 63, 3384 bans, 89 min.
-pub const LONGEST_TOLD: Duration = BAN.mul(TOLD_BANS[AUX_MASK as usize]);
+pub const LONGEST_TOLD: Duration = BAN.mul(TOLD_BANS[WAIT_MASK as usize]);
 
 /// The code of the longest told wait no longer than `wait`, so that a
 /// wait passed on from relay to relay only shrinks; at least 1, since 0
@@ -184,7 +184,7 @@ pub const LONGEST_TOLD: Duration = BAN.mul(TOLD_BANS[AUX_MASK as usize]);
 pub fn wait_units(wait: Duration) -> u8 {
     let bans = wait.as_micros() / BAN.as_micros();
     let below = TOLD_BANS.iter().rposition(|&b| b <= bans).unwrap_or(1);
-    below.clamp(1, AUX_MASK as usize) as u8
+    below.clamp(1, WAIT_MASK as usize) as u8
 }
 
 /// The shortest told wait no shorter than `wait`, so that a sender given a
@@ -194,7 +194,7 @@ pub fn told_up(wait: Duration) -> Duration {
     let code = TOLD_BANS
         .iter()
         .position(|&b| b >= bans)
-        .unwrap_or(AUX_MASK as usize);
+        .unwrap_or(WAIT_MASK as usize);
     told(code as u8)
 }
 
@@ -388,16 +388,16 @@ mod tests {
         assert_eq!(wait_units(BAN.mul(16)), 16, "one ban apart to 16");
         assert_eq!(wait_units(BAN.mul(17)), 16, "then an eighth apart");
         assert_eq!(wait_units(BAN.mul(18)), 17);
-        assert_eq!(wait_units(LONGEST_TOLD), AUX_MASK);
-        assert_eq!(wait_units(Duration::from_secs(100_000)), AUX_MASK);
-        let longest = told(AUX_MASK).as_micros() / 1_000_000;
+        assert_eq!(wait_units(LONGEST_TOLD), WAIT_MASK);
+        assert_eq!(wait_units(Duration::from_secs(100_000)), WAIT_MASK);
+        let longest = told(WAIT_MASK).as_micros() / 1_000_000;
         assert!((5340..5360).contains(&longest), "{longest}");
         assert_eq!(told(0), BAN, "never less than a ban");
         assert_eq!(told_up(Duration::ZERO), BAN);
         assert_eq!(told_up(BAN.mul(17)), BAN.mul(18), "rounded up");
         assert_eq!(told_up(Duration::from_secs(100_000)), LONGEST_TOLD);
         // A told wait is told as itself, and each code says more.
-        for v in 1..=AUX_MASK {
+        for v in 1..=WAIT_MASK {
             assert_eq!(wait_units(told(v)), v);
             assert_eq!(told_up(told(v)), told(v));
             if v > 1 {

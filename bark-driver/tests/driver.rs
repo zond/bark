@@ -980,7 +980,7 @@ fn a_deaf_radio_drops_every_frame_of_its_node() {
         }))
     };
     let data = encode(Packet::Data(Data {
-        ask: false,
+        notify: false,
         wrong: 0,
         sender_home: ch(3),
         dst_hop: other,
@@ -1495,7 +1495,7 @@ fn a_relay_runs_through_the_loop() {
     let mut d = driver(relay, &world, Duration::ZERO);
     d.app_mut().outgoing = Some((
         Outgoing {
-            ask: false,
+            notify: false,
             dst_pos: me,
             dst_id: my_id,
             len: 5,
@@ -2244,17 +2244,17 @@ fn a_message_offered_goes_at_once() {
     assert_eq!(sends(&d), [0, 0]);
 }
 
-/// The application's message goes to the core asking for notices as the
-/// application asked (spec "Notices").
+/// The application's message goes to the core with its notify bit as the
+/// application set it (spec "Notices").
 #[test]
-fn a_message_offered_keeps_its_ask() {
-    for ask in [false, true] {
+fn a_message_offered_keeps_its_notify_bit() {
+    for notify in [false, true] {
         let world = World::default();
         let mut core = Scripted::new(ch(3), &[at_ms(100)]);
         core.accepts = true;
         let mut d = driver(core, &world, Duration::ZERO);
         step(&mut d, &world);
-        d.app_mut().outgoing = Some((Outgoing { ask, ..out() }, vec![4, 5]));
+        d.app_mut().outgoing = Some((Outgoing { notify, ..out() }, vec![4, 5]));
         d.app_mut().signal();
         step(&mut d, &world);
         let sent: Vec<&str> = seen(&d)
@@ -2263,7 +2263,7 @@ fn a_message_offered_keeps_its_ask() {
             .filter(|s| s.contains("Send"))
             .collect();
         assert_eq!(sent.len(), 1, "{sent:?}");
-        assert!(sent[0].contains(&format!("ask: {ask},")), "{sent:?}");
+        assert!(sent[0].contains(&format!("notify: {notify},")), "{sent:?}");
     }
 }
 
@@ -2286,7 +2286,7 @@ fn the_application_s_first_word_reaches_the_core_before_any_work() {
 
 fn out() -> Outgoing {
     Outgoing {
-        ask: false,
+        notify: false,
         dst_pos: Position::default(),
         dst_id: NodeId([7; 6]),
         len: 2,

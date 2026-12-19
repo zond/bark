@@ -78,7 +78,7 @@ void main() {
   // "It writes Send's ask 1 ... for every text and text part a person
   // writes to a contact, and 0 for any other message: a fetch, a
   // reaction, a card or a home's setting."
-  test('a text asks for notices; a reaction and a card do not', () {
+  test('a text sets the notify bit; a reaction and a card do not', () {
     run((async, p, node) {
       final s = p.session;
       final f = friendOf(p, node);
@@ -90,9 +90,9 @@ void main() {
       p.messenger.react(r, '👍');
       async.elapse(settle);
       final [text, card, reaction] = s.file.outbox;
-      expect(node.asks[text.id], isTrue);
-      expect(node.asks[card.id], isFalse);
-      expect(node.asks[reaction.id], isFalse);
+      expect(node.notifies[text.id], isTrue);
+      expect(node.notifies[card.id], isFalse);
+      expect(node.notifies[reaction.id], isFalse);
     });
   });
 

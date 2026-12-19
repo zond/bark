@@ -241,20 +241,26 @@ pub fn waiting<R>(f: impl FnOnce(From, &Request) -> R) -> Option<R> {
 }
 
 /// The node's side: take the phone's message if one waits, as `f` hands
-/// it to the core with whether it asks for notices and the tag of its
+/// it to the core with its notify bit and the tag of its
 /// sender (`bark_fw_logic::given_back`).
 pub fn take_send<R>(f: impl FnOnce(Position, NodeId, &[u8], bool, u8) -> R) -> Option<R> {
     let from = waiting(|from, _| from)?;
     let tag = LINK.lock(|l| l.borrow_mut().given_back.tag(from.slot, from.record))?;
     take_request(|_, r| match r {
         Request::Send {
-            ask,
+            notify,
             dst_pos,
             dst_id,
             len,
             payload,
         } => Some((
-            f(*dst_pos, *dst_id, &payload[..usize::from(*len)], *ask, tag),
+            f(
+                *dst_pos,
+                *dst_id,
+                &payload[..usize::from(*len)],
+                *notify,
+                tag,
+            ),
             true,
         )),
         _ => None,

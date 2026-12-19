@@ -145,21 +145,21 @@ impl Parts for OnBoard {
 
     /// The phone's message, if it wrote one (`ble/`, Send).
     fn person(&mut self, payload: &mut [u8; MAX_PAYLOAD]) -> Option<Outgoing> {
-        crate::ble::take_send(|dst_pos, dst_id, p, ask, tag| {
+        crate::ble::take_send(|dst_pos, dst_id, p, notify, tag| {
             payload[..p.len()].copy_from_slice(p);
             let id = bark_proto::MsgId::of(dst_pos, dst_id, p);
             log::info!(
-                "ble: send id={:08x} len={} taken tag={} ask={}",
+                "ble: send id={:08x} len={} taken tag={} notify={}",
                 id.wire().0,
                 p.len(),
                 tag,
-                ask
+                notify
             );
             Outgoing {
                 dst_pos,
                 dst_id,
                 len: p.len(),
-                ask,
+                notify,
                 tag,
             }
         })
@@ -188,7 +188,7 @@ impl Parts for OnBoard {
             dst_pos: out.address.position,
             dst_id: out.address.node,
             len: out.len,
-            ask: false,
+            notify: false,
             tag: Sender::Mailbox.tag(),
         })
     }

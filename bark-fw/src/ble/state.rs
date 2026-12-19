@@ -31,8 +31,8 @@ use super::LINKS;
 pub enum Request {
     /// A message to send (spec "Phone link", Sending).
     Send {
-        /// Whether it asks for notices (spec "Notices").
-        ask: bool,
+        /// Its notify bit (spec "Notices").
+        notify: bool,
         dst_pos: Position,
         dst_id: NodeId,
         len: u8,

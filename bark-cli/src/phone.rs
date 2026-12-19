@@ -759,14 +759,14 @@ pub fn connect<T: Transport>(
     Ok((n, l))
 }
 
-/// Hands the node a message for `dst` (spec "Sending"), asking for
-/// notices if `ask`: written while the node takes one; answered not ready,
+/// Hands the node a message for `dst` (spec "Sending"), its notify bit
+/// `notify`: written while the node takes one; answered not ready,
 /// the tool waits for ready, which Status notifies, and asks again if it
 /// has not come within [`READY_WAIT`]. Its ID, by which a message given
 /// back and a notice are named.
-pub fn send<L: Link>(l: &mut L, dst: Address, payload: &[u8], ask: bool) -> Result<WireId> {
+pub fn send<L: Link>(l: &mut L, dst: Address, payload: &[u8], notify: bool) -> Result<WireId> {
     let s = bark_link::Send {
-        ask,
+        notify,
         dst_pos: dst.position,
         dst_id: dst.node,
         payload,

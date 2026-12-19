@@ -188,7 +188,7 @@ void main() {
       expect(again.body, 'lost');
       expect(again.state, OutState.taken);
       expect(again.attempts.map((a) => a.id), [o.id, again.id]);
-      expect(node.asks[again.id], isTrue);
+      expect(node.notifies[again.id], isTrue);
       async.elapse(FakeNode.echoAfter * 2);
       expect(echoes(s), ['Echo: lost']);
     });

@@ -96,9 +96,9 @@ pub struct Queued {
     pub hops: crate::wire::Hops,
     /// The wrong-hop count, likewise.
     pub wrong: u8,
-    /// Whether it asks for notices (spec "Notices"), as it came; or a
-    /// notice, of the message whose ID `msg_id` is the notice's own, in
-    /// place of a message ([`Queued::ask`], [`Queued::notice`]).
+    /// Its notify bit (spec "Notices"), as it came; or a notice, of the
+    /// message whose ID `msg_id` is the notice's own, in place of a
+    /// message ([`Queued::notify`], [`Queued::notice`]).
     form: Form,
     len: u8,
     payload: [u8; MAX_PAYLOAD],
@@ -120,14 +120,14 @@ impl Queued {
         payload: [0; MAX_PAYLOAD],
     };
 
-    /// A message for `node`, its destination, asking for notices if
-    /// `ask`, or `None` if `payload` exceeds [`MAX_PAYLOAD`].
+    /// A message for `node`, its destination, its notify bit `notify`, or
+    /// `None` if `payload` exceeds [`MAX_PAYLOAD`].
     pub fn new(
         msg_id: MsgId,
         dst_pos: Position,
         node: NodeId,
         payload: &[u8],
-        ask: bool,
+        notify: bool,
         now: Instant,
     ) -> Option<Queued> {
         if payload.len() > MAX_PAYLOAD {
@@ -142,7 +142,7 @@ impl Queued {
             enqueued: now,
             hops: 0,
             wrong: 0,
-            form: Form::of(ask),
+            form: Form::of(notify),
             len: payload.len() as u8,
             payload: [0; MAX_PAYLOAD],
         };
@@ -162,9 +162,9 @@ impl Queued {
         }
     }
 
-    /// Whether it is a message that asks for notices (spec "Notices").
-    pub fn ask(&self) -> bool {
-        self.form.ask()
+    /// Whether it is a message with its notify bit set (spec "Notices").
+    pub fn notify(&self) -> bool {
+        self.form.notify()
     }
 
     /// The kind of notice it is, if it is one (spec "Notices").
@@ -186,7 +186,7 @@ impl Queued {
     pub fn message(&self) -> Message {
         match self.notice() {
             Some(kind) => Message::notice_of(self.record_id(), kind),
-            None => Message::new(self.dst_pos, self.dst_id, self.payload(), self.ask()),
+            None => Message::new(self.dst_pos, self.dst_id, self.payload(), self.notify()),
         }
     }
 
@@ -630,7 +630,7 @@ mod tests {
     fn a_held_notice_is_its_kind_and_its_message() {
         for kind in [NoticeKind::Arrived, NoticeKind::NotThere] {
             let q = Queued::notice_of(MsgId::test(7), kind, leaf(3), at(5));
-            assert!(q.for_parent() && !q.ask() && q.payload().is_empty());
+            assert!(q.for_parent() && !q.notify() && q.payload().is_empty());
             assert_eq!(q.record_id(), MsgId::test(7));
             assert_eq!(q.msg_id, MsgId::test(7).notice(kind));
             let m = q.message();
@@ -641,17 +641,18 @@ mod tests {
         }
     }
 
-    /// spec "Notices": the ask goes with the message out of the queue.
+    /// spec "Notices": the notify bit goes with the message out of the
+    /// queue.
     #[test]
-    fn a_queued_message_keeps_its_ask() {
+    fn a_queued_message_keeps_its_notify_bit() {
         let mut q = msg(7, 1, 0);
         let without = q.message();
         q.form = Form::of(true);
-        assert!(q.message().ask() && !without.ask());
+        assert!(q.message().notify() && !without.notify());
         assert_eq!(
             q.message().id(),
             without.id(),
-            "the ID does not hash the ask"
+            "the ID does not hash the notify bit"
         );
     }
 

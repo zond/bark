@@ -50,7 +50,7 @@ fn send_own(r: &mut Node, now: Instant) -> (MsgId, Vec<Action>) {
     };
     let payload = b"mine";
     let send = AppCommand::Send {
-        ask: false,
+        notify: false,
         dst_pos: far,
         dst_id: NOBODY,
         payload,

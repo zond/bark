@@ -821,7 +821,7 @@ mod tests {
     fn a_kept_message_given_back_to_go_again_is_counted() {
         use bark_proto::{AppEvent, Held, NodeId, Why};
         let held = Held {
-            ask: false,
+            notify: false,
             notice: None,
             dst_pos: bark_proto::Position::default(),
             dst_id: NodeId([1; NodeId::LEN]),

@@ -16,7 +16,7 @@
 //! HEARTBEAT  + section: runs version key blocks last complete have = 26
 //! HEARTBEAT  + timing, after the section if any               = 15, 28
 //! PIECE      first format version block index bytes               = 255
-//! NOTICE     first format dst_hop src_hop home id                 = 21
+//! NOTICE     first format dst_hop src_hop channel id              = 21
 //! ASK        first format to from                                 = 14
 //! STATUS     first format to from flags battery heard strong
 //!            proven gps version gathers blocks complete have
@@ -118,21 +118,22 @@ const ANSWER_BIT: u8 = 0x40;
 const HEARTBEAT_BIT: u8 = 0x80;
 // In an ACK, the top bit is the seen flag (spec "The ACK").
 const SEEN_BIT: u8 = HEARTBEAT_BIT;
-/// The bits of `aux`, below the kind bits: the code of the longest wait
-/// an ACK asks for.
-pub const AUX_MASK: u8 = 0x3f;
-// In a DATA, the top bit of `aux` is the ask (spec "Notices"), and the
-// rest the sender's home channel or a frame's kind.
-const ASK_BIT: u8 = 0x20;
+/// An ACK's `wait`, below its two top bits: the code of the longest wait
+/// it asks for.
+pub const WAIT_MASK: u8 = 0x3f;
+// In a DATA, below its two top bits: the notify bit (spec "Notices"), then
+// `aux`, the sender's home channel or a frame's kind.
+const NOTIFY_BIT: u8 = 0x20;
 const KIND_MASK: u8 = 0x1f;
+const DATA_LOW: u8 = NOTIFY_BIT | KIND_MASK;
 // A heartbeat's sender's role, then its home channel.
 const ROLE_SHIFT: u32 = 4;
 const ROLE_MASK: u8 = 0x30;
 const CHANNEL_MASK: u8 = 0x0f;
 const _: () = assert!(
     HEARTBEAT_BIT | ANSWER_BIT | ROLE_MASK | CHANNEL_MASK == 0xff
-        && SEEN_BIT | ANSWER_BIT | AUX_MASK == 0xff
-        && HEARTBEAT_BIT | ANSWER_BIT | ASK_BIT | KIND_MASK == 0xff,
+        && SEEN_BIT | ANSWER_BIT | WAIT_MASK == 0xff
+        && HEARTBEAT_BIT | ANSWER_BIT | NOTIFY_BIT | KIND_MASK == 0xff,
     "spec \"Packet formats\": each bit of the first byte has one meaning"
 );
 // The channel field of a bench frame's first byte: no node's home.
@@ -279,8 +280,8 @@ const _: () = assert!(PIECE_HEADER_LEN == 8 && PIECE_BYTES == 247);
 // that every other node can stop reading after 8 bytes.
 const NOTICE_DST_HOP: usize = BODY;
 const NOTICE_SRC_HOP: usize = NOTICE_DST_HOP + ID_LEN;
-const NOTICE_HOME: usize = NOTICE_SRC_HOP + ID_LEN;
-const NOTICE_ID: usize = NOTICE_HOME + 1;
+const NOTICE_CHANNEL: usize = NOTICE_SRC_HOP + ID_LEN;
+const NOTICE_ID: usize = NOTICE_CHANNEL + 1;
 /// A notice's length (spec "Packet formats": 21).
 pub const NOTICE_LEN: usize = NOTICE_ID + MsgId::LEN;
 const _: () = assert!(NOTICE_DST_HOP == DATA_DST_HOP && NOTICE_SRC_HOP == DATA_SRC_HOP);
@@ -493,7 +494,7 @@ pub enum Outcome {
     /// Taken.
     Taken,
     /// Refused (spec "Receiving DATA"): the ACK's sender does not take it,
-    /// and asks for a wait of this code, 1 to [`AUX_MASK`]
+    /// and asks for a wait of this code, 1 to [`WAIT_MASK`]
     /// (`tables/budget.rs` `told`).
     Refused(u8),
     /// Seen, not taken.
@@ -513,10 +514,10 @@ impl Ack {
 pub struct Data<'a> {
     /// The sender's home channel, where the ACK goes (`aux`).
     pub sender_home: Channel,
-    /// The ask: the message asks that its origin be told what became of
+    /// The notify bit: the message's origin is to be told what became of
     /// it (spec "Notices"). Set by the origin's application, carried as
     /// received by every node; not part of the message's ID.
-    pub ask: bool,
+    pub notify: bool,
     /// The node this transmission is addressed to.
     pub dst_hop: NodeId,
     /// The node that sent this transmission.
@@ -578,7 +579,7 @@ pub struct Notice {
     /// The node that sent this transmission.
     pub src_hop: NodeId,
     /// The sender's home channel, where the ACK goes.
-    pub home: Channel,
+    pub channel: Channel,
     /// The long ID of the message it tells of.
     pub of: MsgId,
 }
@@ -773,8 +774,8 @@ pub enum DecodeError {
     /// ping flag, a relay's role and no timing.
     Timing,
     /// A frame from node to node of a kind reserved for later, DATA `aux`
-    /// 18 to 31, or one of any kind with the ask set, `aux` 45 to 63; the
-    /// value is `aux` with the ask.
+    /// 18 to 31, or one of any kind with the notify bit set, `aux` 45 to
+    /// 63; the value is `aux` with the notify bit.
     Reserved(u8),
 }
 
@@ -898,7 +899,7 @@ impl Packet<'_> {
                     | match a.outcome {
                         Outcome::Taken => 0,
                         // Never told as 0, which means taken.
-                        Outcome::Refused(wait) => wait.clamp(1, AUX_MASK),
+                        Outcome::Refused(wait) => wait.clamp(1, WAIT_MASK),
                         Outcome::Seen => SEEN_BIT,
                     };
                 buf[VERSION] = FORMAT;
@@ -914,7 +915,7 @@ impl Packet<'_> {
                 if d.hops > MAX_HOPS {
                     return Err(EncodeError::Hops);
                 }
-                buf[FIRST] = d.sender_home.index() | if d.ask { ASK_BIT } else { 0 };
+                buf[FIRST] = d.sender_home.index() | if d.notify { NOTIFY_BIT } else { 0 };
                 // The newest it shares with any neighbour that shares one,
                 // as it speaks no other (spec "Hand-over", Format).
                 buf[VERSION] = FORMAT;
@@ -962,7 +963,7 @@ impl Packet<'_> {
                 buf[VERSION] = FORMAT;
                 put(buf, NOTICE_DST_HOP, &n.dst_hop.0);
                 put(buf, NOTICE_SRC_HOP, &n.src_hop.0);
-                buf[NOTICE_HOME] = n.home.index();
+                buf[NOTICE_CHANNEL] = n.channel.index();
                 put(buf, NOTICE_ID, &n.of.to_bytes());
                 Ok(NOTICE_LEN)
             }
@@ -997,7 +998,7 @@ impl<'a> Packet<'a> {
         let first = *b.first().ok_or(DecodeError::Short)?;
         if first & ANSWER_BIT != 0 {
             // Seen and refused at once is of no kind.
-            let outcome = match (first & SEEN_BIT != 0, first & AUX_MASK) {
+            let outcome = match (first & SEEN_BIT != 0, first & WAIT_MASK) {
                 (false, 0) => Outcome::Taken,
                 (false, wait) => Outcome::Refused(wait),
                 (true, 0) => Outcome::Seen,
@@ -1055,12 +1056,12 @@ impl<'a> Packet<'a> {
                 section,
             }));
         }
-        let aux = first & AUX_MASK;
+        let aux = first & DATA_LOW;
         let kind = aux & KIND_MASK;
         if Channel::new(kind).is_none() {
-            // A frame from node to node: never with the ask (spec "Packet
+            // A frame from node to node: never with the notify bit (spec "Packet
             // formats").
-            if aux & ASK_BIT != 0 {
+            if aux & NOTIFY_BIT != 0 {
                 return Err(DecodeError::Reserved(aux));
             }
             if kind == ASK_AUX || kind == STATUS_AUX {
@@ -1084,7 +1085,7 @@ impl<'a> Packet<'a> {
         let payload = payload(b, DATA_HOPS + len)?;
         Ok(Packet::Data(Data {
             sender_home: channel(kind)?,
-            ask: aux & ASK_BIT != 0,
+            notify: aux & NOTIFY_BIT != 0,
             dst_hop: get_id(b, DATA_DST_HOP),
             src_hop: get_id(b, DATA_SRC_HOP),
             dst_pos: get_pos(b, DATA_DST_POS),
@@ -1124,7 +1125,7 @@ impl Packet<'_> {
             kind,
             dst_hop: get_id(b, NOTICE_DST_HOP),
             src_hop: get_id(b, NOTICE_SRC_HOP),
-            home: channel(b[NOTICE_HOME])?,
+            channel: channel(b[NOTICE_CHANNEL])?,
             of: MsgId::from_bytes(of),
         })
     }
@@ -1371,7 +1372,7 @@ mod tests {
             from in id(),
             to in id(),
             answer in 0..3u8,
-            step in 1..=AUX_MASK,
+            step in 1..=WAIT_MASK,
         ) {
             let outcome = [Outcome::Taken, Outcome::Refused(step), Outcome::Seen][usize::from(answer)];
             let ack = Ack { msg_id, from, to, outcome };
@@ -1403,18 +1404,18 @@ mod tests {
             wrong: u8,
             hops in 0..=MAX_HOPS,
             payload in payload(),
-            ask: bool,
+            notify: bool,
         ) {
-            let d = Data { sender_home, ask, dst_hop, src_hop, dst_pos, dst_id, wrong, hops, payload: &payload };
+            let d = Data { sender_home, notify, dst_hop, src_hop, dst_pos, dst_id, wrong, hops, payload: &payload };
             round_trip(&Packet::Data(d));
             prop_assert_eq!(Packet::Data(d).sender(), Some(src_hop));
             // The ID survives the trip: it depends only on fields every hop
-            // keeps, and not on the ask.
+            // keeps, and not on the notify bit.
             let mut buf = [0; MAX_FRAME];
             let len = Packet::Data(d).encode(&mut buf).unwrap();
             let Ok(Packet::Data(back)) = Packet::decode(&buf[..len]) else { panic!() };
             prop_assert_eq!(back.msg_id(), MsgId::of(dst_pos, dst_id, &payload));
-            prop_assert_eq!(Data { ask: !ask, ..d }.msg_id(), d.msg_id());
+            prop_assert_eq!(Data { notify: !notify, ..d }.msg_id(), d.msg_id());
         }
 
         #[test]
@@ -1422,14 +1423,14 @@ mod tests {
             arrived: bool,
             dst_hop in id(),
             src_hop in id(),
-            home in chan(),
+            channel in chan(),
             dst_pos in position(),
             dst_id in id(),
             payload in payload(),
         ) {
             let kind = if arrived { NoticeKind::Arrived } else { NoticeKind::NotThere };
             let of = MsgId::of(dst_pos, dst_id, &payload);
-            let n = Notice { kind, dst_hop, src_hop, home, of };
+            let n = Notice { kind, dst_hop, src_hop, channel, of };
             round_trip(&Packet::Notice(n));
             prop_assert_eq!(Packet::Notice(n).sender(), Some(src_hop));
         }
@@ -1507,7 +1508,7 @@ mod tests {
     fn full_frame_fits() {
         let payload = [0xa5; MAX_PAYLOAD];
         let d = Data {
-            ask: false,
+            notify: false,
             sender_home: Channel::new(3).unwrap(),
             dst_hop: NodeId([1; ID_LEN]),
             src_hop: NodeId([2; ID_LEN]),
@@ -1588,7 +1589,7 @@ mod tests {
 
         let mut data = [0u8; DATA_HEADER_LEN];
         data[VERSION] = FORMAT;
-        for aux in [18, 31, ASK_BIT | 18, AUX_MASK] {
+        for aux in [18, 31, NOTIFY_BIT | 18, DATA_LOW] {
             data[FIRST] = aux;
             assert_eq!(Packet::decode(&data), Err(Reserved(aux)), "reserved");
         }
@@ -1689,17 +1690,17 @@ mod tests {
         assert_eq!(Packet::decode(&long[..1]), Err(DecodeError::Short));
     }
 
-    /// spec "Packet formats": DATA's first byte `00ak kkkk`, the ask beside
-    /// each channel; a frame from node to node never with the ask; 18 to
+    /// spec "Packet formats": DATA's first byte `00nk kkkk`, the notify bit
+    /// beside each channel; a frame from node to node never with it; 18 to
     /// 31 reserved.
     #[test]
-    fn the_ask_in_data_s_first_byte() {
+    fn the_notify_bit_in_data_s_first_byte() {
         let mut buf = [0; MAX_FRAME];
         for c in 0..CHANNELS {
-            for ask in [false, true] {
+            for notify in [false, true] {
                 let d = Data {
                     sender_home: Channel::new(c).unwrap(),
-                    ask,
+                    notify,
                     dst_hop: NodeId([1; ID_LEN]),
                     src_hop: NodeId([2; ID_LEN]),
                     dst_pos: Position::default(),
@@ -1709,12 +1710,12 @@ mod tests {
                     payload: b"hi",
                 };
                 let len = Packet::Data(d).encode(&mut buf).unwrap();
-                assert_eq!(buf[FIRST], c | u8::from(ask) << 5, "{c} {ask}");
+                assert_eq!(buf[FIRST], c | u8::from(notify) << 5, "{c} {notify}");
                 assert_eq!(Packet::decode(&buf[..len]), Ok(Packet::Data(d)));
             }
         }
         // Each frame from node to node, at its own length, read without the
-        // ask and rejected with it.
+        // notify bit and rejected with it.
         let ask = Packet::Status(StatusFrame::Ask {
             to: NodeId([1; ID_LEN]),
             from: NodeId([2; ID_LEN]),
@@ -1729,7 +1730,7 @@ mod tests {
                 kind,
                 dst_hop: NodeId([1; ID_LEN]),
                 src_hop: NodeId([2; ID_LEN]),
-                home: Channel::new(4).unwrap(),
+                channel: Channel::new(4).unwrap(),
                 of: MsgId::of(Position::default(), NodeId([3; ID_LEN]), b"hi"),
             })
         };
@@ -1750,11 +1751,11 @@ mod tests {
             let len = p.encode(&mut buf).unwrap();
             assert_eq!(buf[FIRST], kind);
             assert_eq!(Packet::decode(&buf[..len]), Ok(p));
-            buf[FIRST] = kind | ASK_BIT;
+            buf[FIRST] = kind | NOTIFY_BIT;
             assert_eq!(
                 Packet::decode(&buf[..len]),
-                Err(DecodeError::Reserved(kind | ASK_BIT)),
-                "{kind} with the ask"
+                Err(DecodeError::Reserved(kind | NOTIFY_BIT)),
+                "{kind} with the notify bit"
             );
         }
         let mut frame = [0u8; MAX_FRAME];
@@ -1771,7 +1772,7 @@ mod tests {
         }
     }
 
-    /// spec "Packet formats": a notice is 21 bytes, its `home` a channel;
+    /// spec "Packet formats": a notice is 21 bytes, its `channel` a channel;
     /// its airtimes those of "Notices".
     #[test]
     fn a_notice_s_bytes() {
@@ -1781,7 +1782,7 @@ mod tests {
             kind: NoticeKind::NotThere,
             dst_hop: NodeId([1, 2, 3, 4, 5, 6]),
             src_hop: NodeId([7, 8, 9, 10, 11, 12]),
-            home: Channel::new(12).unwrap(),
+            channel: Channel::new(12).unwrap(),
             of,
         };
         let mut buf = [0; MAX_FRAME];
@@ -1797,12 +1798,12 @@ mod tests {
         assert_eq!(Packet::decode(&buf[..len - 1]), Err(Short));
         let mut long = buf;
         assert_eq!(Packet::decode(&long[..len + 1]), Err(BadLength));
-        for home in [13, 15, 0xff] {
-            long[NOTICE_HOME] = home;
+        for channel in [13, 15, 0xff] {
+            long[NOTICE_CHANNEL] = channel;
             assert_eq!(
                 Packet::decode(&long[..len]),
-                Err(ChannelOutOfRange(home)),
-                "home {home}"
+                Err(ChannelOutOfRange(channel)),
+                "channel {channel}"
             );
         }
     }
@@ -2176,7 +2177,7 @@ mod tests {
         assert_eq!(
             &buf[..len],
             &[0x58, FORMAT, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16],
-            "the wait in aux"
+            "the wait"
         );
         let unsaid = Ack {
             outcome: Outcome::Refused(0),
@@ -2226,7 +2227,7 @@ mod tests {
         );
 
         let d = Data {
-            ask: false,
+            notify: false,
             sender_home: Channel::new(9).unwrap(),
             dst_hop: NodeId([1, 2, 3, 4, 5, 6]),
             src_hop: NodeId([7, 8, 9, 10, 11, 12]),

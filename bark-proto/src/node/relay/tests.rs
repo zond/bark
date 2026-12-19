@@ -206,7 +206,7 @@ fn a_sleepy_node_owns_no_other_node_s_message() {
     hear_neighbour(&mut r, &mut now, name(77), true);
     assert!(r.accepts_send(now));
     let send = AppCommand::Send {
-        ask: false,
+        notify: false,
         dst_pos: config.node.position,
         dst_id: name(78),
         payload: b"for another",
@@ -245,7 +245,7 @@ fn the_record_of_a_message_held_is_not_remembered() {
     hear_neighbour(&mut r, &mut now, name(77), true);
     assert!(r.accepts_send(now));
     let send = AppCommand::Send {
-        ask: false,
+        notify: false,
         dst_pos: config.node.position,
         dst_id: name(78),
         payload: b"held over the reboot",
@@ -411,7 +411,7 @@ fn a_reset_relay_is_a_new_one() {
     drive(&mut used, &mut now, Instant::ZERO + Duration::from_secs(30));
     hear_neighbour(&mut used, &mut now, name(77), false);
     let send = AppCommand::Send {
-        ask: false,
+        notify: false,
         dst_pos: config.node.position,
         dst_id: NodeId([1; 6]),
         payload: b"queued",
@@ -473,7 +473,7 @@ fn a_delivery_short_of_the_bucket() -> (Node, Instant, NodeId, Instant) {
     let dst = r.config.node.position;
     let short = Duration::from_millis(20);
     let data = Data {
-        ask: false,
+        notify: false,
         wrong: 0,
         sender_home: r.home,
         dst_hop: node,
@@ -596,7 +596,7 @@ fn a_delivery_goes_ahead_of_the_queue_in_the_bucket_too() {
         let mut payload = [0u8; MAX_PAYLOAD];
         payload[0] = k;
         let d = Data {
-            ask: false,
+            notify: false,
             wrong: 0,
             sender_home: r.home,
             dst_hop: NodeId::NONE,
@@ -615,7 +615,7 @@ fn a_delivery_goes_ahead_of_the_queue_in_the_bucket_too() {
         r.queue.push(out).unwrap();
     }
     let data = Data {
-        ask: false,
+        notify: false,
         wrong: 0,
         sender_home: r.home,
         dst_hop: node,
@@ -682,7 +682,7 @@ fn a_packet_that_cannot_be_answered_is_not_taken() {
     assert!(!r.booting());
     let (a_home, b_home) = (Channel::new(5).unwrap(), Channel::new(6).unwrap());
     let packet = |home: Channel, from: u32, text: &'static [u8]| Data {
-        ask: false,
+        notify: false,
         wrong: 0,
         sender_home: home,
         dst_hop: r.id(),
@@ -855,7 +855,7 @@ fn the_application_waits_for_room() {
     let me = r.config.node.position;
     let send = |r: &mut Node, k: u8, now| {
         let cmd = AppCommand::Send {
-            ask: false,
+            notify: false,
             dst_pos: me,
             dst_id: NodeId([1; 6]),
             payload: &[k],
@@ -993,7 +993,7 @@ fn a_packet_that_has_travelled_takes_a_hop_place() {
     let offer = |r: &mut Node, now: &mut Instant, tag: u8, hops: u32| {
         let payload = [tag; MAX_PAYLOAD];
         let d = Data {
-            ask: false,
+            notify: false,
             wrong: 0,
             sender_home: home,
             dst_hop: r.id(),
@@ -1072,7 +1072,7 @@ fn a_waiting_message_keeps_its_record() {
     let offer = |r: &mut Node, now: &mut Instant, tag: u8, hops: u32| {
         let payload = [tag; MAX_PAYLOAD];
         let d = Data {
-            ask: false,
+            notify: false,
             wrong: 0,
             sender_home: Channel::new(5).unwrap(),
             dst_hop: r.id(),
@@ -1195,7 +1195,7 @@ fn waiting_entries_keep_arrival_order_through_bans() {
     for tag in 0..4u8 {
         let payload = [tag];
         let d = Data {
-            ask: false,
+            notify: false,
             wrong: 0,
             sender_home: home,
             dst_hop: name(0),
@@ -1346,7 +1346,7 @@ fn a_message_that_waited_keeps_its_turn() {
     for (tag, dst_pos, hops) in [(0u8, east, 1u32), (1, east, 2), (2, north, 9)] {
         let payload = [tag];
         let data = Data {
-            ask: false,
+            notify: false,
             wrong: 0,
             sender_home: home,
             dst_hop: name(0),
@@ -1476,7 +1476,7 @@ fn the_offer_keeps_the_mark() {
     let home = r.home;
     let payload = [0];
     let data = Data {
-        ask: false,
+        notify: false,
         wrong: 0,
         sender_home: home,
         dst_hop: name(0),
@@ -1575,7 +1575,7 @@ fn an_answer_to_another_sender_is_not_ours() {
     };
     hear(&mut r, now, &Packet::Heartbeat(hb));
     let data = Data {
-        ask: false,
+        notify: false,
         wrong: 0,
         sender_home: home,
         dst_hop: name(0),
@@ -1727,7 +1727,7 @@ fn a_neighbour_that_answers_stays_live() {
     let answer = |r: &mut Node, now: &mut Instant, tag: u8, refused: bool| {
         let payload = [tag];
         let data = Data {
-            ask: false,
+            notify: false,
             wrong: 0,
             sender_home: home,
             dst_hop: name(0),
@@ -1861,7 +1861,7 @@ fn offer_dropped(
     use crate::wire::{Data, MAX_PAYLOAD};
     let payload = [tag; MAX_PAYLOAD];
     let d = Data {
-        ask: false,
+        notify: false,
         wrong: 0,
         sender_home: Channel::new(5).unwrap(),
         dst_hop: r.id(),
@@ -1963,7 +1963,7 @@ fn a_hand_over_stamps_its_count_at_its_first_transmission() {
         ..me
     });
     let data = Data {
-        ask: false,
+        notify: false,
         wrong: 0,
         sender_home: r.home,
         dst_hop: name(0),
@@ -2049,7 +2049,7 @@ fn a_retransmission_or_a_copy_while_holding_is_only_acked() {
     let (mut r, mut now, far) = with_every_neighbour_banned();
     let offer = |r: &mut Node, now: &mut Instant, from: u32, hops: u32| {
         let d = Data {
-            ask: false,
+            notify: false,
             wrong: 0,
             sender_home: Channel::new(5).unwrap(),
             dst_hop: r.id(),
@@ -2107,7 +2107,7 @@ fn a_copy_after_the_addressed_relay_took_it_is_only_acked() {
         ..me
     };
     let data = Data {
-        ask: false,
+        notify: false,
         wrong: 0,
         sender_home: r.home,
         dst_hop: name(0),
@@ -2244,7 +2244,7 @@ fn handing_to_the_nearer(text: &[u8]) -> (Node, Instant, MsgId, Position, Positi
         hear(&mut r, &mut now, &Packet::Heartbeat(hb));
     }
     let data = Data {
-        ask: false,
+        notify: false,
         wrong: 0,
         sender_home: r.home,
         dst_hop: name(0),
@@ -2403,7 +2403,7 @@ fn a_return_answered_seen_is_dropped() {
     let parent = name(7);
     let home = Channel::new(6).unwrap();
     let data = Data {
-        ask: false,
+        notify: false,
         wrong: 0,
         sender_home: r.home,
         dst_hop: parent,
@@ -2470,7 +2470,7 @@ fn a_return_from_the_node_handed_to_is_taken_without_a_slot() {
     let parent = name(7);
     let home = Channel::new(6).unwrap();
     let back = Data {
-        ask: false,
+        notify: false,
         wrong: 0,
         sender_home: r.home,
         dst_hop: parent,
@@ -2569,7 +2569,7 @@ fn a_message_for_this_node_is_taken_when_its_ack_has_gone_out() {
         let until = now + Duration::from_secs(2);
         drive(&mut r, &mut now, until);
         let d = Data {
-            ask: false,
+            notify: false,
             wrong: 0,
             sender_home: Channel::new(5).unwrap(),
             dst_hop: r.id(),
@@ -2703,7 +2703,7 @@ fn a_heartbeat_due_and_not_heard_is_a_reading_at_the_floor() {
     drive(&mut r, &mut now, from + Duration::from_millis(1));
     let payload = [0u8; crate::wire::MAX_PAYLOAD];
     let other = Packet::Data(Data {
-        ask: false,
+        notify: false,
         wrong: 0,
         sender_home: home,
         dst_hop: NOBODY,
@@ -2912,7 +2912,7 @@ fn an_answer_to_this_relay_lifts_a_demotion() {
     assert!(!demoted(&r, now), "a refusal is an answer");
 
     let offer = |to: NodeId, payload: &'static [u8]| Data {
-        ask: false,
+        notify: false,
         wrong: 0,
         sender_home: Channel::new(5).unwrap(),
         dst_hop: to,
@@ -3040,7 +3040,7 @@ fn the_application_s_message_is_given_back_while_its_way_on_is_taken() {
     // Hold the queued ones at their neighbour: no hand-over is driven.
     let payload = [7u8; 20];
     let send = AppCommand::Send {
-        ask: false,
+        notify: false,
         dst_pos: far,
         dst_id: NOBODY,
         payload: &payload,
@@ -3087,7 +3087,7 @@ fn a_second_message_for_a_banned_neighbour_waits_at_its_sender() {
     let offer = |r: &mut Node, now: &mut Instant, tag: u8, hops: u32, dst: Position| {
         let payload = [tag; MAX_PAYLOAD];
         let d = Data {
-            ask: false,
+            notify: false,
             wrong: 0,
             sender_home: Channel::new(5).unwrap(),
             dst_hop: r.id(),
@@ -3170,7 +3170,7 @@ fn refusals_at_the_gate_are_told_a_line() {
     let offer = |r: &mut Node, now: &mut Instant, tag: u8| {
         let payload = [tag; MAX_PAYLOAD];
         let d = Data {
-            ask: false,
+            notify: false,
             wrong: 0,
             sender_home: Channel::new(5).unwrap(),
             dst_hop: r.id(),
@@ -3324,7 +3324,7 @@ fn handing_between_with(
     }
     hear(&mut r, &mut now, &beat(d_pos, 5, Peer::Relay));
     let data = Data {
-        ask: false,
+        notify: false,
         wrong: 0,
         sender_home: r.home,
         dst_hop: name(0),
@@ -3566,7 +3566,7 @@ fn owner_with(c_live: bool) -> (Option<NodeId>, bool) {
         hear(&mut r, &mut now, &Packet::Heartbeat(hb));
     }
     let data = Data {
-        ask: false,
+        notify: false,
         wrong: 0,
         sender_home: r.home,
         dst_hop: name(0),
@@ -3671,7 +3671,7 @@ fn own_refused(lats: &[i32], bans: u8) -> (Node, Instant, Vec<(Instant, Frame)>)
     }
     let payload = [7u8; 20];
     let send = AppCommand::Send {
-        ask: false,
+        notify: false,
         dst_pos: at(100_000),
         dst_id: NOBODY,
         payload: &payload,
@@ -3844,7 +3844,7 @@ fn offer_mine(
     use crate::wire::Data;
     let payload = [tag; 8];
     let d = Data {
-        ask: false,
+        notify: false,
         wrong: 0,
         sender_home: Channel::new(5).unwrap(),
         dst_hop: r.id(),
@@ -3911,7 +3911,7 @@ fn command(r: &mut Node, now: Instant, cmd: AppCommand<'_>) -> Vec<(MsgId, crate
 /// The application's message to its own node.
 fn to_myself((id, at): (NodeId, Position), payload: &[u8]) -> AppCommand<'_> {
     AppCommand::Send {
-        ask: false,
+        notify: false,
         dst_pos: at,
         dst_id: id,
         payload,
@@ -4120,7 +4120,7 @@ fn a_take_decided_before_the_application_stops_taking_is_placed() {
     let me = (r.id(), r.config.node.position);
     let payload = [9u8; 8];
     let d = Data {
-        ask: false,
+        notify: false,
         wrong: 0,
         sender_home: Channel::new(5).unwrap(),
         dst_hop: r.id(),
@@ -4185,7 +4185,7 @@ fn a_data_for_the_delivery_queue_is_taken_only_beyond_the_set_aside_place() {
     }
     assert!(r.accepts_send(now));
     let send = AppCommand::Send {
-        ask: false,
+        notify: false,
         dst_pos: at,
         dst_id: leaf,
         payload: b"aside",
@@ -4202,7 +4202,7 @@ fn a_data_for_the_delivery_queue_is_taken_only_beyond_the_set_aside_place() {
     assert!(r.delivery.iter().all(|q| q.msg_id != o.id));
     // Set aside again, and two places free: the DATA takes the second.
     let again = AppCommand::Send {
-        ask: false,
+        notify: false,
         dst_pos: at,
         dst_id: leaf,
         payload: b"again",
@@ -4417,7 +4417,7 @@ fn what_a_node_held_waits_for_room_when_it_turns_sleepy() {
     for k in 0..SEND_QUEUE {
         let payload = [k as u8];
         let d = Data {
-            ask: false,
+            notify: false,
             wrong: 0,
             sender_home: r.home,
             dst_hop: NodeId::NONE,
@@ -4524,7 +4524,7 @@ fn holding_for(node: NodeId) -> (Node, Instant, crate::wire::Data<'static>) {
     let mut now = Instant::ZERO;
     drive(&mut r, &mut now, Instant::ZERO + Duration::from_secs(2));
     let first = Data {
-        ask: false,
+        notify: false,
         wrong: 0,
         sender_home: Channel::new(5).unwrap(),
         dst_hop: r.id(),
@@ -4685,7 +4685,7 @@ fn returning_to(
         ..me
     };
     let data = Data {
-        ask: false,
+        notify: false,
         wrong: 0,
         sender_home: r.home,
         dst_hop: NodeId::NONE,
@@ -5170,7 +5170,7 @@ fn a_message_set_aside_and_returned_after_turning_sleepy_goes_back() {
     drive_from(&mut r, &mut now, until, taken);
     // The anchor's search found no way: it returns the message.
     let back = Data {
-        ask: false,
+        notify: false,
         wrong: 0,
         sender_home: r.home,
         dst_hop: r.id(),
@@ -5336,7 +5336,7 @@ fn a_closing_node_may_reset_while_its_hand_over_waits_alone() {
     let mut now = Instant::ZERO + Duration::from_secs(10);
     let payload = [7; MAX_PAYLOAD];
     let d = Data {
-        ask: false,
+        notify: false,
         wrong: 0,
         sender_home: r.home,
         dst_hop: name(2),
@@ -5460,7 +5460,7 @@ fn the_application_s_message_in_flight_waits_for_its_hand_over() {
         ..r.config.node.position
     };
     let send = AppCommand::Send {
-        ask: false,
+        notify: false,
         dst_pos: far,
         dst_id: NOBODY,
         payload: b"just in time",
@@ -6125,7 +6125,7 @@ fn first_hop_among(
         hear(&mut r, &mut now, &Packet::Heartbeat(hb));
     }
     let data = Data {
-        ask: false,
+        notify: false,
         wrong: 0,
         sender_home: r.home,
         dst_hop: name(0),
@@ -6283,7 +6283,7 @@ fn first_hand_over_from(
             .heard(&hb, at(k), -80, &r.plane, now, r.hearer());
     }
     let data = Data {
-        ask: false,
+        notify: false,
         wrong,
         sender_home: r.home,
         dst_hop: name(0),
@@ -7075,7 +7075,7 @@ fn data_for<'a>(
     payload: &'a [u8],
 ) -> crate::wire::Data<'a> {
     crate::wire::Data {
-        ask: false,
+        notify: false,
         wrong: 0,
         sender_home: Channel::new(5).unwrap(),
         dst_hop: r.id(),
@@ -7403,7 +7403,7 @@ fn an_own_message_sharing_the_id_of_a_record_is_sent() {
         );
     }
     let send = AppCommand::Send {
-        ask: false,
+        notify: false,
         dst_pos: pos,
         dst_id: dst,
         payload: &pair[1],
@@ -7635,7 +7635,7 @@ fn a_bucket_spent_under_the_ack_does_not_end_the_message() {
     let mut now = Instant::ZERO;
     drive(&mut r, &mut now, Instant::ZERO + Duration::from_secs(4));
     let d = Data {
-        ask: false,
+        notify: false,
         wrong: 0,
         sender_home: Channel::new(5).unwrap(),
         dst_hop: r.id(),
@@ -7910,7 +7910,7 @@ fn queue_forward(r: &mut Node, now: &mut Instant, home: Channel) -> NodeId {
     };
     hear(r, now, &Packet::Heartbeat(hb));
     let data = Data {
-        ask: false,
+        notify: false,
         wrong: 0,
         sender_home: r.home,
         dst_hop: name(0),
@@ -8334,7 +8334,7 @@ fn a_move_s_heartbeat_waits_again_after_a_reply_spends_the_bucket() {
     // A DATA for it comes meanwhile; its ACK goes at once.
     let me = r.config.node.position;
     let data = Data {
-        ask: false,
+        notify: false,
         wrong: 0,
         sender_home: r.home,
         dst_hop: r.id(),

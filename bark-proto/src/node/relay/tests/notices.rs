@@ -110,7 +110,7 @@ fn a_message_for_a_node_takes_a_held_notice_s_place() {
     begin(&mut r, of, NoticeKind::NotThere, now);
     fill(&mut r, now);
     let data = Data {
-        ask: false,
+        notify: false,
         wrong: 0,
         sender_home: Channel::new(5).unwrap(),
         dst_hop: r.id(),
@@ -212,7 +212,7 @@ fn a_leaving_relay_refuses_a_notice_for_a_sleepy_parent() {
         }
         let n = Notice {
             kind: NoticeKind::Arrived,
-            home: Channel::new(5).unwrap(),
+            channel: Channel::new(5).unwrap(),
             dst_hop: r.id(),
             src_hop: name(1),
             of,
@@ -247,11 +247,11 @@ fn a_leaving_relay_refuses_a_notice_for_a_sleepy_parent() {
 #[test]
 fn a_message_aged_in_a_flush_brings_its_not_there_notice() {
     let (mut r, mut now, held) = holding_for(name(50));
-    let mut asks = held;
-    asks.ask = true;
-    asks.payload = b"asks";
-    hear(&mut r, &mut now, &Packet::Data(asks));
-    let id = asks.msg_id();
+    let mut notifying = held;
+    notifying.notify = true;
+    notifying.payload = b"notifies";
+    hear(&mut r, &mut now, &Packet::Data(notifying));
+    let id = notifying.msg_id();
     let queued = r
         .delivery
         .iter()
@@ -557,7 +557,7 @@ fn one_notice_in_a_full_room() -> (Node, Instant, MsgId, Data<'static>) {
         ..me
     };
     let d = Data {
-        ask: false,
+        notify: false,
         wrong: 0,
         sender_home: Channel::new(5).unwrap(),
         dst_hop: r.id(),
@@ -620,7 +620,7 @@ fn a_place_given_for_a_packet_taken_is_not_taken_twice() {
     });
     assert!(r.radio.replies.pending(), "owed");
     let send = AppCommand::Send {
-        ask: false,
+        notify: false,
         dst_pos: d.dst_pos,
         dst_id: NodeId([8; 6]),
         payload: b"mine",
@@ -712,7 +712,7 @@ fn a_message_taken_for_a_held_notice_s_place_is_kept_once_its_ack_has_gone() {
     fill(&mut r, now);
     assert!(r.handover_idle(), "nothing in flight");
     let data = Data {
-        ask: false,
+        notify: false,
         wrong: 0,
         sender_home: Channel::new(5).unwrap(),
         dst_hop: r.id(),
@@ -766,7 +766,7 @@ fn a_notice_taken_for_a_held_notice_s_place_is_kept_once_its_ack_has_gone() {
     assert!(r.handover_idle(), "nothing in flight");
     let n = Notice {
         kind: NoticeKind::NotThere,
-        home: Channel::new(5).unwrap(),
+        channel: Channel::new(5).unwrap(),
         dst_hop: r.id(),
         src_hop: name(1),
         of: other,

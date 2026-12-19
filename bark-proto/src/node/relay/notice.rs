@@ -115,7 +115,7 @@ impl Node {
         }
     }
 
-    /// Begin a notice of `kind` of message `of`, if it asks (spec
+    /// Begin a notice of `kind` of message `of`, if `notify`, its notify bit, is set (spec
     /// "Notices", Where one begins): at the origin its application is told,
     /// elsewhere it goes toward the parent, where it has the place it would
     /// take. A node whose record is gone, or holds neither a parent nor a
@@ -124,11 +124,11 @@ impl Node {
         &mut self,
         of: MsgId,
         kind: NoticeKind,
-        ask: bool,
+        notify: bool,
         now: Instant,
         emit: &mut dyn FnMut(Action),
     ) {
-        if !ask {
+        if !notify {
             return;
         }
         let way = self.notice_way(of, kind);
@@ -163,12 +163,12 @@ impl Node {
         let offer = Offer {
             id: of.notice(kind),
             from: n.src_hop,
-            home: n.home,
+            home: n.channel,
         };
         let take = Take {
             message: Message::notice_of(of, kind),
             from: n.src_hop,
-            home: n.home,
+            home: n.channel,
             hops: 0,
             wrong: 0,
             returned: false,
@@ -422,9 +422,9 @@ mod tests {
         (r, of)
     }
 
-    fn begin(r: &mut Node, of: MsgId, kind: NoticeKind, ask: bool) -> Vec<Action> {
+    fn begin(r: &mut Node, of: MsgId, kind: NoticeKind, notify: bool) -> Vec<Action> {
         let mut seen = Vec::new();
-        r.begin_notice(of, kind, ask, Instant::ZERO, &mut |a| seen.push(a));
+        r.begin_notice(of, kind, notify, Instant::ZERO, &mut |a| seen.push(a));
         seen
     }
 
@@ -433,11 +433,11 @@ mod tests {
         r.queue.iter().filter_map(|o| o.message.notice()).collect()
     }
 
-    /// spec "Notices", Where one begins: only for a message that asks, and
+    /// spec "Notices", Where one begins: only for a message with its notify bit set, and
     /// only where the record is; at the origin its application is told,
     /// with the sender's tag, once for each kind.
     #[test]
-    fn a_notice_begins_for_a_message_that_asks() {
+    fn a_notice_begins_for_a_message_with_the_notify_bit() {
         let (mut r, of) = node(true);
         assert!(begin(&mut r, of, NoticeKind::Arrived, false).is_empty());
         assert!(begin(&mut r, MsgId::test(2), NoticeKind::Arrived, true).is_empty());

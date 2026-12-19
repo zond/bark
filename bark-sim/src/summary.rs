@@ -65,7 +65,7 @@ pub struct AppSummary {
     pub returns: SleepyReturns,
     /// Mailbox replies given back as no way, and dropped.
     pub replies_no_way: u64,
-    /// The texts' notices (spec "Notices"), if any text asked.
+    /// The texts' notices (spec "Notices"), if any text set the notify bit.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub notices: Option<crate::notices::NoticesSummary>,
     /// Of those, the ones dropped by a node other than their origin: lost

@@ -752,9 +752,9 @@ class FakeNode implements NodeLink {
     if (phone.connected) phone.told.add([...phone.notices]);
   }
 
-  /// Whether each message ID taken asked for notices, as its Send's first
-  /// byte said.
-  final Map<int, bool> asks = {};
+  /// Each message ID taken, and its notify bit, as its Send's first byte
+  /// said.
+  final Map<int, bool> notifies = {};
 
   @override
   Future<InboxMessage?> readInbox() =>
@@ -864,7 +864,7 @@ class FakeNode implements NodeLink {
       throw const AttException(AttError.invalidLength);
     }
     if (value[0] > 1) throw const AttException(AttError.valueNotAllowed);
-    final ask = value[0] == 1;
+    final notify = value[0] == 1;
     value = value.sublist(1);
     // On a public node the turn is Ready: a Send out of turn asks for it,
     // and is answered not ready, as when the node takes none, unless the
@@ -884,7 +884,7 @@ class FakeNode implements NodeLink {
     final payload = value.sublist(Address.len);
     final id = msgId(dst, payload);
     writesOf[id] = (writesOf[id] ?? 0) + 1;
-    asks[id] = ask;
+    notifies[id] = notify;
     if (lateSends > 0) {
       lateSends--;
       throw const AttException(AttError.unlikelyError);

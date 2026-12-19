@@ -133,7 +133,7 @@ impl Bench {
                 section: None,
             }),
             false => Packet::Data(Data {
-                ask: false,
+                notify: false,
                 wrong: 0,
                 sender_home: home,
                 dst_hop: self.relay.id(),

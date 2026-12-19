@@ -74,10 +74,10 @@ sealed class Outgoing {
   /// Given back because its search found no way: it waits for the person.
   bool get noWay => state == OutState.givenBack && why == Why.noWay;
 
-  /// Whether it asks for notices of what became of it: a text a person
-  /// writes does; a fetch, a reaction, a card or a home does not (spec
-  /// "Phone link", Sending, Notices).
-  bool get asks => false;
+  /// Its notify bit, whether its sender is told what became of it: set
+  /// for a text a person writes; not for a fetch, a reaction, a card or a
+  /// home (spec "Phone link", Sending, Notices).
+  bool get notify => false;
 
   /// Leaves the given-back state to be offered to the node again.
   void requeue() {
@@ -286,7 +286,7 @@ class OutText extends ToContact {
   }
 
   @override
-  bool get asks => true;
+  bool get notify => true;
 
   @override
   String get kind => 'text';

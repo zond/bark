@@ -59,7 +59,7 @@ fn sent_to_m(h: &mut Harness<Node>, dst: (Position, NodeId)) -> MsgId {
     h.command(
         0,
         AppCommand::Send {
-            ask: false,
+            notify: false,
             dst_pos: dst.0,
             dst_id: dst.1,
             payload,
@@ -130,7 +130,7 @@ fn the_applications_own_message_stays_its_own() {
     h.command(
         s,
         AppCommand::Send {
-            ask: false,
+            notify: false,
             dst_pos: dst.0,
             dst_id: dst.1,
             payload,
@@ -146,7 +146,7 @@ fn the_applications_own_message_stays_its_own() {
     h.command(
         s,
         AppCommand::Send {
-            ask: false,
+            notify: false,
             dst_pos: own[0].dst_pos,
             dst_id: own[0].dst_id,
             payload: &own[0].payload,

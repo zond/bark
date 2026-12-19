@@ -189,8 +189,8 @@ impl Node {
     }
 
     /// `node`, the node `m` is addressed to, ACKed it: it listens one
-    /// hand-over for the next, and an arrived notice begins here if `m`
-    /// asks (spec "Notices").
+    /// hand-over for the next, and an arrived notice begins here if `m`'s
+    /// notify bit is set (spec "Notices").
     pub(super) fn delivered_to(
         &mut self,
         m: &Message,
@@ -204,7 +204,7 @@ impl Node {
         self.delivered.insert(msg_id, now);
         self.heard.took(node, now);
         emit(Action::Trace(Trace::Delivered { msg_id, node, by }));
-        self.begin_notice(msg_id, NoticeKind::Arrived, m.ask(), now, emit);
+        self.begin_notice(msg_id, NoticeKind::Arrived, m.notify(), now, emit);
         self.deliver_now(node, now, emit);
     }
 
@@ -379,7 +379,7 @@ impl Node {
     }
 
     /// Drop each message for a node that has waited the delivery TTL,
-    /// undelivered, with a not-there notice where it asks (spec "Delivery
+    /// undelivered, with a not-there notice where its notify bit is set (spec "Delivery
     /// queue", "Notices").
     pub(super) fn expire(&mut self, now: Instant, emit: &mut dyn FnMut(Action)) {
         let under_way = self.delivery_under_way();
@@ -394,7 +394,7 @@ impl Node {
                 msg_id: id,
                 reason: DropReason::QueueExpired,
             }));
-            self.begin_notice(id, NoticeKind::NotThere, q.ask(), now, emit);
+            self.begin_notice(id, NoticeKind::NotThere, q.notify(), now, emit);
         }
     }
 

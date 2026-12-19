@@ -1167,11 +1167,11 @@ impl Node {
             }
             Ok(Packet::Update(u)) => self.update_heard(u, now, emit),
             Ok(Packet::Status(f)) => self.status_heard(f, now, emit),
-            // Noted as a DATA is, its `home` for `aux` (spec "Notices").
+            // Noted as a DATA is, its `channel` for `aux` (spec "Notices").
             Ok(Packet::Notice(n)) => {
-                self.neighbours.home_heard(n.src_hop, n.home);
+                self.neighbours.home_heard(n.src_hop, n.channel);
                 self.neighbours.frame_heard(n.src_hop, rssi);
-                self.heard.sent(n.src_hop, n.home, now);
+                self.heard.sent(n.src_hop, n.channel, now);
                 if n.dst_hop == self.id {
                     self.answer_from(n.src_hop, now, emit);
                     self.notice_heard(n, now, emit);
@@ -1232,7 +1232,7 @@ impl Node {
                 dst_pos,
                 dst_id,
                 payload,
-                ask,
+                notify,
                 tag,
             } => {
                 // A person waits: a node in doubt of its anchor asks who
@@ -1240,7 +1240,7 @@ impl Node {
                 if self.anchor_in_doubt() {
                     self.burst_at_once(now, emit);
                 }
-                self.originate((dst_pos, dst_id), payload, (ask, tag), now, emit)
+                self.originate((dst_pos, dst_id), payload, (notify, tag), now, emit)
             }
             AppCommand::ClearMapPoint => self.clear_map_point(),
             AppCommand::Ask { neighbour } => self.ask(neighbour, now),

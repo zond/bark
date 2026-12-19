@@ -1,7 +1,7 @@
-//! Notices (spec "Notices"): a message that asks has its origin told that
-//! it arrived, or that its owner dropped it undelivered; the notice goes
-//! back as a return does, to the parent only, and every copy of the
-//! message carries the ask. Driven through real bytes on the test medium.
+//! Notices (spec "Notices"): a message with its notify bit set has its
+//! origin told that it arrived, or that its owner dropped it undelivered;
+//! the notice goes back as a return does, to the parent only, and every
+//! copy of the message carries the bit. Driven through real bytes on the test medium.
 
 mod common;
 
@@ -58,19 +58,19 @@ fn line() -> Harness<Node> {
     h
 }
 
-/// Node `from`'s application sends `text` to `dst`, asking for notices if
-/// `ask`, with tag 5.
+/// Node `from`'s application sends `text` to `dst`, its notify bit
+/// `notify`, with tag 5.
 fn send(
     h: &mut Harness<Node>,
     from: usize,
     dst: (Position, NodeId),
     text: &[u8],
-    ask: bool,
+    notify: bool,
 ) -> MsgId {
     h.command(
         from,
         AppCommand::Send {
-            ask,
+            notify,
             dst_pos: dst.0,
             dst_id: dst.1,
             payload: text,
@@ -103,13 +103,15 @@ fn traced(h: &Harness<Node>, i: usize, f: impl Fn(&Trace) -> bool) -> usize {
     h.nodes[i].traces.iter().filter(|(_, t)| f(t)).count()
 }
 
-/// The asks of the DATA frames of `id` node `i` sent.
-fn asks(h: &Harness<Node>, i: usize, id: MsgId) -> Vec<bool> {
+/// The notify bits of the DATA frames of `id` node `i` sent.
+fn notify_bits(h: &Harness<Node>, i: usize, id: MsgId) -> Vec<bool> {
     h.nodes[i]
         .sent
         .iter()
         .filter_map(|(_, f)| match Packet::decode(f.payload()) {
-            Ok(Packet::Data(d)) if MsgId::of(d.dst_pos, d.dst_id, d.payload) == id => Some(d.ask),
+            Ok(Packet::Data(d)) if MsgId::of(d.dst_pos, d.dst_id, d.payload) == id => {
+                Some(d.notify)
+            }
             _ => None,
         })
         .collect()
@@ -130,7 +132,7 @@ fn notices_sent(h: &Harness<Node>, i: usize) -> Vec<(NoticeKind, MsgId, NodeId)>
 /// D, the node the message is addressed to, takes it from M: M begins an
 /// arrived notice as that ACK comes, and passes it to O, its parent, which
 /// is the origin and tells its application, with the sender's tag. Every
-/// DATA of the message carries the ask.
+/// DATA of the message carries the notify bit.
 #[test]
 fn an_arrived_notice_comes_back_to_the_origin() {
     let (o, m, d) = (0, 1, 2);
@@ -154,14 +156,15 @@ fn an_arrived_notice_comes_back_to_the_origin() {
     assert_eq!(traced(&h, m, passed), 1);
     assert_eq!(notices_sent(&h, m), [(NoticeKind::Arrived, id, oid)]);
     for i in [o, m] {
-        let asks = asks(&h, i, id);
-        assert!(!asks.is_empty() && asks.iter().all(|&a| a), "{i}: {asks:?}");
+        let bits = notify_bits(&h, i, id);
+        assert!(!bits.is_empty() && bits.iter().all(|&a| a), "{i}: {bits:?}");
     }
 }
 
-/// A message that does not ask has no notice, and none of its DATA asks.
+/// A message whose notify bit is not set has no notice, and none of its
+/// DATA sets it.
 #[test]
-fn a_message_that_does_not_ask_has_no_notice() {
+fn a_message_without_the_notify_bit_has_no_notice() {
     let (o, m, d) = (0, 1, 2);
     let mut h = line();
     let dst = address(&h, d);
@@ -177,7 +180,7 @@ fn a_message_that_does_not_ask_has_no_notice() {
     assert!(told(&h, o, id).is_empty());
     for i in [o, m, d] {
         assert!(notices_sent(&h, i).is_empty());
-        assert!(asks(&h, i, id).iter().all(|&a| !a));
+        assert!(notify_bits(&h, i, id).iter().all(|&a| !a));
     }
 }
 
@@ -305,7 +308,7 @@ fn a_sleepy_origin_is_told_in_its_window() {
     assert_eq!(traced(&h, a, passed), 1);
 }
 
-/// A sleepy node's anchor delivers it a message that asks: the anchor
+/// A sleepy node's anchor delivers it a message with the notify bit: the anchor
 /// begins the arrived notice, and the origin is told (spec "Notices",
 /// Where one begins).
 #[test]
@@ -328,15 +331,15 @@ fn a_delivery_to_a_sleepy_node_brings_an_arrived_notice() {
     let begun =
         |t: &Trace| matches!(*t, Trace::NoticeBegun { of, kind: NoticeKind::Arrived } if of == id);
     assert_eq!(traced(&h, a, begun), 1);
-    let asks = asks(&h, a, id);
+    let bits = notify_bits(&h, a, id);
     assert!(
-        !asks.is_empty() && asks.iter().all(|&x| x),
-        "the delivery asks: {asks:?}"
+        !bits.is_empty() && bits.iter().all(|&x| x),
+        "the delivery sets it: {bits:?}"
     );
 }
 
-/// M holds a message that asks when it reboots into a new image: the ask
-/// is kept, D gets it asking, and the notice comes back; then M holds the
+/// M holds a message with the notify bit when it reboots into a new image:
+/// the bit is kept, D gets it set, and the notice comes back; then M holds the
 /// notice when it reboots again, and it is put back and passed on (spec
 /// "Notices"; "Updates over the mesh", the install).
 #[test]
@@ -362,7 +365,10 @@ fn the_ask_and_a_notice_are_kept_across_an_install() {
         h.run_until(h.now + secs(120), holds_notice),
         "M never held the notice"
     );
-    assert!(asks(&h, m, id).iter().all(|&x| x), "the ask kept");
+    assert!(
+        notify_bits(&h, m, id).iter().all(|&x| x),
+        "the notify bit kept"
+    );
     let own = swap(&mut h, m, relay(300.0, 2), secs(30));
     assert!(own.is_empty());
     block.set(None);
@@ -396,8 +402,8 @@ fn a_return_carries_the_ask() {
     };
     assert_eq!((returned(d, mid), returned(m, oid)), (1, 1));
     for i in [o, m, d] {
-        let asks = asks(&h, i, id);
-        assert!(!asks.is_empty() && asks.iter().all(|&a| a), "{i}: {asks:?}");
+        let bits = notify_bits(&h, i, id);
+        assert!(!bits.is_empty() && bits.iter().all(|&a| a), "{i}: {bits:?}");
     }
     assert!(told(&h, o, id).is_empty());
 }

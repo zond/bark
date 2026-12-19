@@ -646,7 +646,7 @@ impl Sim {
         homes.ids.insert(id, (true, p));
         homes.wires.insert(id.wire(), true);
         Some(Outgoing {
-            ask: false,
+            notify: false,
             dst_pos: to.position,
             dst_id: to.node,
             len: f.len(),

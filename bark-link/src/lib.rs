@@ -430,9 +430,9 @@ impl Status {
 /// Written while ready is not set, it asks for the turn ([`turn`]).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Send<'a> {
-    /// Whether the message asks for notices ([`Notices`]; spec "Notices"):
-    /// the value's first byte, 1 for yes, 0 for no.
-    pub ask: bool,
+    /// The notify bit ([`Notices`]; spec "Notices"): the value's first
+    /// byte, 1 for set, 0 for not.
+    pub notify: bool,
     /// The destination's position (spec "Addresses").
     pub dst_pos: Position,
     /// The destination node.
@@ -448,7 +448,7 @@ impl<'a> Send<'a> {
     pub const MAX_LEN: usize = Self::HEADER + MAX_PAYLOAD;
 
     /// The message's ID, by which [`GivenBack`] and [`Notices`] name it;
-    /// the ask is not hashed (spec "Packet formats").
+    /// the notify bit is not hashed (spec "Packet formats").
     pub fn msg_id(&self) -> WireId {
         MsgId::of(self.dst_pos, self.dst_id, self.payload).wire()
     }
@@ -457,25 +457,26 @@ impl<'a> Send<'a> {
     pub fn encode(&self, b: &mut [u8; Send::<'static>::MAX_LEN]) -> usize {
         let len = Self::HEADER + self.payload.len();
         assert!(self.payload.len() <= MAX_PAYLOAD, "payload too long");
-        b[0] = u8::from(self.ask);
+        b[0] = u8::from(self.notify);
         b[1..1 + POS].copy_from_slice(&self.dst_pos.encode());
         b[1 + POS..Self::HEADER].copy_from_slice(&self.dst_id.0);
         b[Self::HEADER..len].copy_from_slice(self.payload);
         len
     }
 
-    /// Take a written value whole; an ask other than 0 or 1 is not taken.
+    /// Take a written value whole; a notify byte other than 0 or 1 is not
+    /// taken.
     pub fn decode(b: &'a [u8]) -> Result<Send<'a>, Malformed> {
         if !(Self::HEADER..=Self::MAX_LEN).contains(&b.len()) {
             return Err(Malformed::Length);
         }
-        let ask = match b[0] {
+        let notify = match b[0] {
             0 => false,
             1 => true,
             _ => return Err(Malformed::Value),
         };
         Ok(Send {
-            ask,
+            notify,
             dst_pos: position(&b[1..]),
             dst_id: node_id(&b[1 + POS..]),
             payload: &b[Self::HEADER..],
