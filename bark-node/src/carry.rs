@@ -29,8 +29,8 @@ pub const HELD_MAX: usize = SEND_QUEUE + HOP_SLOTS + DELIVERY_QUEUE + INBOX;
 pub const SLOTS: usize = HELD_MAX + 1;
 
 const LEN: usize = 0;
-/// Where it was, in the low two bits, the flushed and return marks, what it
-/// is ([`FORM_SHIFT`]), and the page's layout in the high two bits.
+/// Where it was, in the low two bits, the flushed and return marks, and the
+/// page's layout in the high four.
 const AT: usize = LEN + 1;
 const ID: usize = AT + 1;
 const POS: usize = ID + 4;
@@ -39,7 +39,8 @@ const DST: usize = POS + Position::WIRE_LEN;
 const HOPS: usize = DST + NodeId::LEN;
 const _: () = assert!(NodeId::LEN == MsgId::LEN);
 /// The count in three bytes, big-endian: the most it can be
-/// ([`bark_proto::wire::MAX_HOPS`]) takes 21 bits.
+/// ([`bark_proto::wire::MAX_HOPS`]) takes 21 bits, and what the slot keeps
+/// ([`FORM_SHIFT`]) the high two, as the page has no byte left.
 const WRONG: usize = HOPS + 3;
 /// A forward's parent, the neighbour a delivery waits for, or the sleepy
 /// parent a return is for; never two.
@@ -50,7 +51,7 @@ const MORE: usize = NODE + NodeId::LEN;
 const PAYLOAD: usize = MORE + 2;
 const CHECK: usize = PAYLOAD + MAX_PAYLOAD;
 const _: () = assert!(CHECK < SLOT_LEN);
-const _: () = assert!(bark_proto::wire::MAX_HOPS < 1 << 24);
+const _: () = assert!(bark_proto::wire::MAX_HOPS < 1 << FORM_SHIFT);
 
 const OWN: u8 = 0;
 const FORWARD: u8 = 1;
@@ -60,18 +61,18 @@ const FLUSHED: u8 = 4;
 /// A delivery that returns to the sleepy parent in `NODE`.
 const RETURN: u8 = 8;
 
-/// What it is, in `AT`'s bits 4 and 5: a message that does not ask, one
-/// that asks (spec "Notices"), or an arrived or a not-there notice.
-const FORM_SHIFT: u32 = 4;
+/// What it is, in the count's high two bits: a message that does not ask,
+/// one that asks (spec "Notices"), or an arrived or a not-there notice.
+const FORM_SHIFT: u32 = 22;
 const PLAIN: u8 = 0;
 const ASKS: u8 = 1;
 const ARRIVED: u8 = 2;
 const NOT_THERE: u8 = 3;
 
-/// The page's layout, in `AT`'s high two bits; a page of another layout
+/// The page's layout, in `AT`'s high four bits; a page of another layout
 /// is not taken. Raised by a change to the page.
 const LAYOUT: u8 = 2;
-const LAYOUT_SHIFT: u32 = 6;
+const LAYOUT_SHIFT: u32 = 4;
 
 /// An age in whole seconds, rounded up so that nothing kept is taken as
 /// fresher than it is. A queued message's age matters only against the
@@ -115,7 +116,8 @@ pub fn encode(m: &Held<'_>) -> Option<[u8; SLOT_LEN]> {
         None => (PLAIN, m.dst_id.0),
     };
     s[DST..HOPS].copy_from_slice(&dst);
-    s[HOPS..WRONG].copy_from_slice(&m.hops.to_be_bytes()[1..]);
+    let count = m.hops | u32::from(form) << FORM_SHIFT;
+    s[HOPS..WRONG].copy_from_slice(&count.to_be_bytes()[1..]);
     s[WRONG] = m.wrong;
     let (at, node, more) = match m.at {
         HeldAt::Own { tag } => (OWN, NodeId::NONE, [tag, 0]),
@@ -142,7 +144,7 @@ pub fn encode(m: &Held<'_>) -> Option<[u8; SLOT_LEN]> {
         ),
         HeldAt::Inbox { age } => (INBOX_AT, NodeId::NONE, age_bytes(age)),
     };
-    s[AT] = at | form << FORM_SHIFT | LAYOUT << LAYOUT_SHIFT;
+    s[AT] = at | LAYOUT << LAYOUT_SHIFT;
     s[NODE..MORE].copy_from_slice(&node.0);
     s[MORE..PAYLOAD].copy_from_slice(&more);
     s[PAYLOAD..PAYLOAD + m.payload.len()].copy_from_slice(m.payload);
@@ -196,8 +198,9 @@ pub fn decode(s: &[u8; SLOT_LEN]) -> Option<Held<'_>> {
         },
         _ => HeldAt::Inbox { age: age_of(more) },
     };
+    let count = u32::from_be_bytes([0, s[HOPS], s[HOPS + 1], s[HOPS + 2]]);
     let notice = |kind| Some((kind, MsgId::from_bytes(dst)));
-    let (ask, notice, dst_id) = match s[AT] >> FORM_SHIFT & 3 {
+    let (ask, notice, dst_id) = match (count >> FORM_SHIFT) as u8 {
         PLAIN => (false, None, NodeId(dst)),
         ASKS => (true, None, NodeId(dst)),
         ARRIVED => (false, notice(NoticeKind::Arrived), NodeId::NONE),
@@ -209,8 +212,7 @@ pub fn decode(s: &[u8; SLOT_LEN]) -> Option<Held<'_>> {
         dst_pos: Position::decode(&pos),
         dst_id,
         payload: &s[PAYLOAD..PAYLOAD + len],
-        hops: u32::from_be_bytes([0, s[HOPS], s[HOPS + 1], s[HOPS + 2]])
-            .min(bark_proto::wire::MAX_HOPS),
+        hops: (count & ((1 << FORM_SHIFT) - 1)).min(bark_proto::wire::MAX_HOPS),
         wrong: s[WRONG],
         at,
     };
@@ -382,6 +384,13 @@ mod tests {
             }
         }
         assert!(encode(&held(&[0; MAX_PAYLOAD + 1], HeldAt::Own { tag: 3 })).is_none());
+        // The highest count beside what the slot keeps, in the same bytes.
+        let most = Held {
+            ask: true,
+            hops: bark_proto::wire::MAX_HOPS,
+            ..held(b"far", HeldAt::Own { tag: 3 })
+        };
+        assert_eq!(decode(&encode(&most).unwrap()), Some(most));
     }
 
     /// A notice queued to send or held for a sleepy parent keeps its kind
@@ -446,21 +455,18 @@ mod tests {
         assert!(!erased(&torn), "a torn slot does not end the slots");
     }
 
-    /// A page of another layout is not taken.
+    /// A page of another layout is not taken: the layout has the high four
+    /// bits of `AT`, so that fourteen more layouts can follow before the
+    /// erased value, 15.
     #[test]
     fn a_page_of_another_layout_is_not_taken() {
         let m = held(b"a text", HeldAt::Own { tag: 9 });
         let mut s = encode(&m).unwrap();
-        assert_eq!(s[AT] >> LAYOUT_SHIFT, LAYOUT);
-        // Layout 1 kept its number in the high four bits.
-        for at in [
-            OWN | 1 << 4,
-            OWN | 1 << LAYOUT_SHIFT,
-            OWN | 3 << LAYOUT_SHIFT,
-        ] {
-            s[AT] = at;
+        assert_eq!(s[AT] >> 4, LAYOUT);
+        for layout in (0..16).filter(|&l| l != LAYOUT) {
+            s[AT] = OWN | layout << 4;
             s[CHECK] = check(&s);
-            assert_eq!(decode(&s), None, "{at:#x}");
+            assert_eq!(decode(&s), None, "layout {layout}");
         }
     }
 
