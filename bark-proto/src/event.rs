@@ -751,8 +751,10 @@ pub enum Trace {
         /// (spec "Hand-over").
         attempts: u8,
     },
-    /// This node began a notice of a message (spec "Notices"): sent
-    /// toward its origin, or told to its application here.
+    /// This node began a notice of a message (spec "Notices"): told to
+    /// its application here, or moved its record and queued or held the
+    /// notice toward its origin, or lost it at once, for a sleepy parent
+    /// it does not hear ([`Trace::Dropped`]).
     NoticeBegun {
         /// The message it tells of.
         of: MsgId,
