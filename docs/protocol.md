@@ -1890,7 +1890,7 @@ Kept by nodes that are not sleepy, up to 41 messages per node; a node that
 turns sleepy keeps what it held only until it hands it on
 ([sleepy nodes](#sleepy-nodes)). 41 = ⌈256 × 23 / 144⌉: the heard table's
 nodes, 23 texts a day each, 144 TTLs a day. 23 a day was the load it was
-sized at, above the 13 to 16 the city carries with homes, so it holds
+sized at, above the 12 to 15 the city carries with homes, so it holds
 ([capacity and sizing](#capacity-and-sizing)). The size counts no return
 or notice held for a sleepy parent: each takes a free place, or a
 notice's, and gives its own to a message for a node (below).
@@ -2286,41 +2286,49 @@ simulator's city on a day when everyone walks half an hour every three
 hours. Measured as
 heard load at a roof, with 70 % of users homed and 23 texts a user a day,
 the mail took m times what the texts took
-(`docs/mail-by-itself-2026-12-17.md`):
+(`docs/mail-by-itself-2026-12-17.md`).
 
-| world | texts | fetches | replies | m | in all, with 0.026 for heartbeats and beats |
-|---|---|---|---|---|---|
-| a district of 4 km², one person in five walking 1 km and staying an hour; 3 runs | 0.081 | 0.019 | 0.106 | 1.54 | 0.232 |
-| a district of 4 km², everyone walking every three hours; 3 runs | 0.095 | 0.044 | 0.161 | 2.16 | 0.326 |
-| 16 km² of the city, everyone walking every three hours; 1 run | 0.179 | 0.086 | 0.274 | 2.01 | 0.565 |
+**Notices.** The app sets the notify bit of every text
+([notices](#notices)); an arrived notice costs on each hop back a
+21-byte frame, 19.52 ms, and its ACK, 17.0 ms. Measured in the same
+runs, the notices and their ACKs took n times what the texts took
+(roadmap D316):
+
+| world | texts | fetches | replies | notices | m | n | in all, with 0.026 for heartbeats and beats |
+|---|---|---|---|---|---|---|---|
+| a district of 4 km², one person in five walking 1 km and staying an hour; 3 runs | 0.080 | 0.021 | 0.105 | 0.012 | 1.57 | 0.15 | 0.244 |
+| a district of 4 km², everyone walking every three hours; 3 runs | 0.094 | 0.040 | 0.164 | 0.013 | 2.17 | 0.14 | 0.337 |
+| 16 km² of the city, everyone walking every three hours; 2 runs | 0.193 | 0.085 | 0.270 | 0.020 | 1.84 | 0.11 | 0.594 |
+| the first district with no homes, people beginning chats with anyone; 5 runs | 0.121 | | | 0.010 | 0 | 0.08 | 0.157 |
 
 A smaller world counts fewer of the senders a roof hears, which is why
-its texts take less than the full city's 23 × 0.0102 = 0.234. As the mail
-follows the texts, each text a user sends a day takes
-0.0102 × (1 + m) of a roof, and the channel stays usable to
-39.7 / (1 + m) = 13 to 16 texts a user a day:
+its texts take less than the full city's 23 × 0.0102 = 0.234; n falls as
+the world grows, a notice's way back being shorter than its text's
+search. With no homes 78 % of the texts arrived, and only those have an
+arrived notice, so 0.08 is the least. As the mail and the notices follow
+the texts, each text a user sends a day takes 0.0102 × (1 + m + n) of a
+roof, and the channel stays usable to 39.7 / (1 + m + n) texts a user a
+day:
 
 | | texts a second for each km² | for 28 km², the area within the hearing radius | the built-up city, ≈400 km² | a user a day |
 |---|---|---|---|---|
-| texts alone | 0.33 | 9.2 | 131 | **≈40** |
-| with homes, the mail as in the first district (m = 1.54) | 0.13 | 3.6 | 52 | **≈16** |
-| with homes, the mail as in 16 km² (m = 2.01) | 0.11 | 3.1 | 44 | **≈13** |
-| with homes, the mail as in the second district (m = 2.16) | 0.10 | 2.9 | 42 | **≈13** |
+| texts alone, without notices | 0.33 | 9.2 | 131 | ≈40 |
+| texts alone (n = 0.08) | 0.30 | 8.5 | 121 | **≈37** |
+| with homes, as in the first district (m = 1.57, n = 0.15) | 0.12 | 3.4 | 48 | **≈15** |
+| with homes, as in 16 km² (m = 1.84, n = 0.11) | 0.11 | 3.1 | 45 | **≈13** |
+| with homes, as in the second district (m = 2.17, n = 0.14) | 0.10 | 2.8 | 40 | **≈12** |
 
-So the dense city carries about 40 texts a user a day sent straight to
-where people are, and 13 to 16 with 70 % of users homed and people
-moving. The 16 km² run at 23 a day, 0.565, is over 0.43 as measured.
+So the dense city carries about 37 texts a user a day sent straight to
+where people are, and 12 to 15 with 70 % of users homed and people
+moving. The 16 km² runs at 23 a day, 0.594, are over 0.43 as measured,
+and delivered 95.5 % of their texts: the 35 % is where a channel is taken
+as usable, and no run has shown where deliveries fall.
 In a trial of the rules before the code, fetching only when a person
 asks gave 0.26 on that day, the standing load included, only because it
 read a quarter of the mail. How the rate
 carried with homes can be raised is open ([open items](#open-items),
 O29). The simulator's scenarios text at 23 a user a day, a load the
 figures in this specification were first sized at.
-
-**Notices.** The app sets the notify bit of every text
-([notices](#notices)); an arrived notice costs on each hop back a
-21-byte frame, 19.52 ms, and its ACK, 17.0 ms. The rates above count no
-notices; what notices took in the simulator: roadmap D316.
 
 **Loads that come with events**, counted in no figure above, each with
 its cost:
@@ -2962,7 +2970,7 @@ those of the bring-up order, `roadmap.md` Phase 2.
 | O26 | The duty-cycled receive's cycle is derived for a beat every 60 s, which no node has ([duty-cycled receive and the long preamble](#duty-cycled-receive-and-the-long-preamble)): the cycle of least current for the beats nodes send, and what a longer long preamble costs the senders | a protocol change, to be measured |
 | O27 | Whether node IDs' low bits spread as random bits, which [node identity](#node-identity) and the heartbeat interval take them to | `roadmap.md` Phase 2 |
 | O28 | A message whose next hop, owner, parent or addressed node shares no format with the relay that holds it, or whose formats it does not know, the heard table keeping none; and the neighbour table's eviction, which weighs no formats ([neighbour table](#neighbour-table), Live; `docs/format-byte-2026-12-14.md`): to be settled, with the constraints then real, before any release stops speaking a format (`docs/compatibility-2026-11-22.md`, "What a change is, by cost", 3) | before a format is dropped |
-| O29 | How the rate of texting the city carries with homes, 13 to 16 a user a day against about 40 without, can be raised ([capacity and sizing](#capacity-and-sizing)) | simulator, roadmap D315 |
+| O29 | How the rate of texting the city carries with homes, 12 to 15 a user a day against about 37 without, can be raised ([capacity and sizing](#capacity-and-sizing)) | simulator, roadmap D315 |
 | O30 | Why nearly a third of the mailbox's fetches get no answer, in the simulator's runs with people who move (`docs/mail-by-itself-2026-12-17.md`, "An ordinary day, and two yardsticks") | simulator, roadmap D315 |
 
 ## Sources

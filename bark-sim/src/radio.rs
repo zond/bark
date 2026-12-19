@@ -226,6 +226,9 @@ impl Sim {
                 self.mail_frame(src, Some(d.msg_id()), d.msg_id().wire(), air)
             }
             Some(WirePacket::Ack(a)) => self.mail_frame(src, None, a.msg_id, air),
+            Some(WirePacket::Notice(n)) => {
+                self.mail_frame(src, None, n.of.notice(n.kind).wire(), air)
+            }
             _ => {}
         }
         let beat = match decoded {

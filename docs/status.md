@@ -127,7 +127,7 @@ Each is now in the specification, the code, the scenarios or the notes named.
 | 2026-12-12 | A neighbour that has not answered is not demoted sooner; today's rule keeps trying. |
 | 2026-12-15 | The release goes to neighbours in Sweden first. From the next tag the version rules of `AGENTS.md` count. |
 | 2026-12-18 | Mail comes by itself: the home sends new mail on, the app fetches by itself, and Fetch my mail goes (D315). |
-| 2026-12-18 | The rate of texting is what the city simulation carries, not a target: about 40 a user a day sent straight, 13 to 16 with 70 % of users homed and people moving (spec "Capacity and sizing"). |
+| 2026-12-18 | The rate of texting is what the city simulation carries, not a target: about 37 a user a day sent straight, 12 to 15 with 70 % of users homed and people moving (spec "Capacity and sizing"). |
 | 2026-12-19 | A node set at a map point stands up to 4.8 m off it on each axis, drawn from its ID, so that nodes set at one spot are told apart (D317). |
 | 2026-12-18 | A text's sender is told when it arrived, and when its recipient's node did not take it in ten minutes; such a text is then dropped (D316). |
 | 2026-12-19 | A public node signals its guests in a second advertisement, and what became of a message is told in Notices alone, a no way too (D318). |
@@ -135,8 +135,8 @@ Each is now in the specification, the code, the scenarios or the notes named.
 
 ## Open questions for the user
 
-- How the rate the city carries with homes, 13 to 16 texts a user a day against about
-  40 without, can be raised (spec "Open items", O29); and why nearly a third of the
+- How the rate the city carries with homes, 12 to 15 texts a user a day against about
+  37 without, can be raised (spec "Open items", O29); and why nearly a third of the
   fetches get no answer in the simulator (O30).
 - A message to a sleepy node can stay for good at a relay that does not hear it, when that
   relay shares its anchor's position or takes itself for the closest (the same note).
