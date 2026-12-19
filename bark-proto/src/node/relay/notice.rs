@@ -285,12 +285,13 @@ impl Node {
         self.forwarding.feed_due = true;
     }
 
-    /// Route the queued notice `out` (spec "Notices", The way back): to
+    /// Route the queued notice `out` of `kind` (spec "Notices", The way back): to
     /// the parent of its message's record, its only candidate, which it
     /// waits for while it is banned. An untried neighbour never takes it.
     pub(super) fn route_notice(
         &mut self,
         mut out: Outgoing,
+        kind: NoticeKind,
         now: Instant,
         emit: &mut dyn FnMut(Action),
     ) -> Routed {
@@ -313,7 +314,6 @@ impl Node {
             return Routed::Banned(ban);
         }
         if self.holds_for(parent) {
-            let kind = out.message.notice().unwrap_or(NoticeKind::Arrived);
             self.hold_notice(of, kind, parent, now, emit);
             return Routed::Done;
         }

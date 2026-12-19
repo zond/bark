@@ -2207,8 +2207,8 @@ impl Node {
         now: Instant,
         emit: &mut dyn FnMut(Action),
     ) -> Routed {
-        if out.message.notice().is_some() {
-            return self.route_notice(out, now, emit);
+        if let Some(kind) = out.message.notice() {
+            return self.route_notice(out, kind, now, emit);
         }
         let id = out.msg_id();
         let dst = (out.message.dst_id(), out.message.dst_pos());
