@@ -150,6 +150,14 @@ pub(super) async fn advertise<'v, 's>(
     ];
     let mut handles = AdvertisementSet::handles(&sets);
     let n = if bits == GuestBits(0) { 1 } else { 2 };
+    // The host sets each set's parameters without turning it off first,
+    // which the controller refuses for a set still on (Vol 4 Part E
+    // §7.8.53), as the second is when stopping it after the last connect
+    // failed: every set goes off first, which leaves one already off as
+    // it is (§7.8.56).
+    if let Err(e) = stack.command(LeSetExtAdvEnable::new(false, &[])).await {
+        log::warn!("ble: stopping the advertisements {}", StackError(&e));
+    }
     let advertiser = peripheral
         .advertise_ext(&sets[..n], &mut handles[..n])
         .await?;
@@ -174,7 +182,8 @@ pub(super) async fn advertise<'v, 's>(
         Either::Second(Err(e)) => return Err(e),
     };
     // The connection ends the first set alone: the second stops with it,
-    // as the node sends it only while it advertises.
+    // as the node sends it only while it advertises. Should that fail, the
+    // next start turns it off.
     if n == 2 {
         if let Err(e) = stack
             .command(LeSetExtAdvEnable::new(false, &handles[1..]))
