@@ -317,6 +317,21 @@ nor told by the anchor ([beats](#beats)). It then reads none of the short
 positions it hears ([positions on the wire](#positions-on-the-wire)).
 
 **The map point.** The app sets and clears it ([settings](phone-link.md#settings)).
+The node stands a little off the point it is given: by an offset of up
+to 8 counts on each axis ([positions on the wire](#positions-on-the-wire)),
+drawn uniformly from its ID, so its own and the same at every setting.
+Two nodes given one point, as by one phone in one spot, would otherwise
+hold one position and each own whatever is addressed to it
+([owner](#owner)), mail for a sleepy node that hears only one of them
+among it; with the offset they share one with probability
+1/17² ≈ 0.35 %. 8 counts is the most within what a point is worth at
+best, a phone's location under an open sky, within 4.9 m 95 % of the
+time ([sources](#sources)): the node stands at most 4.8 m north or south
+of the point and 4.8 m × cos(latitude) east or west, inside the point's
+own error. That place is its position, which it sends, stores and tells
+the phone. A fix is not moved: two fixes differ by their own noise
+(roadmap D317).
+
 While set: the node takes no fix, a relay's GPS
 rests ([a relay's GPS](node.md#a-relays-gps)), a sleepy node starts no search ([beats](#beats)); a
 search under way when it is set runs on, and the fix it finds is not
@@ -363,7 +378,7 @@ D219). Which fixes become its position:
 
 | | |
 |---|---|
-| the place it stands | its first accepted fix, unless it was stored as carried ([position](#position), A node's place), its map point, or the place it took when last made fixed |
+| the place it stands | its first accepted fix, unless it was stored as carried ([position](#position), A node's place), the place its map point gives it (the map point), or the place it took when last made fixed |
 | far fix | an accepted fix more than the carried radius from that place |
 | carried | after 72 s of far fixes with none near between, less the time without fixes (below) (72 s: 2 × 50 m at 1.4 m/s). A sleepy node without an anchor, which fixes once a delivery TTL ([beats](#beats)): two far fixes at least 72 s apart |
 | time without fixes | when the running GPS stops giving fixes that pass the checks, the driver says so, and the time from the last fix to the next does not count towards the 72 s. Everything else counts straight through: the time between searches, a sleepy node's and a resting relay's, and the four hours below |
@@ -2777,6 +2792,10 @@ those of the bring-up order, `roadmap.md` Phase 2.
   an ATT transaction and of pairing (Vol 3 Part F, Part H), which bound
   the wait before an install.
 - FIPS 180-4, Secure Hash Standard: SHA-256, an image's hash and name.
+- GPS.gov, "GPS Accuracy": smartphones within 4.9 m
+  under an open sky, after F. van Diggelen and P. Enge, "The World's
+  first GPS MOOC and Worldwide Laboratory using Smartphones", ION GNSS+
+  2015; the map point's offset.
 - RFC 8032, "Edwards-Curve Digital Signature Algorithm (EdDSA)":
   Ed25519, an image's signature.
 - Nordic nRF52840 Product Specification: the radio's transmit and

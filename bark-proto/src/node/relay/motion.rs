@@ -9,10 +9,35 @@ use super::Node;
 use crate::event::{Action, Trace};
 use crate::geo::LocalPlane;
 use crate::gps::SEARCH_LIMIT;
-use crate::node::{CARRY_AFTER, CARRY_RADIUS_M};
-use crate::position::Position;
+use crate::ids::NodeId;
+use crate::node::{Rng, CARRY_AFTER, CARRY_RADIUS_M};
+use crate::position::{Position, UNIT_M};
 use crate::time::{Duration, Instant, Mark};
 use crate::Config;
+
+/// How far a phone's location lies from the truth under an open sky,
+/// 95 % of the time: the best a map point is worth (spec "Position",
+/// "Sources").
+const PHONE_FIX_M: f64 = 4.9;
+
+/// The most whole counts a map point is moved on each axis, 8 (4.8 m):
+/// within what the point is worth, so the offset costs no accuracy.
+const MAP_POINT_SPREAD: i32 = (PHONE_FIX_M / UNIT_M) as i32;
+
+/// Where a node set at map point `point` stands: moved by an offset of up
+/// to [`MAP_POINT_SPREAD`] counts on each axis, drawn from its ID. Two
+/// nodes at one position each own what is addressed to it (spec
+/// "Owner"); two given one point rarely are, and a node given the same
+/// point again stands where it stood (spec "Position", the map point).
+pub(super) fn off_map_point(point: Position, id: NodeId) -> Position {
+    let mut rng = Rng::new(id.to_u64());
+    let mut draw = || {
+        let span = 2 * MAP_POINT_SPREAD as u64;
+        rng.range(0, span) as i32 - MAP_POINT_SPREAD
+    };
+    let north = draw();
+    point.moved(north, draw())
+}
 
 /// Whether a node is fixed or carried, and the fixes that decide it.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -362,9 +387,10 @@ impl Node {
         self.motion.far()
     }
 
-    /// A map point was set: the node is there, and fixed. Returns whether
+    /// A map point was set: the node is by it, and fixed. Returns whether
     /// it was carried.
-    pub(super) fn map_point(&mut self, position: Position, now: Instant) -> bool {
+    pub(super) fn map_point(&mut self, point: Position, now: Instant) -> bool {
+        let position = off_map_point(point, self.id());
         if !self.motion.placed() {
             self.first_place(position, now);
         }
@@ -469,5 +495,59 @@ impl Node {
     /// Plugged in ([`Motion::plugged_in`]).
     pub(super) fn fixed_here(&mut self, now: Instant) {
         self.motion.plugged_in(self.config.node.position, now);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{off_map_point, MAP_POINT_SPREAD};
+    use crate::ids::NodeId;
+    use crate::position::Position;
+
+    const _: () = assert!(MAP_POINT_SPREAD == 8);
+
+    const POINT: Position = Position {
+        lat: 11_035_000,
+        lon: 3_395_000,
+    };
+
+    #[test]
+    fn a_map_point_moves_within_its_spread_and_alike_each_time() {
+        let mut seen = [[false; 17]; 17];
+        for n in 1..=5_000u64 {
+            let id = NodeId::from_u64(n);
+            let p = off_map_point(POINT, id);
+            let (north, east) = (p.lat - POINT.lat, p.lon - POINT.lon);
+            assert!(north.abs() <= MAP_POINT_SPREAD && east.abs() <= MAP_POINT_SPREAD);
+            assert_eq!(
+                off_map_point(POINT, id),
+                p,
+                "the same point, the same place"
+            );
+            seen[(north + 8) as usize][(east + 8) as usize] = true;
+        }
+        // Every one of the 17 × 17 offsets is drawn: two nodes share one
+        // with probability 1/289.
+        assert!(seen.iter().flatten().all(|&s| s));
+    }
+
+    #[test]
+    fn two_nodes_given_one_point_stand_apart() {
+        let a = off_map_point(POINT, NodeId::from_u64(0xFA4E_0000_0001));
+        let b = off_map_point(POINT, NodeId::from_u64(0xFA4E_0000_0002));
+        assert_ne!(a, b);
+    }
+
+    #[test]
+    fn a_map_point_at_the_edges_stays_a_position() {
+        let edge = Position {
+            lat: (1 << 24) - 1,
+            lon: (1 << 25) - 1,
+        };
+        for n in 1..=200u64 {
+            let p = off_map_point(edge, NodeId::from_u64(n));
+            assert!(p.lat < 1 << 24 && p.lat >= (1 << 24) - 1 - MAP_POINT_SPREAD);
+            assert_eq!(Position::decode(&p.encode()), p);
+        }
     }
 }

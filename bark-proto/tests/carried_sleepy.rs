@@ -474,7 +474,11 @@ fn a_map_point_fixes_any_node() {
             },
         );
         assert!(!h.nodes[n].core.carried(), "external: {external}");
-        assert_eq!(h.nodes[n].core.config().node.position, pos(700.0));
+        // It stands within 8 counts of the point on each axis (spec
+        // "Position").
+        let place = h.nodes[n].core.config().node.position;
+        let off = (place.lat - pos(700.0).lat, place.lon - pos(700.0).lon);
+        assert!(off.0.abs() <= 8 && off.1.abs() <= 8, "{off:?}");
         h.run_for(secs(5));
         assert_eq!(traced(&h, n, Trace::Changed), changes + 1);
         let want = if external { RELAY } else { SLEEPY };
@@ -495,7 +499,16 @@ fn a_map_point_fixes_any_node() {
         // No fix replaces a map point: only the application
         // clears it, and the next accepted fix is the place.
         fix(&mut h, n, 900.0);
-        assert_eq!(h.nodes[n].core.config().node.position, pos(700.0));
+        assert_eq!(h.nodes[n].core.config().node.position, place);
+        // The same point again leaves it where it stands.
+        h.command(
+            n,
+            AppCommand::SetPosition {
+                position: pos(700.0),
+            },
+        );
+        assert_eq!(h.nodes[n].core.config().node.position, place);
+        h.run_for(secs(5));
         // Cleared, it sends no heartbeat for it: nothing it sends moves,
         // and the neighbour learns it with its next heartbeat, on a clear
         // band within a worst-case rotation, 195 s, from a relay and a
