@@ -326,13 +326,18 @@ notification carries at an MTU of 247: the MTU less 3 (Vol 3 Part F
 the newest whole entries that fit, 4 at the default MTU. The value is that phone's own, by the same tag as Given
 back's, and a notice of a message whose pairing or guest's link has ended
 since it was taken is told to no one. A paired phone's value stays in RAM
-across its links, 240 bytes for each pairing and the guest's link, 2 160
-bytes in all, of the 20 856 bytes the node's call stack has above its
-floor (`core-interface.md`, Memory). Any reboot empties it, and a phone
+across its links, 240 bytes for each pairing and the guest's link: the
+lists take 2 184 bytes, the value as served 241 and its attributes 160,
+and the image's static RAM grew by 2 560 bytes with them, which leaves
+the node's call stack 19 240 bytes above its floor (`core-interface.md`,
+Memory; release build, 2026-12-19). Any reboot empties it, and a phone
 away while more than 48 notices come misses the older ones.
 
 The app reads Notices at every link, as it reads Given back. Reading a
-value twice changes nothing. It writes Send's ask 1, which asks for
+value twice changes nothing. Below an MTU of 247 a read takes several
+parts, and a notice that comes between them leaves parts of two values:
+the app reads a value that does not decode once more before it reports
+the read failed. It writes Send's ask 1, which asks for
 notices ([notices](protocol.md#notices)), for every text and text part a
 person writes to a contact, and 0 for any other message: a fetch, a
 reaction, a card or a home's setting.
@@ -343,8 +348,8 @@ reaction, a card or a home's setting.
   whatever comes after.
 - **A text's mark.** It shows a sent text arrived, at their node, or at
   their home for a text that went to a home, once every part has arrived,
-  and how many parts have while only some have. It shows "Not picked up",
-  and offers Send again on the person's word ([the payload](#the-payload),
+  and how many parts have while only some have. It shows "Recipient not
+  found", and offers Send again on the person's word ([the payload](#the-payload),
   Sent again), when a not-there notice names the newest attempt of a part
   and not every part has arrived; a not-there notice for an attempt
   already sent again changes nothing shown. Otherwise it shows the text as
@@ -738,8 +743,8 @@ card*, below); to the home, at most the newest its summaries say
 ([mailbox](#mailbox), The answer); before either is known, the oldest
 version it writes. Version 3 is the only one, which the app and the home's
 mailbox write and read. The app does not write to a contact whose card
-says another version, and says so in the conversation, until a card of
-theirs says 3. It fetches from its home whatever version the last summary
+says an older version, and says so in the conversation, until a card of
+theirs says 3 or newer. It fetches from its home whatever version the last summary
 said, and drops a summary it cannot read as any payload it cannot read
 (roadmap D238, D316).
 
@@ -820,9 +825,9 @@ its card and its address change nothing. Payloads are not padded.
   identity that send the same content in the same second make the same
   bytes, and one copy is dropped, which loses nothing.
 - A receiver shows a text or part once: a later one with the same sender,
-  `sent` and record, its type, its part's number and count and its words,
-  whatever its attempt, is taken and neither shown nor told of, and is not
-  new to the app ([mailbox](#mailbox), When the app fetches).
+  `sent`, part's number and count and words as a text it holds, whatever
+  its attempt, is taken and neither shown nor told of, and is not new to
+  the app ([mailbox](#mailbox), When the app fetches).
 - The address is that of the node the sender's phone is connected to or
   was last; included until the contact has answered a message that carried
   it and whenever it changes. A receiver takes an address only from a
@@ -832,17 +837,19 @@ its card and its address change nothing. Payloads are not padded.
   choice, and a text the node's first hop took is sent again only when the
   person says so (roadmap D126). One given back busy or for no neighbour
   never left the node, and the app offers it again ([sending](#sending)).
-- **Sent again.** A text given back for no way, or marked not picked up, is sent
-  again on the person's word ([sending](#sending), Given back, Notices):
-  those of its parts not known to have reached the node they are addressed
-  to, each with the same records and `sent` and one attempt above the
-  highest among the text's parts, so that the parts of one resend share
-  it,
-  sealed in the form the contact takes now, to where a new text would go.
-  A part sent again carries the address by the rule above where its words
-  leave the 13 bytes free, as all but a full part of a long text do. It
-  never counts as having told the address, as its `sent` is old; the next
-  message carries it. The app
+- **Sent again.** A text given back for no way, or marked "Recipient not
+  found", is sent again on the person's word ([sending](#sending), Given
+  back, Notices): those of its parts not known to have reached the node
+  they are addressed to, each with the same records and `sent` and one
+  attempt above the highest among the text's parts, so that the parts of
+  one resend share it, sealed in the form the contact takes now, to where
+  a new text would go. A part sent again carries the address by the rule
+  above where its words leave the 13 bytes free, as all but a full part
+  of a long text do. It never counts as having told the address, as its
+  `sent` is old; the next message carries it. A first message sent again
+  whose card, grown since, no longer fits whole carries no address and
+  its card less the node it names, then less the name, as far as it
+  must; the first carried a home or a node, so this always fits. The app
   offers it while the highest attempt among the parts is below 7. Send
   again sends texts alone.
 - A reaction names the text by its first part's `sent`; the newest by its

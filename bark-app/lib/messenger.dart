@@ -30,6 +30,7 @@ class Messenger {
     session.name = () => me.name;
     session.admin.nextSent = me.nextSent;
     session.sending.foundNoWay = _noWay;
+    session.sending.notFound = _notFound;
     contacts.added = (_) => _tries = _tries
         .then((_) => _tryUnopened())
         .catchError((Object e) => session.note('Unopened: $e'));
@@ -53,19 +54,28 @@ class Messenger {
     };
     switch (o) {
       case OutText(:final to) when name != null && !onScreen(to):
-        session.tellIn((w) => w.sendTextNoWay(name));
+        session.tellIn((w) => w.sendTextNoPath(name));
       case OutText():
         return;
       case OutFetch():
         fetchNoWay?.call(o);
       case OutReaction(:final emoji) when name != null:
-        session.tellIn((w) => w.sendReactionNoWay(emoji, name));
+        session.tellIn((w) => w.sendReactionNoPath(emoji, name));
       case OutCard() when name != null:
-        session.tellIn((w) => w.sendCardNoWay(name));
+        session.tellIn((w) => w.sendCardNoPath(name));
       case OutHome() when name != null:
-        session.tellIn((w) => w.sendHomeNoWay(name));
+        session.tellIn((w) => w.sendHomeNoPath(name));
       case OutReaction() || OutCard() || OutHome():
         return;
+    }
+  }
+
+  /// A text a not-there notice left not found: told as one that found no
+  /// way is, and for the same reason, as nothing sends it again by itself.
+  void _notFound(OutText o) {
+    final name = contacts.byKey(o.to)?.name;
+    if (name != null && !onScreen(o.to)) {
+      session.tellIn((w) => w.sendTextNotFound(name));
     }
   }
 
@@ -98,7 +108,13 @@ class Messenger {
   ///
   /// A text sent again, `attempt` above 0, keeps its `sent`, so a receiver
   /// takes no address from it ([Contact.heard]): it carries the address
-  /// where it has the room, and never counts as having told it (spec
+  /// where it has the room, and never counts as having told it. Its words
+  /// were measured against the card as it was, which may since have
+  /// grown, as by a home set: a first message sent again whose card no
+  /// longer fits whole carries no address in its header and leaves out
+  /// the node the card names, then the name, as far as it must. The
+  /// first carried a home or a node, so the card with neither of those
+  /// left out is never longer, and Send again never fails for size (spec
   /// "Phone link", The payload, Sent again).
   Future<(Uint8List, int)> _seal(
     Contact c,
@@ -114,7 +130,6 @@ class Messenger {
       throw BadPayload.said((w) => w.sendNoReturnAddress);
     }
     sent ??= await me.nextSent();
-    final all = [if (!c.hasMine) CardRecord(card.encode()), ...records];
     Header header(bool withAddress) => Header(
       greater(me.identity, c.card.identity),
       sent!,
@@ -122,10 +137,34 @@ class Messenger {
       attempt: attempt,
     );
     final overhead = c.hasMine ? boxOverhead : introOverhead;
+    List<Record> withCard(PersonCard k) => [
+      if (!c.hasMine) CardRecord(k.encode()),
+      ...records,
+    ];
+    bool fits(Header h, List<Record> rs) =>
+        overhead + writePlain(h, rs).length <= maxAppPayload;
+    final noNode = PersonCard(
+      card.identity,
+      card.home,
+      card.time,
+      card.name,
+      reads: card.reads,
+    );
+    final cards = [
+      card,
+      if (attempt > 0) ...[
+        noNode,
+        PersonCard(card.identity, card.home, card.time, '', reads: card.reads),
+      ],
+    ];
+    final told = cards.firstWhere(
+      (k) => fits(header(false), withCard(k)),
+      orElse: () => cards.last,
+    );
+    final all = withCard(told);
     final withAddress =
         _withAddress(c) &&
-        (attempt == 0 ||
-            overhead + writePlain(header(true), all).length <= maxAppPayload);
+        (attempt == 0 || (told == card && fits(header(true), all)));
     if (withAddress && attempt == 0) {
       await contacts.put(c.copyWith(sentMine: here.toString()));
     }
@@ -215,7 +254,7 @@ class Messenger {
   }
 
   /// Sends the text whose parts are `outs` again, on the person's word,
-  /// after a part's search found no way or it was not picked up, to `c`
+  /// after a part's search found no way or it did not find them, to `c`
   /// where a new text goes now: the parts not known to have arrived, each
   /// with its `sent` and words and one attempt above the text's highest,
   /// so the network sees new messages, as the relays that searched keep

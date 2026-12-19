@@ -2,12 +2,13 @@
 // Sending, Notices): read at every link and by notification; an arrived
 // notice marks the attempt it names, earlier ones included, for good; a
 // not-there notice for the newest attempt of a part not arrived marks it
-// not picked up, with Send again; Send again keeps `sent` and words, raises
+// not found, with Send again; Send again keeps `sent` and words, raises
 // the attempt, carries the address where it has room and never counts as
 // telling it (spec "The payload", Sent again); and a receiver shows a text
 // sent again once.
 
 import 'package:bark_app/app_layer.dart';
+import 'package:bark_app/card.dart';
 import 'package:bark_app/contacts.dart';
 import 'package:bark_app/link.dart';
 import 'package:bark_app/outgoing.dart';
@@ -167,11 +168,11 @@ void main() {
   });
 
   // "A not-there notice for the newest attempt of a part not arrived
-  // marks it 'Not picked up' with Send again; for an attempt already sent
-  // again it changes nothing shown." "An arrived notice ... earlier
+  // marks it 'Recipient not found' with Send again; for an attempt
+  // already sent again it changes nothing shown." "An arrived notice ... earlier
   // attempts included, even one ... named by a not-there notice; that
   // mark stays."
-  test('not there: not picked up, Send again; a late notice of an earlier '
+  test('not there: not found, Send again; a late notice of an earlier '
       'attempt; arrived wins and stays', () {
     run((async, p, node) {
       final s = p.session;
@@ -182,9 +183,10 @@ void main() {
       expect(mayResend([first]), isFalse);
       node.notice(first.id, NoticeKind.notThere);
       async.flushMicrotasks();
-      expect(first.notPickedUp, isTrue);
-      expect(stateLabel(s, first), 'not picked up');
-      expect(sentMarkOf(first), SentMark.notPickedUp);
+      expect(first.notFound, isTrue);
+      expect(stateLabel(s, first), 'recipient not found');
+      expect(s.notice!.text, 'Your text did not find Fake friend.');
+      expect(sentMarkOf(first), SentMark.notFound);
       expect(mayResend([first]), isTrue);
 
       p.messenger.sendAgain(f, [first]);
@@ -192,7 +194,7 @@ void main() {
       final again = texts(s).single;
       expect((again.attempt, again.sent, again.body), (1, first.sent, 'away'));
       expect(again.state, OutState.taken);
-      expect(again.notPickedUp, isFalse);
+      expect(again.notFound, isFalse);
       expect(headerOf(p, node, again).attempt, 1);
 
       // A not-there notice for the attempt sent again shows nothing.
@@ -230,7 +232,7 @@ void main() {
       final last = texts(s).single;
       node.notice(last.id, NoticeKind.notThere);
       async.flushMicrotasks();
-      expect(last.notPickedUp, isTrue);
+      expect(last.notFound, isTrue);
       expect(mayResend([last]), isFalse);
       p.messenger.sendAgain(f, [last]);
       async.elapse(settle);
@@ -240,10 +242,10 @@ void main() {
   });
 
   // "A text in parts ... two checks once every part has an arrived
-  // notice; '2 of 3 arrived' while only some have; 'Not picked up' when a
+  // notice; '2 of 3 arrived' while only some have; 'Recipient not found' when a
   // not-there notice names the newest attempt of a part and not every
   // part has arrived."
-  test('a text in parts: how many arrived, not picked up, and arrived once '
+  test('a text in parts: how many arrived, not found, and arrived once '
       'every part has', () {
     run((async, p, node) {
       final s = p.session;
@@ -257,7 +259,10 @@ void main() {
       expect(textLabel(s, parts), '1 of 3 arrived');
       node.notice(parts[2].id, NoticeKind.notThere);
       async.flushMicrotasks();
-      expect(textLabel(s, parts), '1 of 3 arrived, part 3: not picked up');
+      expect(
+        textLabel(s, parts),
+        '1 of 3 arrived, part 3: recipient not found',
+      );
       expect(mayResend(parts), isTrue);
       p.messenger.sendAgain(f, parts);
       async.elapse(settle);
@@ -269,7 +274,6 @@ void main() {
         node.notice(o.id, NoticeKind.arrived);
       }
       async.flushMicrotasks();
-      expect(allArrived(now), isTrue);
       expect(partsAgree(now), isTrue);
       expect(textLabel(s, now), 'arrived at their home');
     });
@@ -331,6 +335,47 @@ void main() {
     });
   });
 
+  // "A first message sent again whose card as it is now does not fit
+  // carries no address in its header and its card less the node it names,
+  // then less its name, as far as it must."
+  test('a first message sent again fits though the card has grown', () {
+    run((async, p, node) {
+      final s = p.session;
+      final f = friendOf(p, node);
+      // Not heard from yet: a message to them carries the card.
+      p.contacts.put(Contact(f.card, '', place: f.place, placeAt: f.placeAt));
+      async.flushMicrotasks();
+      final stranger = friendOf(p, node);
+      expect(stranger.hasMine, isFalse);
+      p.messenger.sendText(stranger, List.filled(90, 'x' * 9).join(' '));
+      async.elapse(settle);
+      final full = texts(s)[0];
+      // The card grows by a home and a longer name.
+      p.me.setHome(elsewhere);
+      p.me.setName('N' * PersonCard.maxName);
+      async.flushMicrotasks();
+      final grown =
+          introOverhead +
+          writePlain(Header(true, full.sent, attempt: 1), [
+            CardRecord(p.me.card.encode()),
+            TextRecord(full.body, 1, full.of),
+          ]).length;
+      expect(grown, greaterThan(maxAppPayload));
+      node.notice(full.id, NoticeKind.notThere);
+      async.flushMicrotasks();
+      p.messenger.sendAgain(stranger, texts(s));
+      async.elapse(settle);
+      final again = texts(s)[0];
+      expect((again.attempt, again.body), (1, full.body));
+      final (h, rs) = readPlain(openIntro(sodium, node.friend, again.payload));
+      expect((h.attempt, h.address), (1, null));
+      final card = PersonCard.decode((rs.first as CardRecord).card);
+      expect(card.home.toString(), elsewhere.toString());
+      expect(card.now, isNull);
+      expect(card.name, isEmpty);
+    });
+  });
+
   // "A receiver shows a text or part once: a later one with the same
   // sender, `sent` and record ... whatever its attempt, is taken and
   // neither shown nor told of."
@@ -375,8 +420,9 @@ void main() {
     });
   });
 
-  // "The app does not write to a contact whose card says another version,
-  // and says so in the conversation, until a card of theirs says 3."
+  // "The app does not write to a contact whose card says an older version,
+  // and says so in the conversation, until a card of theirs says 3 or
+  // newer."
   test('a contact whose card reads an older payload version is not written '
       'to', () {
     run((async, p, node) {

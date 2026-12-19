@@ -484,9 +484,17 @@ class BleLink implements NodeLink {
   Future<GivenBack?> readGivenBack() async =>
       GivenBack.decode(await _read(Uuids.givenBack));
 
+  /// Read once more when it does not decode: below an MTU of 247 the
+  /// value comes in several reads, and a notice put first between them
+  /// leaves parts of two values (spec "Phone link", Sending, Notices).
   @override
-  Future<List<Notice>> readNotices() async =>
-      Notice.decode(await _read(Uuids.notices));
+  Future<List<Notice>> readNotices() async {
+    try {
+      return Notice.decode(await _read(Uuids.notices));
+    } on Malformed {
+      return Notice.decode(await _read(Uuids.notices));
+    }
+  }
 
   @override
   Future<InboxMessage?> readInbox() async =>

@@ -458,8 +458,8 @@ queue", "Receiving DATA", "Bounds", "Overload waits"):
 | a text's marks | a check: sent into the network | the check, then two checks, `Icons.done_all`, in the line's colour: tooltip and label "Arrived at their node", or "Arrived at their home" for an attempt to a home |
 | the check's help | "The node has it and passes it on. The network does not say whether it arrives: if their node is off or has moved, it may never. It comes back if no way there is found." | "The node has it and passes it on. Two checks show it reached their node. One check does not mean it is lost: that news does not always come back. It comes back if no way there is found." |
 | arrived: help | | "Their node took it; their phone gets it when it connects." For a home: "Their home took it; they get it when they next get their mail." |
-| a text in parts | "2 of 3 sent" | two checks once every part has an arrived notice; "2 of 3 arrived" while only some have; "Not picked up" when a not-there notice names the newest attempt of a part and not every part has arrived; else nothing more. Send again is offered while the highest attempt among the parts is below 7, and sends the parts not arrived, each one attempt above that highest, so the parts of one resend share an attempt |
-| not picked up | | a part of the newest attempt named by a not-there notice and not arrived: the mark "Not picked up", with Send again. Help: "A relay kept it ten minutes and their node did not take it. It may be off, full or elsewhere, and now and then the message reached them another way. Send again tries once more." The same mark for a text to a home |
+| a text in parts | "2 of 3 sent" | two checks once every part has an arrived notice; "2 of 3 arrived" while only some have; "Recipient not found" when a not-there notice names the newest attempt of a part and not every part has arrived; else nothing more. Send again is offered while the highest attempt among the parts is below 7, and sends the parts not arrived, each one attempt above that highest, so the parts of one resend share an attempt |
+| recipient not found | | a part of the newest attempt named by a not-there notice and not arrived: the mark "Recipient not found", with Send again, and a notice "Your text did not find Ann." outside its thread. Help: "Their node did not take it: it may be off or away. Now and then it reached them another way. Try again later with Send again; they will not see it twice." The same mark for a text to a home (the words of 2026-12-19, below) |
 | no notice | | the text stays "sent", as today; the app never says "lost" |
 | `bark.json` | 6 | 7: for each part, its attempt, the message ID of each attempt sent, and whether an arrived or a not-there notice named each |
 
@@ -595,7 +595,7 @@ messages, D186's exception, the queue's sizing. Corrected, on 2026-12-18:
 | what a not-there notice says was too strong and its false case unmeasured | the owner dropped this copy after ten minutes in which the node did not take it; not that the node was not heard, not that the message did not arrive (14 of 13 186 and 12 of 17 437 delivered texts were also named by one), not that the person cannot be reached |
 | the cost given as an estimate only | measured: texts not delivered 185 → 252 and 500 → 523, delivered share 97.8 → 97.4 % and 96.2 → 96.1 %, beside the estimate; that the simulator has no node off for hours stated; D66 superseded in part, its why made true; D186's mark reworded |
 | "Notices" in a different order, with forward references | ordered: the ask, the two kinds and what each says, where one begins, the record, the ID, the way back, taking one, losses and figures; the editor's sentences taken |
-| the app's words and a not-there notice for an attempt already sent again | "Not picked up", with Send again, for the newest attempt only; help and manual words in step 1 and below; the home line cut, as a home is a relay |
+| the app's words and a not-there notice for an attempt already sent again | "Recipient not found", with Send again, for the newest attempt only; help and manual words in step 1 and below; the home line cut, as a home is a relay |
 | the note in two lists | step 1 amended in place; this section and "Step 1 again" keep the measurement and the decision; a dropped mail item's delay stated in phone-link "Mailbox" |
 
 ### Step 3: the second review, 2026-12-18
@@ -670,11 +670,11 @@ change, and their new wording:
   reacts to it." becomes "Two checks come when their node, or their home, has taken it,
   often a few minutes later. One check most often means it arrived too: the news of
   arrival is sometimes lost."
-- After the "Found no way there" paragraph: "If their node does not take a message
-  within ten minutes, it is marked \"Not picked up\". Tap **Send again** to try once
-  more." The table of what a mark means gains a row: "\"Not picked up\" under a sent
-  message | Their node was off, full or elsewhere for ten minutes. Tap **Send again**
-  later."
+- After the "No path found" paragraph: "If their node does not take a message, the app
+  says \"Recipient not found\": their node may be off or away. Tap **Send again** later
+  to try once more; they will not see it twice." The table of what a mark means gains a
+  row: "\"Recipient not found\" under a sent message | Their node is off or away. Tap
+  **Send again** later." (the words of 2026-12-19, below)
 - "tap **Send again** to send it once more, as a new message, or **Cancel** to remove
   it." becomes "tap **Send again** to send it once more, or **Cancel** to remove it. If
   the first did arrive, they see it once."
@@ -685,7 +685,7 @@ change, and their new wording:
 - "a check, sent into the network, whose tooltip says the network does not say when it
   arrives, as it sends no such news; it only gives back what it cannot send (spec
   "Addresses")." becomes "a check, sent into the network; two checks, arrived at their
-  node or their home, once an arrived notice names it; "Not picked up", with Send again,
+  node or their home, once an arrived notice names it; "Recipient not found", with Send again,
   once a not-there notice names its newest attempt (spec "Phone link", Sending,
   Notices). A text without a mark has most often arrived too."
 - "Send again sends the whole text as a new one, with new `sent` and so new IDs, as the
@@ -703,8 +703,8 @@ change, and their new wording:
 
 `docs/status.md`: the row "A protocol question; the hops are acknowledged and nothing
 end to end." becomes "A protocol question; the sender's node hears of arrival only
-where an arrived notice gets back, and of a text not picked up where a not-there notice
-does (D316)."
+where an arrived notice gets back, and of a text its recipient's node did not take where
+a not-there notice does (D316)."
 
 ## Step 4: the code's plan, 2026-12-18
 
@@ -1203,3 +1203,19 @@ were queued, so the oldest stays the oldest.
 The summaries and the message tables are the same byte for byte: no regular room and no
 delivery queue in the district filled, so the rule never acted. What it changes is the
 case above, which the district does not reach; it costs nothing where rooms do not fill.
+
+## The words, 2026-12-19
+
+The owner named the two outcomes of a sent text that wait for the person, alike in form
+and different in name: the search found no way, "No path found" ("Ingen väg hittades",
+«Шляху не знайдено»), and a not-there notice came, "Recipient not found" ("Mottagaren
+hittades inte", «Одержувача не знайдено»). Each has the line under the text, Send again
+(and Cancel where the text can still be dropped), help on a tap, and a notice outside
+its thread: "Your text to Ann found no path." and "Your text did not find Ann." The help
+does not say "ten minutes": a not-there notice may also come at once, for want of a
+place. Reactions, cards and homes that find no way say "found no path". Once a text has
+been sent the most times (attempt 7), the line "Sent as many times as it can be" stands
+in place of Send again, and the help does not offer it. The strings, their keys
+(`sentNoPath`, `sentNotFound` and their help, `sendTextNoPath`, `sendTextNotFound`,
+`sentAgainNoMore`), the tests, the manual in three languages, `bark-app/README.md`,
+`docs/status.md` and `docs/phone-link.md` changed with them.

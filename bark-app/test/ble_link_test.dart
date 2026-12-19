@@ -38,7 +38,7 @@ import 'package:bark_app/me.dart';
 import 'package:bark_app/node_admin.dart';
 import 'package:bark_app/node_link.dart';
 import 'package:bark_app/outgoing.dart';
-import 'package:bark_app/session.dart';
+import 'package:bark_app/session.dart' hide Notice;
 import 'package:bark_app/store.dart';
 import 'package:bark_app/ui/common.dart';
 import 'package:bark_app/ui/node_section.dart' show pairedState;
@@ -133,7 +133,18 @@ class HiddenNode extends UniversalBlePlatform {
   /// How long the person takes to type the code.
   final Duration typing;
   bool scanned = false;
+
+  /// The values Notices gives, one a read.
+  final List<Uint8List> notices = [];
   HiddenNode(this.id, {this.advertises = true, this.typing = Duration.zero});
+
+  @override
+  Future<Uint8List> readValue(
+    String deviceId,
+    String service,
+    String characteristic, {
+    Duration? timeout,
+  }) async => notices.removeAt(0);
 
   @override
   Future<void> startScan({
@@ -301,6 +312,25 @@ void main() {
     UniversalBle.setInstance(node);
     final (link, _) = await BleLink.connect(device, name: 'bark-7572482fc367');
     expect(node.discoveries, hasLength(1));
+    await link.close();
+  });
+
+  // "Notices keeps as many entries as one notification carries at an MTU
+  // of 247": below it a read takes several parts, and a notice between
+  // them tears it, so a value that does not decode is read once more.
+  test('Notices torn by a notice between the parts of a read is read once '
+      'more; twice, the read fails', () async {
+    final node = HiddenNode(device)..scanned = true;
+    UniversalBle.setInstance(node);
+    final (link, _) = await BleLink.connect(device, name: 'bark-7572482fc367');
+    final torn = Uint8List.fromList([1, 2, 3, 4, 99]);
+    final whole = Notice.encode([const Notice(0x01020304, NoticeKind.arrived)]);
+    node.notices.addAll([torn, whole]);
+    expect((await link.readNotices()).map((n) => (n.msgId, n.kind)), [
+      (0x01020304, NoticeKind.arrived),
+    ]);
+    node.notices.addAll([torn, torn]);
+    await expectLater(link.readNotices(), throwsA(isA<Malformed>()));
     await link.close();
   });
 

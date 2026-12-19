@@ -221,6 +221,23 @@ fn the_attempt_is_bits_2_to_4_of_the_flags() {
         assert_eq!(b[0], 2 | attempt << 2);
         assert_eq!(plain::read(&b[..n]).unwrap().0, h);
     }
+    // With the address too: bit 0 beside the attempt, the address after
+    // `sent`, as the vector sent again with one.
+    let f = fixture();
+    let h = Header {
+        greater: plain::greater(&f.bob.identity, &f.alice.identity),
+        sent: 1_000_060,
+        attempt: 3,
+        address: Some(f.away),
+    };
+    let n = Writer::new(&mut b, &h).unwrap().finish();
+    assert_eq!(b[0], 1 | u8::from(h.greater) << 1 | 3 << 2);
+    assert!(b[0] == 0x0d || b[0] == 0x0f);
+    assert_eq!(&b[5..n], &f.away.encode());
+    assert_eq!(plain::read(&b[..n]).unwrap().0, h);
+    let v = vectors::json();
+    let at = v.find("\"box_attempt_address\"").unwrap();
+    assert!(v[at..].contains(&format!("\"plaintext\": \"{}", hex(&b[..n]))));
     let h = Header {
         greater: false,
         sent: 9,

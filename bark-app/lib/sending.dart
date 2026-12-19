@@ -27,6 +27,10 @@ class Sending {
   /// comes back so is said where the person looks for it.
   void Function(Outgoing)? foundNoWay;
 
+  /// Told of each text a not-there notice leaves not found, once: it
+  /// waits in its thread for the person, as one that found no way does.
+  void Function(OutText)? notFound;
+
   /// Told of each fetch as the node takes it.
   void Function(OutFetch)? fetchTaken;
 
@@ -392,6 +396,7 @@ class Sending {
   /// Sending, Notices).
   void noticesCame(List<Notice> ns) {
     final told = <OutText>{};
+    final lost = <OutText>{};
     for (final n in ns.reversed) {
       for (final o in file.outbox.whereType<OutText>()) {
         for (final a in o.attempts.where((a) => a.id == n.msgId)) {
@@ -405,6 +410,7 @@ class Sending {
               a.arrived = true;
             case NoticeKind.notThere:
               a.notThere = true;
+              if (o.notFound) lost.add(o);
           }
           told.add(o);
           session.note('Notice: ${msgIdHex(n.msgId)} ${n.kind.name}');
@@ -412,6 +418,7 @@ class Sending {
       }
     }
     if (told.isEmpty) return;
+    lost.where((o) => o.notFound).forEach((o) => notFound?.call(o));
     session.changed();
     unawaited(file.save(out: told));
   }

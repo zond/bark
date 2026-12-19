@@ -230,7 +230,7 @@ class AppLocalizationsEn extends AppLocalizations {
   String get sentNoNeighbour => 'the node hears no other, sending when it does';
 
   @override
-  String get sentNoWay => 'found no way there';
+  String get sentNoPath => 'no path found';
 
   @override
   String sentPartsSent(int taken, int total) {
@@ -256,7 +256,7 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get sentTakenHelp =>
-      'The node has it and passes it on. Two checks show it reached their node. One check does not mean it is lost: that news does not always come back. It comes back if no way there is found.';
+      'The node has it and passes it on. Two checks show it reached their node. One check does not mean it is lost: that news does not always come back. It comes back if no path is found.';
 
   @override
   String get sentArrived => 'arrived at their node';
@@ -284,15 +284,26 @@ class AppLocalizationsEn extends AppLocalizations {
       'The node hears no other node now. The app sends it again by itself once it does.';
 
   @override
-  String get sentNoWayHelp =>
-      'The network found no way to their address: their node may be off, their address old, or the nodes near you cut off from the rest. Send again tries once more; if the first arrived, they see it once. Cancel removes it.';
+  String get sentNoPathHelp =>
+      'The network found no path to their node. Routes change.';
 
   @override
-  String get sentNotPickedUp => 'not picked up';
+  String get sentNoPathAgainHelp =>
+      'Send again tries once more; they will not see it twice.';
 
   @override
-  String get sentNotPickedUpHelp =>
-      'A relay kept it ten minutes and their node did not take it. It may be off, full or elsewhere, and now and then the message reached them another way. Send again tries once more.';
+  String get sentNotFound => 'recipient not found';
+
+  @override
+  String get sentNotFoundHelp =>
+      'Their node did not take it: it may be off or away. Now and then it reached them another way.';
+
+  @override
+  String get sentNotFoundAgainHelp =>
+      'Try again later with Send again; they will not see it twice.';
+
+  @override
+  String get sentAgainNoMore => 'Sent as many times as it can be';
 
   @override
   String get sentRefusedHelp =>
@@ -933,23 +944,28 @@ class AppLocalizationsEn extends AppLocalizations {
   String get sendCharTooLong => 'a character too long to send';
 
   @override
-  String sendTextNoWay(String name) {
-    return 'Your text to $name found no way there.';
+  String sendTextNoPath(String name) {
+    return 'Your text to $name found no path.';
   }
 
   @override
-  String sendReactionNoWay(String emoji, String name) {
-    return 'Your reaction $emoji found no way to $name.';
+  String sendTextNotFound(String name) {
+    return 'Your text did not find $name.';
   }
 
   @override
-  String sendCardNoWay(String name) {
-    return 'Your card found no way to $name.';
+  String sendReactionNoPath(String emoji, String name) {
+    return 'Your reaction $emoji found no path to $name.';
   }
 
   @override
-  String sendHomeNoWay(String name) {
-    return 'The home you gave $name found no way to them.';
+  String sendCardNoPath(String name) {
+    return 'Your card found no path to $name.';
+  }
+
+  @override
+  String sendHomeNoPath(String name) {
+    return 'The home you gave $name found no path to them.';
   }
 
   @override
@@ -2481,12 +2497,12 @@ class AppLocalizationsEn extends AppLocalizations {
   }
 
   @override
-  String homeNoWay(String node) {
-    return 'No way found to $node. Nothing changed.';
+  String homeNoPath(String node) {
+    return 'No path found to $node. Nothing changed.';
   }
 
   @override
-  String get mailboxFetchNoWay => 'No way found to your home';
+  String get mailboxFetchNoPath => 'No path found to your home';
 
   @override
   String homeAsking(String node) {
