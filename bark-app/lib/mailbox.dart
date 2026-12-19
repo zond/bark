@@ -304,7 +304,7 @@ class Mailbox extends ChangeNotifier {
   bool _fetchNeedless(OutFetch o) =>
       messenger.isHome(o.dst.id) && o.command == null && atHome;
 
-  /// A fetch given back for no way: told when the person asked for it.
+  /// A fetch a no way named: told when the person asked for it.
   void _fetchNoWay(OutFetch o) {
     if (!messenger.isHome(o.dst.id)) return;
     if (o.sent != _checked && o.command == null) return;

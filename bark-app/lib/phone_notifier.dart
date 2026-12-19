@@ -114,14 +114,38 @@ class PhoneNotifier implements Notifier {
   Future<void> wakeIn(Duration? after) =>
       _link.invokeMethod<void>('wakeIn', after?.inMilliseconds);
 
-  /// The alarm's receiver (WakeReceiver.kt) calls `wake`, holding the
-  /// phone awake until the answer.
+  /// The alarm's receiver (WakeReceiver.kt) calls `wake`, and the watch's
+  /// (SignalReceiver.kt) `signal` with the device, each holding the phone
+  /// awake until the answer.
   @override
   void onWake(Future<void> Function() woken) {
-    _link.setMethodCallHandler((call) async {
-      if (call.method == 'wake') await woken();
-    });
+    _woken = woken;
+    _answer();
   }
+
+  @override
+  void onSignal(Future<void> Function(String device) signalled) {
+    _signalled = signalled;
+    _answer();
+  }
+
+  Future<void> Function()? _woken;
+  Future<void> Function(String device)? _signalled;
+
+  void _answer() => _link.setMethodCallHandler((call) async {
+    switch (call.method) {
+      case 'wake':
+        await _woken?.call();
+      case 'signal':
+        await _signalled?.call(call.arguments as String);
+    }
+  });
+
+  @override
+  Future<void> watch(Watched? w) => _link.invokeMethod<void>(
+    'watch',
+    w == null ? null : {'device': w.device, 'uuid': w.uuid, 'bit': w.bit},
+  );
 
   @override
   Future<void> atBoot(Held? held) =>

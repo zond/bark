@@ -5,6 +5,7 @@ import io.flutter.embedding.engine.FlutterEngine
 import io.flutter.embedding.engine.FlutterEngineCache
 import io.flutter.embedding.engine.dart.DartExecutor
 import io.flutter.plugin.common.MethodChannel
+import java.util.UUID
 
 // One Dart engine for the process, which holds the session with the node.
 // The window attaches to it and leaves it running when it goes; the link's
@@ -35,6 +36,16 @@ object Engine {
                     )
                     "letGo" -> LinkService.letGo(app)
                     "wakeIn" -> LinkService.wakeIn(app, call.arguments<Number>()?.toLong())
+                    "watch" -> LinkService.watch(
+                        app,
+                        call.argument<String>("device")?.let {
+                            LinkService.Watched(
+                                it,
+                                UUID.fromString(call.argument<String>("uuid")!!),
+                                call.argument<ByteArray>("bit")!!,
+                            )
+                        },
+                    )
                     "atBoot" -> LinkService.atBoot(
                         app,
                         call.argument<String>("title")?.let {

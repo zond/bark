@@ -6,14 +6,19 @@ import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.app.PendingIntent
 import android.app.Service
+import android.bluetooth.BluetoothManager
+import android.bluetooth.le.ScanFilter
+import android.bluetooth.le.ScanSettings
 import android.content.Context
 import android.content.Intent
 import android.content.SharedPreferences
 import android.content.pm.ServiceInfo
 import android.os.Build
 import android.os.IBinder
+import android.os.ParcelUuid
 import android.os.SystemClock
 import android.util.Log
+import java.util.UUID
 
 // The foreground service that keeps the process, and the Dart session in
 // it, running while the app holds the link to a node or looks for its
@@ -47,6 +52,7 @@ class LinkService : Service() {
         }
         running = true
         arm(this)
+        look(this)
         Engine.run(this)
         return START_STICKY
     }
@@ -54,6 +60,7 @@ class LinkService : Service() {
     override fun onDestroy() {
         running = false
         arm(this)
+        look(this)
         super.onDestroy()
     }
 
@@ -88,6 +95,11 @@ class LinkService : Service() {
         }
     }
 
+    // The public node the app uses as a guest, by its device, the public
+    // node's UUID, and the data and mask of the person's bit in its guests'
+    // bits.
+    class Watched(val device: String, val uuid: UUID, val bit: ByteArray)
+
     companion object {
         private const val TAG = "bark"
         private const val ID = 1
@@ -118,6 +130,7 @@ class LinkService : Service() {
             // again rather than changing a notification about to go.
             running = false
             arm(context)
+            look(context)
             context.stopService(Intent(context, LinkService::class.java))
         }
 
@@ -149,6 +162,66 @@ class LinkService : Service() {
                 alarms.setAndAllowWhileIdle(AlarmManager.ELAPSED_REALTIME_WAKEUP, at, wake)
             } else {
                 alarms.cancel(wake)
+            }
+        }
+
+        private var watched: Watched? = null
+
+        // Has the phone report `w`'s node while the person's bit is set in
+        // its second advertisement, while the service runs; null for none.
+        fun watch(context: Context, w: Watched?) {
+            watched = w
+            look(context)
+        }
+
+        fun watchedDevice(): String? = watched?.device
+
+        // A report came with no session to take it: no more until the app
+        // asks again.
+        fun unwatch(context: Context) {
+            watched = null
+            look(context)
+        }
+
+        // One scan, its matching done by the Bluetooth chip where it can,
+        // in its low-power mode, reported through a PendingIntent so that it
+        // goes on with the phone asleep; each report as it comes, as a scan
+        // asked to report only the first match and its loss delivered
+        // nothing on the phone measured (docs/guest-signal-2026-12-19.md).
+        // Android 8 and later.
+        private fun look(context: Context) {
+            if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) return
+            val scanner = context.getSystemService(BluetoothManager::class.java)
+                ?.adapter?.bluetoothLeScanner ?: return
+            // Mutable: the Bluetooth stack fills in the results.
+            val report = PendingIntent.getBroadcast(
+                context,
+                0,
+                Intent(context, SignalReceiver::class.java),
+                PendingIntent.FLAG_UPDATE_CURRENT or
+                    (if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) PendingIntent.FLAG_MUTABLE else 0),
+            )
+            try {
+                scanner.stopScan(report)
+                val w = watched
+                if (!running || w == null) return
+                val filter = ScanFilter.Builder()
+                    .setServiceData(ParcelUuid(w.uuid), w.bit, w.bit)
+                    // Not known to match a node's random static address
+                    // on every phone; SignalReceiver checks it again.
+                    .setDeviceAddress(w.device)
+                    .build()
+                val settings = ScanSettings.Builder()
+                    .setScanMode(ScanSettings.SCAN_MODE_LOW_POWER)
+                    .setCallbackType(ScanSettings.CALLBACK_TYPE_ALL_MATCHES)
+                    .build()
+                val code = scanner.startScan(listOf(filter), settings, report)
+                if (code != 0) Log.w(TAG, "watch not started: $code")
+            } catch (e: SecurityException) {
+                // Bluetooth not allowed yet: the app asks again once it is.
+                Log.w(TAG, "watch: $e")
+            } catch (e: IllegalArgumentException) {
+                Log.w(TAG, "watch: $e")
             }
         }
 

@@ -1,7 +1,8 @@
 // A message the phone sends, one type a kind: a text, a reaction, the
 // person's card or home given to a contact, and a fetch from their
-// mailbox. All share how the node takes them (spec "Phone link",
-// Sending, Given back); each holds only what its kind carries.
+// mailbox. All share how the node takes them and tells what became of
+// them (spec "Phone link", Sending, Given back, Notices); each holds only
+// what its kind carries.
 
 import 'dart:typed_data';
 
@@ -18,9 +19,9 @@ enum OutState {
   /// The node has it.
   taken,
 
-  /// The node gave it back, for [Outgoing.why]: offered again by itself
-  /// once the node can take it, busy or with no neighbour, and for no way
-  /// only on the person's word (spec "Phone link", Given back).
+  /// The node gave it back, for [Outgoing.why]: it did not leave, and is
+  /// offered again by itself once the node can take it (spec "Phone
+  /// link", Given back).
   givenBack,
 
   /// The node will never take it as written: it answered the write with
@@ -71,8 +72,17 @@ sealed class Outgoing {
   /// What it carries, in words for the debug screen; a text's own words.
   String get text;
 
-  /// Given back because its search found no way: it waits for the person.
-  bool get noWay => state == OutState.givenBack && why == Why.noWay;
+  /// A no way named it: its search found nowhere to go, and nothing sends
+  /// it again by itself (spec "Phone link", Sending, Notices).
+  bool get noWay => _noWay;
+  bool _noWay = false;
+
+  /// Takes an entry of Notices that names `id`: whether it told anything
+  /// new. Only a no way comes for a message without the notify bit.
+  bool named(int id, NoticeKind kind) {
+    if (id != this.id || kind != NoticeKind.noWay || _noWay) return false;
+    return _noWay = true;
+  }
 
   /// Its notify bit, whether its sender is told what became of it: set
   /// for a text a person writes; not for a fetch, a reaction, a card or a
@@ -122,6 +132,8 @@ sealed class Outgoing {
       // every node.
       'state': (state == OutState.writing ? OutState.queued : state).name,
       if (why case final w?) 'why': w.name,
+      // A text keeps it for each attempt.
+      if (t == null && _noWay) 'noWay': true,
       'retryAt': retryAt?.toIso8601String(),
       'error': error,
       if (t != null) 'attempts': [for (final a in t.attempts) a.toJson()],
@@ -208,6 +220,7 @@ sealed class Outgoing {
       ),
       final k => throw FormatException('a sent message of kind $k'),
     };
+    if (o is! OutText) o._noWay = j['noWay'] as bool? ?? false;
     return o
       ..retryAt = j['retryAt'] == null
           ? null
@@ -308,10 +321,36 @@ class OutText extends ToContact {
   /// A not-there notice named its newest attempt and none has arrived:
   /// their node did not take it.
   bool get notFound => attempts.last.notThere && !arrived;
+
+  /// A no way named its newest attempt and none has arrived.
+  @override
+  bool get noWay => attempts.last.noWay && !arrived;
+
+  /// Marks each of its attempts `id` names, an earlier one's too.
+  @override
+  bool named(int id, NoticeKind kind) {
+    var news = false;
+    for (final a in attempts.where((a) => a.id == id)) {
+      news |= switch (kind) {
+        NoticeKind.arrived => !a.arrived,
+        NoticeKind.notThere => !a.notThere,
+        NoticeKind.noWay => !a.noWay,
+      };
+      switch (kind) {
+        case NoticeKind.arrived:
+          a.arrived = true;
+        case NoticeKind.notThere:
+          a.notThere = true;
+        case NoticeKind.noWay:
+          a.noWay = true;
+      }
+    }
+    return news;
+  }
 }
 
 /// One time a part of a text was sent: its attempt, its message ID, where
-/// it went, and what notices told of it.
+/// it went, and which kinds of Notices have named it.
 class Attempt {
   /// 0 when first sent, up to `maxAttempt`.
   final int number;
@@ -324,12 +363,16 @@ class Attempt {
   /// A not-there notice named it.
   bool notThere;
 
+  /// A no way named it.
+  bool noWay;
+
   Attempt(
     this.number,
     this.id,
     this.toward, {
     this.arrived = false,
     this.notThere = false,
+    this.noWay = false,
   });
 
   Map<String, dynamic> toJson() => {
@@ -338,6 +381,7 @@ class Attempt {
     'toward': toward.name,
     'arrived': arrived,
     'notThere': notThere,
+    'noWay': noWay,
   };
 
   static Attempt fromJson(Map<String, dynamic> j) => Attempt(
@@ -346,6 +390,7 @@ class Attempt {
     Toward.values.byName(j['toward'] as String),
     arrived: j['arrived'] as bool,
     notThere: j['notThere'] as bool,
+    noWay: j['noWay'] as bool,
   );
 }
 
@@ -448,9 +493,9 @@ class OutFetch extends Outgoing {
 int highestAttempt(List<OutText> parts) =>
     parts.map((o) => o.attempt).reduce((a, b) => a > b ? a : b);
 
-/// Whether the text of `parts` waits for the person: a part not arrived
-/// was given back for no way or not found, and none is being handed
-/// over.
+/// Whether the text of `parts` waits for the person: a no way or a
+/// not-there notice named the newest attempt of a part not arrived, and
+/// none is being handed over.
 bool waitsForPerson(List<OutText> parts) =>
     parts.any((o) => !o.arrived && (o.noWay || o.notFound)) &&
     !parts.any((o) => o.state == OutState.writing);
