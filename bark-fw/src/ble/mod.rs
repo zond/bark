@@ -86,8 +86,9 @@ pub const LINKS: usize = RECORDS + 1;
 /// refuses every one a phone asks for, and ATT and the signalling run on
 /// fixed channels, which take no room (Vol 3 Part A §2.1).
 const CHANNELS: usize = 0;
-/// Advertising sets: the one advertisement.
-const ADV_SETS: usize = 1;
+/// Advertising sets: the advertisement, and the second that carries the
+/// guests' bits (spec "Phone link", The guests' bits).
+const ADV_SETS: usize = 2;
 /// Bonds the host holds: the records', and the one a pairing adds before
 /// [`settle`] takes it into a record or away.
 const BONDS: usize = RECORDS + 1;
@@ -284,8 +285,16 @@ async fn serve(
                 }
                 // Stopped and begun again as the setting changes, a link
                 // ends or a phone pairs, which may free a link.
-                match select(advertise(&mut p, server, name, public), ADVERTISE.wait()).await {
-                    Either::First(Ok(conn)) => break conn,
+                match select(
+                    advertise(&mut p, stack, server, name, public),
+                    ADVERTISE.wait(),
+                )
+                .await
+                {
+                    Either::First(Ok(Some(conn))) => break conn,
+                    // The guests' bits ask for the second advertisement, or
+                    // no longer do.
+                    Either::First(Ok(None)) => {}
                     Either::First(Err(e)) => {
                         log::error!("ble: advertising {}", StackError(&e));
                         embassy_time::Timer::after(ADV_RETRY).await;

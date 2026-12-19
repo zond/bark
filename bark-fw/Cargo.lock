@@ -121,6 +121,7 @@ dependencies = [
  "bark-proto",
  "bark-screen",
  "blake2",
+ "bt-hci",
  "cortex-m",
  "cortex-m-rt",
  "embassy-executor",
