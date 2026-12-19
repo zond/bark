@@ -5,7 +5,9 @@
 use super::*;
 use crate::event::{DropReason, Refused};
 use crate::ids::MsgId;
+use crate::node::relay::forward::Taking;
 use crate::tables::delivery::{Queued, DELIVERY_QUEUE};
+use crate::tables::records::Record;
 use crate::wire::{Data, Notice, NoticeKind};
 
 /// A relay whose record of message `of` has the sleepy node `s` as its
@@ -246,4 +248,196 @@ fn a_message_aged_in_a_flush_brings_its_not_there_notice() {
     assert!(expired.is_some_and(|t| t >= ages), "{ages:?} {traces:?}");
     assert_eq!(begun, expired, "{traces:?}");
     assert!(sleepy.is_none_or(|t| t >= ages), "turned after: {traces:?}");
+}
+
+/// What two relays in reach of each other do next, in [`Pair::run`].
+enum Next {
+    Lbt(Channel),
+    Rssi(Channel),
+    TxDone,
+    Rx(std::boxed::Box<Frame>),
+}
+
+/// Two relays that hear each other, run together: every frame one sends
+/// reaches the other as it ends, every channel is quiet.
+struct Pair {
+    nodes: [Node; 2],
+    now: Instant,
+    queue: std::collections::BTreeMap<(Instant, u64), (usize, Next)>,
+    seq: u64,
+    traces: [Vec<(Instant, Trace)>; 2],
+}
+
+impl Pair {
+    fn new() -> Pair {
+        let config = |east: i32| {
+            let mut c = Config {
+                numbers: Numbers {
+                    boot_listen: Duration::from_secs(1),
+                    ..Numbers::DEFAULT
+                },
+                switches: Switches {
+                    home_override: Channel::new(3),
+                    ..Switches::DEFAULT
+                },
+                ..Config::default()
+            };
+            c.node.position.lon += east;
+            c
+        };
+        Pair {
+            nodes: [Node::new(config(0), 61), Node::new(config(3_000), 62)],
+            now: Instant::ZERO,
+            queue: Default::default(),
+            seq: 0,
+            traces: [Vec::new(), Vec::new()],
+        }
+    }
+
+    fn at(&mut self, t: Instant, i: usize, next: Next) {
+        self.seq += 1;
+        self.queue.insert((t, self.seq), (i, next));
+    }
+
+    fn handle(&mut self, i: usize, event: Event<'_>) {
+        let now = self.now;
+        let mut out = Vec::new();
+        self.nodes[i].handle(event, now, &mut |a| out.push(a));
+        for a in out {
+            match a {
+                Action::Lbt(c) => self.at(now, i, Next::Lbt(c)),
+                Action::Rssi(c) => self.at(now, i, Next::Rssi(c)),
+                Action::Transmit(f) => {
+                    let end = now + mac::airtime(&f);
+                    self.at(end, i, Next::TxDone);
+                    self.at(end, 1 - i, Next::Rx(std::boxed::Box::new(f)));
+                }
+                Action::Trace(t) => self.traces[i].push((now, t)),
+                _ => {}
+            }
+        }
+    }
+
+    fn run(&mut self, until: Instant) {
+        loop {
+            let wake = (0..2)
+                .filter_map(|i| self.nodes[i].next_wakeup().map(|t| (t.max(self.now), i)))
+                .min();
+            let next = self.queue.keys().next().copied();
+            match (next, wake) {
+                (Some((t, seq)), w) if w.is_none_or(|(tw, _)| t <= tw) && t <= until => {
+                    let (i, n) = self.queue.remove(&(t, seq)).unwrap();
+                    self.now = t;
+                    let home = self.nodes[i].home;
+                    let event = match n {
+                        Next::Lbt(channel) => Event::LbtDone {
+                            channel,
+                            busy: false,
+                            dbm: -130,
+                        },
+                        Next::Rssi(channel) => Event::RssiSample { channel, dbm: -130 },
+                        Next::TxDone => Event::TxDone,
+                        Next::Rx(f) => {
+                            let bytes = f.bytes;
+                            let len = f.len as usize;
+                            let event = Event::Received {
+                                channel: home,
+                                rssi_dbm: -80,
+                                snr_db: 10,
+                                bytes: &bytes[..len],
+                            };
+                            self.handle(i, event);
+                            continue;
+                        }
+                    };
+                    self.handle(i, event);
+                }
+                (_, Some((t, i))) if t <= until => {
+                    self.now = t;
+                    self.handle(i, Event::Wakeup);
+                }
+                _ => return,
+            }
+        }
+    }
+
+    fn count(&self, i: usize, f: impl Fn(&Trace) -> bool) -> usize {
+        self.traces[i].iter().filter(|(_, t)| f(t)).count()
+    }
+}
+
+/// Two relays, each the other's parent for different messages, each with
+/// its regular room full of notices for the other: each refuses the
+/// other's notices for want of room, and a message that has travelled no
+/// hop finds no place at either. Nothing bounds a notice's wait for a
+/// refusing parent, so this lasts while both stand (the reviewer's case,
+/// 2026-12-19).
+#[test]
+#[ignore = "demonstrates the lock that nothing ends: an hour of refusals"]
+fn two_relays_full_of_notices_for_each_other_refuse_each_other() {
+    use crate::tables::budget::ACK_AIRTIME;
+    use crate::tables::send_queue::{Kind, Message, Outgoing, SEND_QUEUE};
+    let mut p = Pair::new();
+    p.run(Instant::ZERO + Duration::from_secs(900));
+    let ids = [p.nodes[0].id(), p.nodes[1].id()];
+    for i in 0..2 {
+        assert!(p.nodes[i].neighbours.get(ids[1 - i]).is_some(), "{i} hears");
+    }
+    let third = name(77);
+    let now = p.now;
+    for i in 0..2 {
+        let (me, other) = (i, 1 - i);
+        let mut k = 0;
+        while p.nodes[me].queue.regular() < SEND_QUEUE {
+            let of = MsgId::test(1000 * (me as u32 + 1) + k);
+            k += 1;
+            let home = p.nodes[me].home;
+            let mut mine = Record::new(of, Some((ids[other], home)), (3, 0), now);
+            mine.set_notice(NoticeKind::NotThere);
+            let at = p.nodes[me].record_place().unwrap();
+            p.nodes[me].records.put(at, mine);
+            let theirs = Record::new(of, Some((third, home)), (2, 0), now);
+            let at = p.nodes[other].record_place().unwrap();
+            p.nodes[other].records.put(at, theirs);
+            let r = &mut p.nodes[me];
+            let out = Outgoing::new(
+                Message::notice_of(of, NoticeKind::NotThere),
+                0,
+                NodeId::NONE,
+                r.home,
+                r.forward_preamble(),
+                Kind::Forward,
+            );
+            assert!(r.push_forward(out, 0, now));
+        }
+        p.nodes[me].forwarding.feed_due = true;
+    }
+    let hour = Duration::from_secs(3600);
+    p.run(now + hour);
+    let full = |t: &Trace| {
+        matches!(
+            t,
+            Trace::Refused {
+                reason: Refused::SendQueueFull,
+                ..
+            }
+        )
+    };
+    let passed = |t: &Trace| matches!(t, Trace::NoticePassed { .. });
+    for i in 0..2 {
+        std::eprintln!(
+            "node {i}: refused for room {}, notices passed {}, regular room {}",
+            p.count(i, full),
+            p.count(i, passed),
+            p.nodes[i].queue.regular()
+        );
+    }
+    for i in 0..2 {
+        let r = &p.nodes[i];
+        let air = crate::radio::time_on_air(40, MIN_PREAMBLE_SYMBOLS);
+        let fresh = r.admit(air, Taking::Offered(ACK_AIRTIME), 0, false, p.now);
+        assert_eq!(fresh, Err(Refused::SendQueueFull), "{i}: no hop travelled");
+        assert!(p.count(i, full) > 100, "{i} refused all the hour");
+        assert_eq!(p.count(i, passed), 0, "{i} passed none");
+    }
 }

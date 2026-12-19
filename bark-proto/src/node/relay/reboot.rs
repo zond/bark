@@ -497,8 +497,10 @@ mod tests {
             let mut r = Node::new(config, 1);
             let id = MsgId::of(dst_pos, node, b"asks");
             let place = r.record_place().unwrap();
-            r.records
-                .put(place, Record::new(id, Some((parent, r.home)), (2, 0), at(1_000)));
+            r.records.put(
+                place,
+                Record::new(id, Some((parent, r.home)), (2, 0), at(1_000)),
+            );
             let q = Queued::new(id, dst_pos, node, b"asks", true, at(1_000)).unwrap();
             r.delivery.push(q);
             let now = at(1_100);
@@ -525,7 +527,9 @@ mod tests {
                 msg_id: id,
                 reason: DropReason::QueueExpired,
             };
-            let begun = traces.iter().any(|x| matches!(x, Trace::NoticeBegun { .. }));
+            let begun = traces
+                .iter()
+                .any(|x| matches!(x, Trace::NoticeBegun { .. }));
             assert!(traces.contains(&expired), "{away:?}: {traces:?}");
             assert_eq!(restored == 1, away < ttl - Duration::from_secs(100));
             assert_eq!(begun, restored == 1, "{away:?}: {traces:?}");
