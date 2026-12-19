@@ -16,8 +16,7 @@ Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
   speak(languageOf(WidgetsBinding.instance.platformDispatcher.locales));
   final app = await AppModel.onPhone(await SodiumInit.init());
-  await app.load();
-  app.links.startSearch();
+  await app.start();
   runApp(BarkApp(app));
 }
 
