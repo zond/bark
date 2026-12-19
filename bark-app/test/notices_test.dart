@@ -374,4 +374,32 @@ void main() {
       expect(s.file.received.length, before + 2);
     });
   });
+
+  // "The app does not write to a contact whose card says another version,
+  // and says so in the conversation, until a card of theirs says 3."
+  test('a contact whose card reads an older payload version is not written '
+      'to', () {
+    run((async, p, node) {
+      final s = p.session;
+      final f = friendOf(p, node);
+      p.contacts.put(f.copyWith(card: f.card.reading(formatVersion - 1)));
+      async.flushMicrotasks();
+      final old = friendOf(p, node);
+      expect(old.readsOurs, isFalse);
+      expect(p.messenger.canSendCard(old), isFalse);
+      final before = s.file.outbox.length;
+      Object? said;
+      p.messenger.sendText(old, 'hi').catchError((Object e) => said = e);
+      async.flushMicrotasks();
+      expect(said, isA<BadPayload>());
+      expect('$said', contains('their app is too old to read it'));
+      expect(s.file.outbox.length, before);
+      // A card of theirs that says 3 lets the app write again.
+      p.contacts.put(old.copyWith(card: old.card.reading(formatVersion)));
+      async.flushMicrotasks();
+      p.messenger.sendText(friendOf(p, node), 'hi');
+      async.flushMicrotasks();
+      expect(s.file.outbox.length, before + 1);
+    });
+  });
 }
