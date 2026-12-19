@@ -704,8 +704,8 @@ With no bit up it is not sent, and a phone that does not know it finds
 and uses the node as before. A guest's app has its phone report that
 advertisement from the node it uses as a guest, with the bit of its tag
 there set, and then links to the node and reads what waits, its mail
-and Notices, unless a link of its own read Inbox there within the last
-30 s; the phone matches the bit
+and Notices, unless it began a link there for a report within the last
+30 s, whatever came of that link; the phone matches the bit
 itself, so that the app runs only for its own bit. Two guests in 64
 share a bit, and a guest shares one with a paired person whose tag falls
 on it: such a guest links for what came for the other and finds nothing.
