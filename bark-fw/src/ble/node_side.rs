@@ -2,7 +2,7 @@
 //! takes the phones' requests and how a link asks it, and the turn and the
 //! records that the links follow.
 
-use bark_fw_logic::given_back::{Given, GivenBacks, To};
+use bark_fw_logic::given_back::{guests_bit, Given, GivenBacks, List, To};
 use bark_fw_logic::link::{self, Answer};
 use bark_link::phones::RECORDS;
 use bark_link::Status;
@@ -11,8 +11,8 @@ use embassy_futures::select::{select, Either};
 use trouble_host::att::AttErrorCode;
 
 use super::state::{
-    notify, notify_one, Followed, From, Notify, Request, ADVERTISE, ANSWERING, ASKING, LINK,
-    NEIGHBOURS, NOTICES, PUBLISHED, READ_LEN, REQUEST, TOLD,
+    notify, notify_one, Followed, From, Notify, Request, State, ADVERTISE, ANSWERING, ASKING,
+    GUEST_BITS, LINK, NEIGHBOURS, NOTICES, PUBLISHED, READ_LEN, REQUEST, TOLD,
 };
 use super::LINKS;
 
@@ -117,13 +117,15 @@ pub fn booting(ends: Option<Instant>) {
     PUBLISHED.lock(|p| p.borrow_mut().boot_ends = ends);
 }
 
-/// The node's side: a phone's message was given back, to the phone its
-/// `tag` names: a guest's while its link lasts, a paired phone's kept with
-/// its record for its next (spec "Phone link", Given back, Public nodes).
+/// The node's side: a phone's message was given back, one that did not
+/// leave, to the phone its `tag` names: a paired phone's kept with its
+/// record for its next link, a guest's to a guest's link of its bit while
+/// one is up (spec "Phone link", Given back).
 pub fn given_back(tag: u8, given: Given) {
     let to = LINK.lock(|l| {
         let mut l = l.borrow_mut();
-        match l.given_back.give_back(tag, given) {
+        let guests = l.guests();
+        match l.given_back.give_back(tag, given, guests) {
             Some(To::Record(i)) => l.slots_of(i).next(),
             Some(To::Guest(slot)) => Some(slot),
             None => {
@@ -147,30 +149,37 @@ pub fn given_back(tag: u8, given: Given) {
     }
 }
 
-/// The node's side: a notice of a phone's message ended here, for the
-/// phone its `tag` names, as a give-back is ([`given_back`]): put first in
-/// that phone's Notices, which is notified (spec "Phone link", Notices).
+/// The node's side: what became of a phone's message, an arrived or a
+/// not-there notice or a no way, for the phone its `tag` names: put first
+/// in that pairing's Notices, or for a guest's tag the guests', which
+/// raises the tag's bit; each link that reads the list is notified (spec
+/// "Phone link", Notices, The guests' bits).
 pub fn notice(tag: u8, notice: bark_link::Notice) {
     let to = LINK.lock(|l| {
         let l = l.borrow();
-        let to = l.given_back.whose(tag);
-        if let Some(to) = to {
-            NOTICES.lock(|n| n.borrow_mut().told(to, notice));
+        let list = l.given_back.list(tag);
+        if let Some(list) = list {
+            NOTICES.lock(|n| n.borrow_mut().told(list, notice));
         }
-        match to {
-            Some(To::Record(i)) => l.slots_of(i).next(),
-            Some(To::Guest(slot)) => Some(slot),
+        match list {
+            Some(List::Record(i)) => l.slots_of(i).fold(0u16, |m, s| m | 1 << s),
+            Some(List::Guests) => (0..super::LINKS)
+                .filter(|&s| l.phones[s].live && l.phones[s].record.is_none())
+                .fold(0u16, |m, s| m | 1 << s),
             None => {
                 log::info!(
-                    "ble: notice id={:08x} tag={}: no pairing or guest's link holds the tag; dropped",
+                    "ble: notice id={:08x} tag={}: no pairing or guest holds the tag; dropped",
                     notice.msg_id.0,
                     tag
                 );
-                None
+                0
             }
         }
     });
-    if let Some(slot) = to {
+    if let Some(bit) = guests_bit(tag) {
+        raise(bit);
+    }
+    for slot in (0..super::LINKS).filter(|&s| to & (1 << s) != 0) {
         notify_one(
             slot,
             Notify {
@@ -179,6 +188,19 @@ pub fn notice(tag: u8, notice: bark_link::Notice) {
             },
         );
     }
+}
+
+/// The node's side: raise the guests' bit `bit` (spec "Phone link", The
+/// guests' bits), which the advertising follows. Only a public node keeps
+/// the bits: one not public raises none, so that made public it does not
+/// advertise what came while it served no guest.
+pub fn raise(bit: u8) {
+    if !public() {
+        return;
+    }
+    let now = embassy_time::Instant::now().as_micros();
+    GUEST_BITS.lock(|b| b.borrow_mut().raise(bit, now));
+    super::state::BITS_RAISED.signal(());
 }
 
 /// The node's side: a neighbour told its status, for every paired phone
@@ -245,7 +267,14 @@ pub fn waiting<R>(f: impl FnOnce(From, &Request) -> R) -> Option<R> {
 /// sender (`bark_fw_logic::given_back`).
 pub fn take_send<R>(f: impl FnOnce(Position, NodeId, &[u8], bool, u8) -> R) -> Option<R> {
     let from = waiting(|from, _| from)?;
-    let tag = LINK.lock(|l| l.borrow_mut().given_back.tag(from.slot, from.record))?;
+    let tag = LINK.lock(|l| {
+        let mut l = l.borrow_mut();
+        let State {
+            given_back, phones, ..
+        } = &mut *l;
+        let p = &phones[from.slot];
+        p.live.then(|| given_back.tag(from.record, p.tag))
+    })?;
     take_request(|_, r| match r {
         Request::Send {
             notify,

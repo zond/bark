@@ -588,6 +588,13 @@ impl<R: Ring> Mailbox<R> {
         n >= self.lowest() && n <= self.newest && self.index.held(self.slot_of(n))
     }
 
+    /// The recipient tag of item `n`, if the ring holds it with one.
+    pub fn tag_of(&self, n: u32) -> Option<u8> {
+        self.holds(n)
+            .then(|| self.index.tag(self.slot_of(n)))
+            .flatten()
+    }
+
     /// The ring, for the driver that backs it.
     pub fn ring(&self) -> &R {
         &self.ring

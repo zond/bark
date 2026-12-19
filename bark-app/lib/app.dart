@@ -15,6 +15,7 @@ import 'package:flutter/foundation.dart';
 import 'package:sodium/sodium.dart';
 
 import 'alerts.dart';
+import 'app_layer.dart' show recipientTag;
 import 'app_update.dart';
 import 'boot_clock.dart';
 import 'contacts.dart';
@@ -132,12 +133,14 @@ class AppModel {
       me: me,
       installs: installs,
       now: now,
+      mono: this.mono,
       updating: () => updater.underWay,
       sendFetch: mailbox.sendFetch,
       fetchDue: () => mailbox.fetchDue,
       bluetoothAllowed: bluetoothAllowed,
       requestBluetooth: requestBluetooth,
     );
+    notifier.onSignal(links.signalled);
     // Between a guest's errands the node in use is the search's to say.
     links.addListener(mailbox.fetchWhenDue);
     alerts = Alerts(notifier, contacts);
@@ -234,12 +237,35 @@ class AppModel {
   /// without anyone opening the app.
   void _link() {
     unawaited(alerts.hold(held).catchError(_unnotified));
+    final w = links.watched;
+    final watching = w == null ? null : '${w.name} ${w.device} ${me.key}';
+    if (watching != _watching) {
+      _watching = watching;
+      unawaited(notifier.watch(watched).catchError(_unnotified));
+    }
     final p = links.firstPaired;
     final boot = p == null || session.file.stopped
         ? null
         : _looking(shownName(p), bluetooth: true);
     unawaited(alerts.atBoot(boot).catchError(_unnotified));
   }
+
+  /// What the phone has its Bluetooth chip watch for: the public node the
+  /// search keeps as the guest's, and the bit of the person's recipient
+  /// tag there (spec "Phone link", Public nodes, The guests' bits).
+  Watched? get watched {
+    final w = links.watched;
+    final id = w == null ? null : nodeIdOf(w.name);
+    if (w == null || id == null) return null;
+    return (
+      device: w.device,
+      uuid: Uuids.publicNode,
+      bit: guestBit(recipientTag(sodium, me.identity, id)),
+    );
+  }
+
+  /// The node, device and identity of the watch last asked of the phone.
+  String? _watching;
 
   /// What the link's notification says: the node connected, or the
   /// search, only once Bluetooth is allowed, so that an app not yet given

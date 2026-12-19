@@ -14,6 +14,7 @@ pub mod ask;
 pub mod bench;
 pub mod clock_chip;
 pub mod given_back;
+pub mod guest_bits;
 pub mod kept;
 pub mod lfclk;
 pub mod line;

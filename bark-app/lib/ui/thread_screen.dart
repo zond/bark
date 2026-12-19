@@ -680,6 +680,17 @@ class _ThreadScreenState extends State<ThreadScreen> {
         color,
       ),
     ],
+    OutText(noWay: true) => [
+      _stateMark(
+        help,
+        Icons.wrong_location,
+        capital(tr.sentNoPath),
+        small,
+        color,
+      ),
+      const SizedBox(width: 4),
+      Flexible(child: Text(capital(tr.sentNoPath), style: small)),
+    ],
     OutText(notFound: true) => [
       _stateMark(
         help,
@@ -718,13 +729,6 @@ class _ThreadScreenState extends State<ThreadScreen> {
           small,
           color,
         ),
-        Why.noWay => _stateMark(
-          help,
-          Icons.wrong_location,
-          capital(tr.sentNoPath),
-          small,
-          color,
-        ),
         Why.busy => _stateMark(
           help,
           Icons.hourglass_bottom,
@@ -757,10 +761,12 @@ class _ThreadScreenState extends State<ThreadScreen> {
     Color color,
   ) => InkWell(onTap: help, child: _mark(icon, words, small, color));
 
-  /// The parts not yet with the node, which the person may cancel.
+  /// The parts not yet with the node, or whose search found no way, which
+  /// the person may cancel.
   List<OutText> _droppable(List<OutText> outs) => [
     for (final o in outs)
-      if (o.state != OutState.writing && o.state != OutState.taken) o,
+      if (o.noWay || o.state != OutState.writing && o.state != OutState.taken)
+        o,
   ];
 
   /// Cancels the parts that are droppable now, which may be fewer than

@@ -128,11 +128,16 @@ Memory; `bark-image/src/layout.rs`. Every board also holds the mailbox
 ([mailbox](phone-link.md#mailbox)): an index of its ring's 1 024 slots, and for each of
 its eight records' rounds the number of the item at each of 32 places,
 8 × 32 × 3 bytes = 768 bytes (`bark-app-layer/src/mailbox.rs`,
-`PLACES_RAM`); and the Notices value of each paired record and of the
-guest's link ([sending](phone-link.md#sending), Notices), 240 bytes each:
-2 184 bytes for the lists, 241 for the value as served and 160 for its
-attributes, which grew the image's static RAM by 2 560 bytes
-(`bark-fw/logic/src/notices.rs`, `bark-fw/src/ble/`; release build, 2026-12-19).
+`PLACES_RAM`); the Notices list of each paired record and of the
+guests ([sending](phone-link.md#sending), Notices), 240 bytes each:
+2 176 bytes for the lists, 241 for the value as served and 160 for its
+attributes (`bark-fw/logic/src/notices.rs`, `bark-fw/src/ble/`); the
+guests' bits, each bit's end in 8 bytes, 512 bytes
+([public nodes](phone-link.md#public-nodes), The guests' bits;
+`bark-fw/logic/src/guest_bits.rs`); and the BLE controller's memory for
+nine links and the two advertising sets, 23 148 bytes by the formulas of
+its `sdc.h`, 574 of them the second set's (`bark-fw/src/ble/controller.rs`;
+release build, `llvm-nm`, 2026-12-19).
 
 **Stored state.** A node keeps in flash, written only when it changes, and
 comes back with ([channel at boot](protocol.md#channel-at-boot)):
@@ -363,7 +368,9 @@ notify bit, or its notice's kind,
 and its tables, the records' notices among
 them, with each paired phone's tag and its give-back not yet read,
 a relay's slots, and the clock chip's reading
-as it took them with its rate, behind a header of layout 5
+as it took them with its rate, behind a header of layout 6, as a
+pairing's tag now lies from 3 to 191 and a give-back's why is busy or
+no neighbour ([sending](phone-link.md#sending), Given back)
 ([updates over the mesh](protocol.md#updates-over-the-mesh), the install). Any
 other reset, by the watchdog, a fault, the reset button or the power,
 comes unannounced and keeps only the store above, the mailbox and the

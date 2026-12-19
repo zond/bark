@@ -10,7 +10,7 @@
 
 use bark_proto::status::ReadingAge;
 use bark_proto::wire::MAX_PAYLOAD;
-use bark_proto::{Instant, MsgId, NodeId, NoticeKind, Position, Why, WireId};
+use bark_proto::{Instant, MsgId, NodeId, NoticeKind, Position, WireId};
 
 /// The link version this crate speaks, in [`Node::version`]. Every change
 /// to the attribute table takes a new one: the node tells a bonded phone of
@@ -89,11 +89,12 @@ pub mod uuid {
     /// Phones: list the node's records, and remove one with a code drawn
     /// on the screen ([`crate::phones`]).
     pub const PHONES: u128 = 0x28bc0011_a1b8_4893_9537_2ee3559d7644;
-    /// Notices: read, notify what became of the phone's messages that
-    /// asked ([`crate::Notices`]).
+    /// Notices: read, notify what became of the phone's messages
+    /// ([`crate::Notices`]).
     pub const NOTICES: u128 = 0x28bc0012_a1b8_4893_9537_2ee3559d7644;
-    /// What a public node advertises in place of [`SERVICE`]; no attribute
-    /// has it (spec "Public nodes").
+    /// What a public node advertises in place of [`SERVICE`], and under
+    /// which its second advertisement carries the guests' bits
+    /// ([`crate::GuestBits`]); no attribute has it (spec "Public nodes").
     pub const PUBLIC_NODE: u128 = 0x28bc1001_a1b8_4893_9537_2ee3559d7644;
 }
 
@@ -547,6 +548,42 @@ impl Confirm {
     }
 }
 
+/// Why a message was given back that did not leave and may go again as
+/// it is (spec "Sending", Given back): Given back's `why`.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Why {
+    /// Refused, with a wait.
+    Busy = 0,
+    /// The node has no live neighbour.
+    NoNeighbour = 1,
+}
+
+impl Why {
+    /// The core's why as Given back tells it: none for no way, which
+    /// [`Notices`] tells ([`Kind::NoWay`]).
+    pub const fn of(why: bark_proto::Why) -> Option<Why> {
+        match why {
+            bark_proto::Why::Busy => Some(Why::Busy),
+            bark_proto::Why::NoNeighbour => Some(Why::NoNeighbour),
+            bark_proto::Why::NoWay => None,
+        }
+    }
+
+    /// Its code in the value.
+    pub const fn code(self) -> u8 {
+        self as u8
+    }
+
+    /// The why of `code`, if it is one.
+    pub const fn from_code(code: u8) -> Option<Why> {
+        match code {
+            0 => Some(Why::Busy),
+            1 => Some(Why::NoNeighbour),
+            _ => None,
+        }
+    }
+}
+
 /// Given back, read and notify: the app's message the node gave back, the
 /// wait before it takes another, and why; empty when none was given back
 /// since the node last took one (spec "Sending").
@@ -556,7 +593,7 @@ pub struct GivenBack {
     pub msg_id: WireId,
     /// Seconds left of the wait ([`seconds_left`]); 0 but for busy.
     pub wait_s: u16,
-    /// Why, by the core's codes ([`bark_proto::Why::code`]).
+    /// Why.
     pub why: Why,
 }
 
@@ -588,14 +625,57 @@ impl GivenBack {
     }
 }
 
-/// One entry of [`Notices`]: a message of the phone's and what a notice
-/// told of it (spec "Notices").
+/// What became of a message, as an entry of [`Notices`] says it (spec
+/// "Sending", Notices).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Kind {
+    /// Its search found no way: the core gave it back for it, which no
+    /// notice on the air says.
+    NoWay = 0,
+    /// An arrived notice named it; the code is the notice's on the air.
+    Arrived = 13,
+    /// A not-there notice named it; the same.
+    NotThere = 14,
+}
+
+impl Kind {
+    /// Its code in an entry.
+    pub const fn code(self) -> u8 {
+        self as u8
+    }
+
+    /// The kind of `code`, if it is one.
+    pub const fn of(code: u8) -> Option<Kind> {
+        match code {
+            0 => Some(Kind::NoWay),
+            13 => Some(Kind::Arrived),
+            14 => Some(Kind::NotThere),
+            _ => None,
+        }
+    }
+}
+
+impl From<NoticeKind> for Kind {
+    fn from(kind: NoticeKind) -> Kind {
+        match kind {
+            NoticeKind::Arrived => Kind::Arrived,
+            NoticeKind::NotThere => Kind::NotThere,
+        }
+    }
+}
+
+// An arrived or a not-there entry has the notice's code on the air.
+const _: () = assert!(Kind::Arrived.code() == NoticeKind::Arrived.code());
+const _: () = assert!(Kind::NotThere.code() == NoticeKind::NotThere.code());
+
+/// One entry of [`Notices`]: a message of the phone's and what became of
+/// it (spec "Notices").
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Notice {
     /// The message's ID ([`Send::msg_id`]).
     pub msg_id: WireId,
-    /// What became of it, by its code on the air.
-    pub kind: NoticeKind,
+    /// What became of it.
+    pub kind: Kind,
 }
 
 impl Notice {
@@ -612,13 +692,13 @@ impl Notice {
     fn decode(b: &[u8; Self::LEN]) -> Result<Notice, Malformed> {
         Ok(Notice {
             msg_id: msg_id(b),
-            kind: NoticeKind::of(b[MSG_ID]).ok_or(Malformed::Value)?,
+            kind: Kind::of(b[MSG_ID]).ok_or(Malformed::Value)?,
         })
     }
 }
 
-/// Notices, read and notify: what the notices told of the phone's
-/// messages, newest first; empty when none (spec "Sending", Notices). As
+/// Notices, read and notify: what became of the phone's messages, or the
+/// guests', newest first; empty when none (spec "Sending", Notices). As
 /// many as one notification carries at the MTU the node offers; a
 /// notification at a smaller MTU carries the newest that fit
 /// ([`Notices::encode`]).
@@ -688,6 +768,67 @@ impl Notices {
         n.bytes[..b.len()].copy_from_slice(b);
         n.len = (b.len() / Notice::LEN) as u8;
         Ok(n)
+    }
+}
+
+/// The guests' bits, one for each recipient tag modulo 64, which a public
+/// node's second advertisement carries while one is up (spec "Public
+/// nodes", The guests' bits).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct GuestBits(pub u64);
+
+impl GuestBits {
+    /// How many there are.
+    pub const COUNT: u8 = 64;
+    /// Bytes of the bits.
+    pub const LEN: usize = 8;
+    /// The AD type of Service Data under a 128-bit UUID (Bluetooth Core
+    /// Specification Supplement, Part A §1.11).
+    pub const AD_TYPE: u8 = 0x21;
+    /// Bytes of the Service Data: the public node's UUID, then the bits.
+    pub const SERVICE_DATA_LEN: usize = 16 + Self::LEN;
+
+    /// The bit of recipient tag `tag`.
+    pub const fn bit(tag: u8) -> u8 {
+        tag % Self::COUNT
+    }
+
+    /// Only the bit of `tag` up.
+    pub const fn of(tag: u8) -> GuestBits {
+        GuestBits(1 << Self::bit(tag))
+    }
+
+    /// Whether the bit of `tag` is up.
+    pub const fn has(self, tag: u8) -> bool {
+        self.0 & Self::of(tag).0 != 0
+    }
+
+    /// The bits in 8 bytes: bit b of byte b / 8 holds the bit b, counted
+    /// from the least significant.
+    pub const fn encode(self) -> [u8; Self::LEN] {
+        self.0.to_le_bytes()
+    }
+
+    /// Read the 8 bytes.
+    pub const fn decode(b: [u8; Self::LEN]) -> GuestBits {
+        GuestBits(u64::from_le_bytes(b))
+    }
+
+    /// The Service Data's bytes after its AD type: the public node's UUID,
+    /// least significant byte first as in the UUID list, then the bits.
+    pub fn service_data(self) -> [u8; Self::SERVICE_DATA_LEN] {
+        let mut b = [0; Self::SERVICE_DATA_LEN];
+        b[..16].copy_from_slice(&le_bytes(uuid::PUBLIC_NODE));
+        b[16..].copy_from_slice(&self.encode());
+        b
+    }
+
+    /// The bits in a Service Data's bytes after its AD type: none for
+    /// another UUID's; what a later version appends is ignored.
+    pub fn of_service_data(b: &[u8]) -> Option<GuestBits> {
+        let (uuid, bits) = b.split_first_chunk::<16>()?;
+        let bits = bits.first_chunk::<{ Self::LEN }>()?;
+        (*uuid == le_bytes(uuid::PUBLIC_NODE)).then(|| Self::decode(*bits))
     }
 }
 

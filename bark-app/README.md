@@ -188,26 +188,33 @@ ended, says "Still busy with the last tap. Wait a moment."
   and "Recipient not found", with Send again, once a not-there notice
   names its newest attempt (spec "Phone link", Sending, Notices), and a
   notice "Your text did not find Ann." unless the thread is on the
-  screen. A text without a mark has most often
-  arrived too. A
-  text the node gives back shows why, with Cancel under it (spec
-  "Phone link", Given back): busy, an hourglass and "The network is
-  busy, sending again in m:ss", sent again by itself once the wait is
-  over, also after a restart; no neighbour, a beacon struck through and
-  "The node hears no other, sending when it does", sent again by
-  itself once Status says ready or counts a neighbour heard, with no
-  timer of the app's; no way, a pin struck through and "No path
-  found", which waits for the person, with **Send again** beside
-  Cancel, and a notice "Your text to Ann found no path." unless
-  the thread is on the screen. No way can come minutes after the
-  check, and for a text before the last. The app reads Given back at
-  every link before it writes anything, as the node empties it when it
-  takes the next message, and acts on a give-back for a text it has
-  as taken or queued, the latter a write whose answer was lost. The
-  node keeps the value until then, so the app keeps the last one it
-  read from each node and acts on a value once: one for a text
-  cancelled or sent again changes nothing, and a message it never sent
-  is told once.
+  screen; a pin struck through and "No path found", with **Send again**
+  beside Cancel, once a no way names its newest attempt, and a notice
+  "Your text to Ann found no path." unless the thread is on the screen.
+  Not-there and no way come in Notices, seconds to minutes after the
+  check and for a text before the last too; a later arrived overrides
+  either. A text without a mark has most often arrived too. Notices is
+  read whole at every link, before anything is written, and the app
+  acts on an entry the first time its kind names that ID: a text keeps
+  for each attempt which kinds named it, another message whether a no
+  way did, and an entry for a message being written waits for the
+  write's answer; one for a queued message, a write whose answer was
+  lost, marks it taken. On a guest's link Notices holds every guest's
+  entries at that node, and the app knows its own by their IDs, so a
+  guest's texts get their marks at its next errand there. A text the
+  node gives back shows why, with Cancel under it (spec "Phone link",
+  Given back): busy, an hourglass and "The network is busy, sending
+  again in m:ss", sent again by itself once the wait is over, also
+  after a restart; no neighbour, a beacon struck through and "The node
+  hears no other, sending when it does", sent again by itself once
+  Status says ready or counts a neighbour heard, with no timer of the
+  app's. The app reads Given back at every link before it writes
+  anything, as the node empties it when it takes the next message, and
+  acts on a give-back for a text it has as taken or queued. The node
+  keeps the value until then, so the app keeps the last one it read
+  from each node and acts on a value once: one for a text cancelled or
+  sent again changes nothing, and a message it never sent is told
+  once.
   Send again sends the parts not known to have arrived, with the same
   `sent`, the attempt one higher, so new IDs, as the relays that searched
   keep their record of the first; a receiver that did get the first
@@ -218,7 +225,7 @@ ended, says "Still busy with the last tap. Wait a moment."
   take their places, in the thread too, with the reaction the text had,
   to where a new text would go now, asking where as a new text does. Nothing offers
   to send a busy or no-neighbour text sooner: the node decides when. A
-  card, a reaction or a home given back for no way is not sent again
+  card, a reaction or a home a no way names is not sent again
   by itself either: a notice says it found no path to the contact, and
   the person sends it again by choosing it again. A text cancelled
   with some of its parts taken says how many of all its parts went,
@@ -700,7 +707,7 @@ another UUID in place of the service's, and a private one the
 service's, so a scan tells them apart without connecting; the app takes
 a node as public unless its advertisement says it is private. A guest
 connects without pairing and touches only what a guest may: Node,
-Status, Send, Inbox, Given back and Recipient. It does not set the
+Status, Send, Inbox, Given back, Notices and Recipient. It does not set the
 clock, read Home or Public, set the map point, read the neighbours or
 update the firmware, and Settings and the map hide those: Android may
 start a pairing by itself when the node refuses a read for want of the
@@ -709,7 +716,7 @@ writes the person's recipient tag
 at that node to Recipient. A node keeps every message in its ring, with
 the tag it carries, whether or not its phone is there, until the ring
 wraps; it keeps nothing for a guest
-beyond its link. A guest reads and confirms its messages through Inbox
+beyond its link but what became of the messages guests sent. A guest reads and confirms its messages through Inbox
 as a paired phone does, but the node keeps its place for that link
 alone, so the app keeps, for each public node, the ID of the last
 message it kept from it, saved as it keeps it, and writes that ID to
@@ -827,7 +834,8 @@ D194, D203).
 
 **A guest's errand.** A public node takes one guest's link at a time
 beside its paired phones' and ends it after 30 s, so a guest does not stay. It
-connects, writes its tag, and reads its mail: it writes to Guest the
+connects, writes its tag, reads Given back and Notices (Screens, A
+thread, above), and reads its mail: it writes to Guest the
 number of the last item it took from that node, 0 the first time, and
 reads Inbox, which on a guest's link gives the oldest item after it
 with the guest's tag, its number, message ID and payload, or nothing.
@@ -853,7 +861,9 @@ serves one guest at a time. Then the
 search chooses again, the home first (roadmap D179).
 
 The app goes on an errand at a public node when it has something to
-send, at the next round, and otherwise once a minute (`guestCheck`): a
+send, at the next round, when the node signals that something came for
+the person (Notifications and the background link, below), and
+otherwise once a minute (`guestCheck`): a
 minute is how long the app takes a person on foot to stay within a
 relay's reach (Where a text goes), and a sender's app sends a reply to
 where the person wrote from for that long, so a reply that came is read
@@ -990,7 +1000,8 @@ each side's version is at least the other's oldest (spec "Phone link",
 Versions; roadmap D177); otherwise it closes the link and says which
 node and which side to update: "ID 275C1AB9BAC7 needs a newer app.
 Update the app.", or "ID 275C1AB9BAC7 needs newer firmware. Update the
-node." The node would refuse the phone every round, so the search then
+node." Of a node it was a guest of it says only the first: that node is
+not the person's to update. The node would refuse the phone every round, so the search then
 passes it over, as a node whose bond Android keeps: no round, errand or
 move to the home takes it. A paired node so refused counts as none, so
 the phone goes on at once to another paired node; with none in reach,
@@ -1131,6 +1142,35 @@ nothing is fetched: an alarm that starts it finds no session and does
 nothing, and the mail waits at the home until the app next starts,
 which fetches when the latest fetch is ten minutes old or more.
 
+A public node also tells a guest's phone, between its errands, that
+something came for it: for 60 s after an item or an entry of Notices
+for a recipient tag, it sends a second advertisement whose Service Data
+under the public node's UUID sets that tag's bit of 64 (spec "Phone
+link", Public nodes, The guests' bits). While the search keeps a public
+node as the guest's and the service runs, the app has Android run one
+scan for it (`LinkService.kt`, `watch`): filtered on that node's
+address and on the Service Data with the bit of the person's tag there
+as its mask, so that the phone's Bluetooth chip matches it where it can
+and the app wakes only for its own bit, in the low-power scan mode,
+reporting each match through a `PendingIntent`, which goes on with the
+phone asleep and the app in the background. The scan is replaced when
+the node or the tag changes and stopped when the app is no guest or the
+service stops. Android sends each report, about one a second while the
+bit is up, to `SignalReceiver.kt`, which checks the address again, as
+the filter on it is not known to work for a node's random static
+address on every phone, and calls the running Dart session under a wake
+lock as the alarm's receiver does, one call at a time. The session
+(`Links.signalled`) starts a round whose errand goes to that node,
+unless a link is up or being made, or an errand a report started there
+began within the last 30 s by the boot clock, whatever came of it, as
+the bit stays up after the read for what was just read and a node with
+another guest's link up turns the errand away. Such an errand turned
+away is not counted toward giving up the node. With no session running the
+receiver stops the scan, so that a report does not start the process
+again and again. What one phone did with such a scan, the screen off,
+and what is not yet measured, are in `docs/guest-signal-2026-12-19.md`;
+the alarm (above) stays, for a bit the phone misses.
+
 Each new text notifies, with the system's sound and vibration, under the
 contact's name; a text in parts notifies once, at its first part, and
 each later part changes what the notification shows, without a sound. Texts from one contact collect in one notification until
@@ -1184,12 +1224,13 @@ network around it: a first rotation of 195 s in which it hears three
 relays; every third message it takes is given back busy with a wait
 of 16 bans, 26 s, unless a test turns that off; every fourth write is
 answered not ready for one ban, 1.58 s. A test may have it give back
-any message the phone sent, at any time, for any reason, have a
-message's search come back with no way in place of arriving, and lose
+any message the phone sent, at any time, for busy or no neighbour, have
+a message's search come back with no way in place of arriving, told in
+Notices, the paired phone's or the guests' one list, and lose
 its last neighbour, giving back the message it holds and taking none
 until it hears one again, or give one back for no neighbour while it
 still hears some; it may take a message and end the link before the
-phone hears the answer. Its Given back stays across the phone's links
+phone hears the answer, or tell a no way before it. Its Given back stays across the phone's links
 until it takes another message, which empties it without a
 notification, as a node's does; and the same ID again after a no way
 is taken and goes nowhere, as the relays that searched have it. A test

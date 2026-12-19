@@ -267,6 +267,22 @@ List<int> _be32(int v) => [
 /// The advertised name: `bark-` and the ID's twelve hex digits.
 String nodeName(List<int> id) => 'bark-${hex(id)}';
 
+/// The ID a node's advertised name holds; null for a name not a node's.
+Uint8List? nodeIdOf(String name) {
+  final m = RegExp(r'^bark-([0-9a-f]{12})$').firstMatch(name);
+  return m == null ? null : parseHex(m[1]!);
+}
+
+/// The guests' bits a public node sends after its UUID in the Service Data
+/// of its second advertisement, with only the bit of recipient tag `tag`
+/// set: bit b mod 8, from the least significant, of byte b / 8, b the tag
+/// mod 64 (spec "Phone link", Public nodes, The guests' bits). The phone's
+/// filter takes this as both the data and its mask.
+Uint8List guestBit(int tag) {
+  final b = tag % 64;
+  return Uint8List(8)..[b ~/ 8] = 1 << (b % 8);
+}
+
 /// A node's name as a person sees it: its ID in capitals, as the node's
 /// own screen shows it, `ID FA4E00000001`; a name not a node's as it is.
 String shownName(String name) {
@@ -550,17 +566,16 @@ class InboxMessage {
 /// (spec "Phone link", Receiving).
 Uint8List encodeConfirm(int msgId) => Uint8List.fromList(_be32(msgId));
 
-/// Why the node gave a message back (spec "Addresses"), by its number on
-/// the link.
+/// Why the node gave a message back, by its number on the link: the two
+/// reasons that say it did not leave and may go again as it is (spec
+/// "Phone link", Given back). The third, no way, comes in Notices
+/// ([NoticeKind.noWay]).
 enum Why {
   /// Refused for now; the wait says until when.
   busy,
 
   /// The node has no live neighbour left.
   noNeighbour,
-
-  /// Its search came back with nowhere left to go.
-  noWay,
 }
 
 /// Given back, read and notify: null when empty.
@@ -583,15 +598,20 @@ class GivenBack {
   }
 }
 
-/// What a notice tells of a message, by its kind on the air (spec
-/// "Notices").
+/// What an entry of Notices tells of a message: the kind of a notice on
+/// the air (spec "Notices"), or 0, which none has, for no way (spec
+/// "Phone link", Sending, Notices).
 enum NoticeKind {
   /// The node it is addressed to took it.
   arrived(13),
 
   /// The relay that held it for its node dropped it after the delivery
   /// TTL, ten minutes, in which the node did not take it.
-  notThere(14);
+  notThere(14),
+
+  /// Its search came back with nowhere left to go, and the node gave it
+  /// back to its application (spec "Addresses").
+  noWay(0);
 
   final int code;
   const NoticeKind(this.code);

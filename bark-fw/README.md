@@ -326,6 +326,14 @@ Unverified, in the order they will fail if wrong:
   full node, is known by its address and taken (Phone link, below;
   roadmap D168).
 - What a sleepy node's current pays for a paired phone's standing link.
+- The second advertising set as built (Phone link, below): that the
+  controller's own count of its memory, the boot line's
+  `controller_memory=`, fits the 23 148 B its formulas give with no
+  central link, that the data changes while the first set runs, and that
+  the second stops as a phone connects. A trial build, which left the
+  controller its default of one central link, counted 24 536 B and sent
+  both sets
+  (`docs/guest-signal-2026-12-19.md`).
 - VBUS detection: `USBREGSTATUS.VBUSDETECT` reads the cable, and the
   POWER interrupt comes at each change with the USB driver's handler
   bound beside the node's, so that the core is told within an event's
@@ -501,8 +509,12 @@ over the mesh sends it in, the table's among them, and its static RAM,
 and fails past a budget of 40 blocks, under the 48 the update carries
 (`BUDGET_BLOCKS` in the script says why and what to do when it is
 reached); CI runs it on the release build. On 2026-12-19 the node image
-is 501 528 B of flash, 33 blocks, with 217 304 B of static RAM, which
-leaves the stack 43 816 B.
+is 532 732 B of flash, 35 blocks, with 219 448 B of static RAM, which
+leaves the stack 41 672 B. The guests' bits and their second
+advertising set (roadmap D318) added 23 084 B of flash, 19 564 B of it
+the multirole controller library's, and 2 144 B of static RAM: a second
+set's controller memory, the bits, and each link slot's advertising
+state (`llvm-nm`).
 
 The same line counts what the radio heard since boot: `frames` passed
 their CRC, and `failed` began and gave no frame, split into
@@ -1703,17 +1715,35 @@ record=Some(0) item=Some(12)`, the item confirmed or `None`. Whose turn
 it is at the one message the node holds, and so whose Ready is set, is `bark_link::turn::Turn`, which `src/ble/` tells
 of each link and each Send out of turn, an ask (spec "Phone link",
 Sending). Each message the node hands the core carries a tag naming its
-sender, a record's phone, the guest's link, the mailbox, the message
+sender, a record's phone, a guests' bit, the mailbox, the message
 carried across a reboot or the bench (`bark_fw_logic::given_back`), and
-a message given back goes by its tag: kept with its phone's record, in
-RAM until a reboot, a guest's with its link and dropped with it. A
-notice of a message goes by the same tag, first into its phone's
-Notices, the newest 48 for each record and for the guest's link, in RAM
-alone (`bark_fw_logic::notices`): 2.2 KB of static RAM, and 0.4 KB more
-for the characteristic's value and attributes. Its notification carries
-the newest whole entries that fit the link's MTU. The
+a message given back busy or with no neighbour goes by its tag: kept
+with its phone's record, in RAM until a reboot, a guest's on a guest's
+link of its bit and dropped with it. What became of a message, a notice
+or a no way, goes by the same tag, first into its phone's Notices, the
+newest 48 for each record and 48 for the guests together, in RAM alone
+(`bark_fw_logic::notices`): 2.2 KB of static RAM, and 0.4 KB more for
+the characteristic's value and attributes. Its notification carries the
+newest whole entries that fit the link's MTU. The
 mailbox's reply and the carried message go again unless given back for
-no way. The console's
+no way.
+
+A public node raises a guests' bit, recipient tag modulo 64, for 60 s
+once its ring has written an item with that tag, and once the guests'
+list takes an entry for a guest of that bit
+(`bark_fw_logic::guest_bits`, 512 B of static RAM, `src/ble/state.rs`;
+spec "Phone link", The guests' bits). While one is up the slot that
+advertises sends a second advertising set beside the first, legacy and
+not connectable, with the bits as Service Data: it begins the
+advertising anew as the first bit goes up and as the last comes down,
+changes the second set's data alone for any other change, and stops the
+second set once a phone connects to the first (`src/ble/advertising.rs`).
+Two sets take the host's extended advertising commands, which only
+Nordic's multirole controller library has (`Cargo.toml`); the controller
+is told it has no central link, whose memory it would otherwise keep
+(`src/ble/controller.rs`). The log says `ble: advertising, public true
+bits 0000002000000000` as it begins, and `ble: advertising bits ..` at
+each change of the data. The console's
 `status` has `public=true` or `public=false`, read from the phones in
 the stored state, and then `drain_relay=` and `drain_sleepy=`, the
 drains the node image kept there, or the first ones while it has learned

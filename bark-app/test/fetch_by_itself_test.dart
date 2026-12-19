@@ -4,14 +4,17 @@
 // changed during a run, the fetches kept in the queue, Android's wakes,
 // and a guest of public nodes away from its home.
 
+import 'dart:async';
 import 'dart:typed_data';
 
 import 'package:bark_app/alerts.dart';
 import 'package:bark_app/app.dart';
+import 'package:bark_app/app_layer.dart' show recipientTag;
 import 'package:bark_app/ble_link.dart' show lookRound;
 import 'package:bark_app/decision.dart' show guestCheck, ownGone;
 import 'package:bark_app/contacts.dart';
 import 'package:bark_app/fetch_rules.dart';
+import 'package:bark_app/links.dart';
 import 'package:bark_app/link.dart';
 import 'package:bark_app/me.dart';
 import 'package:bark_app/outgoing.dart';
@@ -502,6 +505,90 @@ void main() {
       },
     );
 
+    test('the watch: the guest\'s node and the bit of the person\'s tag '
+        'there, while the search keeps it; none once on the home', () {
+      run(withHome: true, (async, app, ble, n, sleep) {
+        expect(n.watches, isEmpty);
+        async.elapse(const Duration(minutes: 2, seconds: 5));
+        expect(app.links.guestNode, nodeName(aId));
+        final w = n.watches.last!;
+        expect(w.device, a);
+        expect(w.uuid, Uuids.publicNode);
+        expect(w.bit, guestBit(recipientTag(sodium, app.me.identity, aId)));
+        expect(w.bit.where((b) => b != 0), hasLength(1));
+        // Asked once, however often the app changes meanwhile.
+        expect(n.watches, hasLength(1));
+        ble.inReach.add(fakeDevice);
+        async.elapse(lookRound + const Duration(seconds: 5));
+        expect(app.mailbox.atHome, isTrue);
+        expect(n.watches.last, isNull);
+      });
+    });
+
+    test('a signal from the guest\'s node: an errand at once, and none '
+        'for 30 s after it began, however often the signal comes; another '
+        'device\'s, or one while a signal\'s errand runs, does nothing', () {
+      run((async, app, ble, n, sleep) {
+        final name = nodeName(aId);
+        while (ble.connects.isEmpty || app.session.connected) {
+          async.elapse(const Duration(milliseconds: 100));
+        }
+        expect(app.links.guestNode, name);
+        final errands = ble.connects.length;
+        bool signal(String device) {
+          var done = false;
+          n.signalled!(device).then((_) => done = true);
+          async.flushMicrotasks();
+          return done;
+        }
+
+        expect(signal(b), isTrue);
+        final began = async.elapsed;
+        var done = false;
+        n.signalled!(a).then((_) => done = true);
+        async.flushMicrotasks();
+        expect(signal(a), isTrue);
+        while (!done) {
+          async.elapse(const Duration(milliseconds: 10));
+        }
+        expect(ble.connects, hasLength(errands + 1));
+        expect(app.session.file.nodes[name]!.ringReadAt, isNotNull);
+        // Android's reports, about one a second while the bit is up.
+        while (async.elapsed + const Duration(seconds: 1) <
+            began + Links.signalQuiet) {
+          async.elapse(const Duration(seconds: 1));
+          expect(signal(a), isTrue);
+        }
+        expect(ble.connects, hasLength(errands + 1));
+        expect(log(app).where((l) => l.startsWith('Signal from')), [
+          'Signal from $name',
+        ]);
+      });
+    });
+
+    test('a signal every second for a minute from the guest\'s node, whose '
+        'links another guest holds: at most two errands, and the node '
+        'kept', () {
+      run((async, app, ble, n, sleep) {
+        final name = nodeName(aId);
+        while (ble.connects.isEmpty || app.session.connected) {
+          async.elapse(const Duration(milliseconds: 100));
+        }
+        expect(app.links.guestNode, name);
+        final errands = ble.connects.length;
+        final node = ble.nodes[a]!;
+        for (var t = 0; t < 60; t++) {
+          if (node.guests.isEmpty) node.connectGuest();
+          unawaited(n.signalled!(a));
+          async.elapse(const Duration(seconds: 1));
+        }
+        final made = ble.connects.length - errands;
+        expect(made, inInclusiveRange(1, 2));
+        expect(app.links.guestNode, name);
+        expect(log(app).where((l) => l.startsWith('Not reached')), isEmpty);
+      });
+    });
+
     test('a link to the home stops the wakes for rounds', () {
       run(withHome: true, (async, app, ble, n, sleep) {
         async.elapse(const Duration(minutes: 2, seconds: 5));
@@ -599,6 +686,15 @@ class WakeNotifier extends NoNotifier {
   Future<void> wakeIn(Duration? after) async => wakes.add(after);
   @override
   void onWake(Future<void> Function() woken) => this.woken = woken;
+
+  /// The watches asked of the phone, and what a report runs.
+  final List<Watched?> watches = [];
+  Future<void> Function(String device)? signalled;
+  @override
+  Future<void> watch(Watched? w) async => watches.add(w);
+  @override
+  void onSignal(Future<void> Function(String device) signalled) =>
+      this.signalled = signalled;
 
   /// The names whose texts were notified, in order.
   final List<String> told = [];

@@ -226,14 +226,25 @@ impl Parts for OnBoard {
             why_text(why),
             retry_at.since(self.now).as_micros() / 1000
         );
-        crate::ble::given_back(
-            tag,
-            Given {
-                msg_id: msg_id.wire(),
-                retry_at,
-                why,
-            },
-        );
+        match bark_link::Why::of(why) {
+            Some(why) => crate::ble::given_back(
+                tag,
+                Given {
+                    msg_id: msg_id.wire(),
+                    retry_at,
+                    why,
+                },
+            ),
+            // What became of a message that left: told with the notices
+            // (spec "Phone link", Notices).
+            None => crate::ble::notice(
+                tag,
+                bark_link::Notice {
+                    msg_id: msg_id.wire(),
+                    kind: bark_link::Kind::NoWay,
+                },
+            ),
+        }
     }
 
     fn arrive(&mut self, msg_id: MsgId, payload: &[u8]) -> Placed {
@@ -378,6 +389,12 @@ impl App for LinkApp<'_> {
         }
         // What is placed for good, confirmed to the core.
         if let Some(id) = self.placed() {
+            // Written: its recipient tag's guests' bit goes up, whoever's
+            // the tag is (spec "Phone link", The guests' bits).
+            let tag = self.kept.app.placed_item();
+            if let Some(tag) = tag.and_then(|n| crate::mailbox::with(|m| m.tag_of(n)).flatten()) {
+                crate::ble::raise(bark_link::GuestBits::bit(tag));
+            }
             self.kept.app.confirmed();
             return Some(Request::Confirm(id));
         }
@@ -427,17 +444,18 @@ impl App for LinkApp<'_> {
             }
             AppEvent::Heard => crate::update::heard(),
             AppEvent::Notice { msg_id, kind, tag } => {
+                let kind = bark_link::Kind::from(*kind);
                 log::info!(
                     "notice id={:08x} kind={} tag={}",
                     msg_id.wire().0,
-                    kind_text(*kind),
+                    kind_text(kind),
                     tag
                 );
                 crate::ble::notice(
                     *tag,
                     bark_link::Notice {
                         msg_id: msg_id.wire(),
-                        kind: *kind,
+                        kind,
                     },
                 );
             }

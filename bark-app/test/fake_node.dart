@@ -242,7 +242,8 @@ class FakeNode implements NodeLink {
 
   /// Whether a message the app writes to `dst`, a text to the fake friend
   /// if `text` is not null, is taken and its search comes back with no
-  /// way, a hand-over later, instead of arriving; a test may set it.
+  /// way, a hand-over later, instead of arriving, told in Notices; a test
+  /// may set it.
   bool Function(Address dst, TextRecord? text) noWayFor = (_, _) => false;
 
   /// How long after taking a message the echo arrives.
@@ -742,14 +743,33 @@ class FakeNode implements NodeLink {
   /// (spec "Phone link", Sending, Notices).
   void notice(int id, NoticeKind kind) => _notice(_pairedPhone, id, kind);
 
-  /// Tells the guest `g` what became of its message `id`.
-  void noticeTo(FakeGuest g, int id, NoticeKind kind) =>
-      _notice(g._phone, id, kind);
+  /// Tells the guests, by their one list, what became of a guest's
+  /// message `id`, whether or not its link is up.
+  void noticeToGuests(int id, NoticeKind kind) => _notice(null, id, kind);
 
-  void _notice(_Phone phone, int id, NoticeKind kind) {
-    phone.notices.insert(0, Notice(id, kind));
-    if (phone.notices.length > Notice.most) phone.notices.removeLast();
-    if (phone.connected) phone.told.add([...phone.notices]);
+  /// The guests' one list, newest first, kept in RAM whatever links come
+  /// and go; any guest's link reads it whole.
+  final List<Notice> guestNotices = [];
+
+  /// Puts an entry first in the list of `phone`, the paired one's, or for
+  /// null the guests', and notifies the links that read it.
+  void _notice(_Phone? phone, int id, NoticeKind kind) {
+    final list = phone?.notices ?? guestNotices;
+    list.insert(0, Notice(id, kind));
+    if (list.length > Notice.most) list.removeLast();
+    for (final p
+        in phone == null ? [for (final g in guests) g._phone] : [phone]) {
+      if (p.connected) p.told.add([...list]);
+    }
+  }
+
+  /// The paired phone's message `id`, whenever it was taken, found no
+  /// way, as a search that comes back minutes later does.
+  void noWay(int id) => _noWay(_pairedPhone, id);
+
+  void _noWay(_Phone? phone, int id) {
+    _searched.add(id);
+    _notice(phone, id, NoticeKind.noWay);
   }
 
   /// Each message ID taken, and its notify bit, as its Send's first byte
@@ -826,11 +846,14 @@ class FakeNode implements NodeLink {
       throw StateError('the link ended before the answer');
     });
     final why = giveBackBeforeAnswer;
-    if (why == null) return;
-    // Given back, and notified, before the write's answer reaches the
-    // phone, as Bluetooth may order them.
+    final noWayFirst = noWayBeforeAnswer;
+    if (why == null && !noWayFirst) return;
+    // Given back or told, and notified, before the write's answer reaches
+    // the phone, as Bluetooth may order them.
     giveBackBeforeAnswer = null;
-    giveBack(id, why);
+    noWayBeforeAnswer = false;
+    if (why != null) giveBack(id, why);
+    if (noWayFirst) noWay(id);
     await Future<void>.delayed(const Duration(milliseconds: 10));
   }
 
@@ -838,6 +861,11 @@ class FakeNode implements NodeLink {
   /// this, the notification coming before the write's answer; a test may
   /// set it.
   Why? giveBackBeforeAnswer;
+
+  /// The next message the paired phone writes is taken and its no way
+  /// told, the notification coming before the write's answer; a test may
+  /// set it.
+  bool noWayBeforeAnswer = false;
 
   /// The next message the paired phone writes is taken, and the link ends
   /// before the phone hears so; a test may set it.
@@ -912,7 +940,8 @@ class FakeNode implements NodeLink {
       _freeAfter(handOver);
     } else if (noWayFor(dst, p == this ? _textTo(payload)?.$2 : null)) {
       _freeAfter(handOver);
-      _after(handOver, () => _giveBack(phone, id, Duration.zero, Why.noWay));
+      final list = p == this ? phone : null;
+      _after(handOver, () => _noWay(list, id));
     } else if (busyEvery > 0 && _taken % busyEvery == 0) {
       _after(handOver, () => _giveBack(phone, id, givenBackWait, Why.busy));
       _freeAfter(handOver + givenBackWait);
@@ -935,7 +964,6 @@ class FakeNode implements NodeLink {
   _Phone _phoneOf(Object p) => p is FakeGuest ? p._phone : _pairedPhone;
 
   void _giveBack(_Phone phone, int id, Duration wait, Why why) {
-    if (why == Why.noWay) _searched.add(id);
     phone.givenBack = (id, now().add(wait), why);
     if (phone.connected) phone.given.add(_givenBackNow(phone));
   }
@@ -1951,8 +1979,8 @@ class _Phone {
   final given = StreamController<GivenBack?>.broadcast();
   final answer = StreamController<Answer?>.broadcast();
 
-  /// Notices, newest first: in RAM across a pairing's links, a guest's
-  /// for its link.
+  /// Notices, newest first, in RAM across a pairing's links; a guest's
+  /// link reads the guests' one list ([FakeNode.guestNotices]).
   final List<Notice> notices = [];
   final told = StreamController<List<Notice>>.broadcast();
 }
@@ -2002,7 +2030,7 @@ class FakeGuest implements NodeLink {
   Future<GivenBack?> readGivenBack() => _open(() => node._givenBackNow(_phone));
 
   @override
-  Future<List<Notice>> readNotices() => _open(() => [..._phone.notices]);
+  Future<List<Notice>> readNotices() => _open(() => [...node.guestNotices]);
 
   @override
   Future<InboxMessage?> readInbox() => _open(() {

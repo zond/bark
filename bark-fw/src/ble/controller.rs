@@ -10,7 +10,7 @@ use nrf_sdc::{self as sdc, SoftdeviceController};
 use static_cell::StaticCell;
 use trouble_host::prelude::*;
 
-use super::LINKS;
+use super::{ADV_SETS, LINKS};
 
 /// Link-layer buffers each way: the controller's default for transmit,
 /// three (`SDC_DEFAULT_TX_PACKET_COUNT`, `sdc.h`), and as many to receive.
@@ -19,9 +19,9 @@ const LL_BUFFERS: u8 = 3;
 /// packet (roadmap D119).
 const LL_PAYLOAD: u16 = ATT_MTU + 4;
 
-// The controller's memory for the peripheral links, one advertising set of
-// a legacy advertisement's 31 bytes and the default filter accept list of
-// 8, by the formulas of `sdc.h` (`SDC_MEM_PER_PERIPHERAL_LINK`,
+// The controller's memory for the peripheral links, the advertising sets,
+// each of a legacy advertisement's 31 bytes, and the default filter accept
+// list of 8, by the formulas of `sdc.h` (`SDC_MEM_PER_PERIPHERAL_LINK`,
 // `SDC_MEM_PERIPHERAL_LINKS_SHARED`, `SDC_MEM_PER_ADV_SET`, `SDC_MEM_FAL`),
 // which are upper bounds; the controller's own count is logged at boot.
 const LL_OVERHEAD: usize = 15;
@@ -32,7 +32,7 @@ const LINKS_SHARED: usize = 17;
 pub(super) const ADV_DATA: usize = 31;
 const ADV_SET: usize = (5184 + ADV_DATA * 18) / 10;
 const FAL: usize = 4 + 8 * 8;
-const SDC_MEM: usize = LINKS * PER_LINK + LINKS_SHARED + ADV_SET + FAL;
+const SDC_MEM: usize = LINKS * PER_LINK + LINKS_SHARED + ADV_SETS * ADV_SET + FAL;
 
 /// What the MPSL takes.
 pub struct MpslParts {
@@ -87,8 +87,9 @@ pub fn mpsl(
     MPSL.init(mpsl)
 }
 
-/// Build the controller: a peripheral that advertises, with the data
-/// length extension (roadmap D119).
+/// Build the controller: a peripheral that advertises, in two sets with
+/// the extended advertising commands (spec "Phone link", The guests'
+/// bits), with the data length extension (roadmap D119).
 pub fn controller(
     p: sdc::Peripherals<'static>,
     rng: Peri<'static, peripherals::RNG>,
@@ -100,12 +101,19 @@ pub fn controller(
     // controller's resolving list, and its run ends if a command of the
     // list fails; the controller takes them only with privacy (`sdc.h`,
     // `sdc_support_le_privacy`).
+    //
+    // The library with extended advertising is the one that is also
+    // central (`Cargo.toml`), which keeps memory for one central link
+    // unless told otherwise (`SDC_DEFAULT_CENTRAL_COUNT`, `sdc.h`): the node
+    // is never central, so none.
     let builder = sdc::Builder::new()?
-        .support_adv()
+        .support_ext_adv()
         .support_peripheral()
         .support_dle_peripheral()
         .support_le_privacy()
+        .central_count(0)?
         .peripheral_count(LINKS as u8)?
+        .adv_count(ADV_SETS as u8)?
         .buffer_cfg(LL_PAYLOAD, LL_PAYLOAD, LL_BUFFERS, LL_BUFFERS)?;
     let need = builder.required_memory()?;
     crate::boot::note(|f| f.controller = Some((need, SDC_MEM)));

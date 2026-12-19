@@ -179,6 +179,7 @@ String gpsReading(String reading, int age) => switch (gpsAgeMinutes(age)) {
 String stateLabel(Session s, Outgoing o) => switch (o) {
   OutText(arrivedAt: final a?) => arrivedLabel(a.toward),
   OutText(notFound: true) => tr.sentNotFound,
+  _ when o.noWay => tr.sentNoPath,
   _ => _stateLabel(s, o),
 };
 
@@ -196,7 +197,6 @@ String _stateLabel(Session s, Outgoing o) => switch (o.state) {
   // Given back, it always has a why.
   OutState.givenBack => switch (o.why!) {
     Why.noNeighbour => noNeighbourLabel(s),
-    Why.noWay => tr.sentNoPath,
     Why.busy => switch (s.sending.waitLeftS(o)) {
       0 => tr.sentBusyNow,
       final w => tr.sentBusyIn(clock(w)),
@@ -304,6 +304,7 @@ SentMark sentMarkOf(Outgoing o) => switch (o) {
   OutText(arrivedAt: Attempt(toward: Toward.there)) => SentMark.arrived,
   OutText(arrivedAt: Attempt(toward: Toward.home)) => SentMark.arrivedHome,
   OutText(notFound: true) => SentMark.notFound,
+  _ when o.noWay => SentMark.noPath,
   _ => _stateMarkOf(o),
 };
 
@@ -314,7 +315,6 @@ SentMark _stateMarkOf(Outgoing o) => switch (o.state) {
   // Given back, it always has a why.
   OutState.givenBack => switch (o.why!) {
     Why.noNeighbour => SentMark.noNeighbour,
-    Why.noWay => SentMark.noPath,
     Why.busy => SentMark.busy,
   },
   OutState.refused => SentMark.refused,
@@ -471,6 +471,7 @@ String partsLabel(Session s, List<OutText> outs) {
         (o) =>
             !o.arrived &&
             (o.notFound ||
+                o.noWay ||
                 o.state == OutState.givenBack ||
                 o.state == OutState.refused),
       )

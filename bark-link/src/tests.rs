@@ -53,13 +53,13 @@ proptest! {
     }
 
     #[test]
-    fn notices_round_trip(told in proptest::collection::vec((any::<u32>(), any::<bool>()), 0..=Notices::MAX)) {
+    fn notices_round_trip(told in proptest::collection::vec((any::<u32>(), 0usize..3), 0..=Notices::MAX)) {
         let mut n = Notices::EMPTY;
         let told: std::vec::Vec<_> = told
             .into_iter()
-            .map(|(id, arrived)| Notice {
+            .map(|(id, kind)| Notice {
                 msg_id: WireId(id),
-                kind: if arrived { NoticeKind::Arrived } else { NoticeKind::NotThere },
+                kind: [Kind::NoWay, Kind::Arrived, Kind::NotThere][kind],
             })
             .collect();
         for t in &told {
@@ -82,10 +82,10 @@ proptest! {
     }
 
     #[test]
-    fn confirm_and_given_back_round_trip(id: u32, wait_s: u16, why in 0u8..3) {
+    fn confirm_and_given_back_round_trip(id: u32, wait_s: u16, why in 0u8..2) {
         let c = Confirm(WireId(id));
         prop_assert_eq!(Confirm::decode(&c.encode()), Ok(c));
-        let why = [Why::Busy, Why::NoNeighbour, Why::NoWay][why as usize];
+        let why = [Why::Busy, Why::NoNeighbour][why as usize];
         let g = GivenBack { msg_id: WireId(id), wait_s, why };
         prop_assert_eq!(GivenBack::decode(&g.encode()), Ok(Some(g)));
     }
@@ -196,29 +196,49 @@ fn vectors() {
     };
     assert_eq!(given.encode(), [0x35, 0x7b, 0x60, 0x10, 0, 200, 0]);
 
-    // The message above arrived, after an older one was not there.
+    // The message above arrived, after an older one was not there and one
+    // older still found no way.
     let mut notices = Notices::EMPTY;
     assert_eq!(notices.encode(value_room(ATT_MTU)), []);
     notices.told(Notice {
+        msg_id: WireId(0x0a0b_0c0d),
+        kind: Kind::NoWay,
+    });
+    notices.told(Notice {
         msg_id: WireId(0x0102_0304),
-        kind: NoticeKind::NotThere,
+        kind: Kind::NotThere,
     });
     notices.told(Notice {
         msg_id: WireId(0x357b_6010),
-        kind: NoticeKind::Arrived,
+        kind: Kind::Arrived,
     });
     assert_eq!(
         notices.encode(value_room(ATT_MTU)),
-        [0x35, 0x7b, 0x60, 0x10, 13, 1, 2, 3, 4, 14]
+        [0x35, 0x7b, 0x60, 0x10, 13, 1, 2, 3, 4, 14, 0x0a, 0x0b, 0x0c, 0x0d, 0]
     );
-    for (why, code) in [(Why::NoNeighbour, 1), (Why::NoWay, 2)] {
-        let given = GivenBack {
-            msg_id: WireId(0x357b_6010),
-            wait_s: 0,
-            why,
-        };
-        assert_eq!(given.encode(), [0x35, 0x7b, 0x60, 0x10, 0, 0, code]);
-    }
+    let given = GivenBack {
+        msg_id: WireId(0x357b_6010),
+        wait_s: 0,
+        why: Why::NoNeighbour,
+    };
+    assert_eq!(given.encode(), [0x35, 0x7b, 0x60, 0x10, 0, 0, 1]);
+    // Why 2, no way before, is no why of Given back's: Notices tells it.
+    assert_eq!(
+        GivenBack::decode(&[0x35, 0x7b, 0x60, 0x10, 0, 0, 2]),
+        Err(Malformed::Value)
+    );
+
+    // The guests' bits: tag 0x25 alone, then the Service Data that carries
+    // them, after its length and AD type, 0x19 0x21.
+    let bits = GuestBits::of(0x25);
+    assert_eq!(bits.encode(), [0, 0, 0, 0, 0x20, 0, 0, 0]);
+    assert_eq!(
+        bits.service_data(),
+        [
+            0x44, 0x76, 0x9d, 0x55, 0xe3, 0x2e, 0x37, 0x95, 0x93, 0x48, 0xb8, 0xa1, 0x01, 0x10,
+            0xbc, 0x28, 0, 0, 0, 0, 0x20, 0, 0, 0
+        ]
+    );
 
     let node = Node {
         version: VERSION,
@@ -433,7 +453,7 @@ fn reads_ignore_what_a_later_version_appends() {
     let g = GivenBack {
         msg_id: WireId(1),
         wait_s: 2,
-        why: Why::NoWay,
+        why: Why::NoNeighbour,
     };
     let mut longer = [0xAA; GivenBack::LEN + 1];
     longer[..GivenBack::LEN].copy_from_slice(&g.encode());
@@ -507,7 +527,7 @@ fn versions_serve_each_other_when_each_meets_the_other_s_oldest() {
 fn notices_keep_the_newest_and_a_notification_the_newest_that_fit() {
     let notice = |i: u32| Notice {
         msg_id: WireId(i),
-        kind: NoticeKind::Arrived,
+        kind: Kind::Arrived,
     };
     let mut n = Notices::default();
     assert!(n.is_empty());
@@ -527,8 +547,43 @@ fn notices_keep_the_newest_and_a_notification_the_newest_that_fit() {
     assert_eq!(Notices::decode(&[0; 245]), Err(Malformed::Length));
     let mut b = [0, 0, 0, 1, 13];
     assert!(Notices::decode(&b).is_ok());
-    b[4] = 15;
-    assert_eq!(Notices::decode(&b), Err(Malformed::Value));
+    b[4] = 0;
+    assert!(Notices::decode(&b).is_ok());
+    for kind in [1, 2, 12, 15] {
+        b[4] = kind;
+        assert_eq!(Notices::decode(&b), Err(Malformed::Value));
+    }
+}
+
+/// The guests' bits: a tag's bit is the tag modulo 64, bit b mod 8 of
+/// byte b / 8; the Service Data is the public node's UUID, least
+/// significant byte first, then the bits, and another UUID's carries none
+/// (spec "Public nodes", The guests' bits).
+#[test]
+fn the_guests_bits() {
+    for tag in 0..=u8::MAX {
+        let b = usize::from(tag % 64);
+        let bytes = GuestBits::of(tag).encode();
+        for (i, &byte) in bytes.iter().enumerate() {
+            let want = if i == b / 8 { 1 << (b % 8) } else { 0 };
+            assert_eq!(byte, want, "tag {tag}");
+        }
+        assert!(GuestBits::of(tag).has(tag));
+        assert!(GuestBits::of(tag).has(tag.wrapping_add(64)));
+        assert!(!GuestBits::of(tag).has(tag.wrapping_add(1)));
+    }
+    let bits = GuestBits(GuestBits::of(3).0 | GuestBits::of(200).0);
+    assert_eq!(GuestBits::decode(bits.encode()), bits);
+    let data = bits.service_data();
+    assert_eq!(&data[..16], &le_bytes(uuid::PUBLIC_NODE));
+    assert_eq!(GuestBits::of_service_data(&data), Some(bits));
+    let mut longer = [0xAA; GuestBits::SERVICE_DATA_LEN + 1];
+    longer[..GuestBits::SERVICE_DATA_LEN].copy_from_slice(&data);
+    assert_eq!(GuestBits::of_service_data(&longer), Some(bits));
+    assert_eq!(GuestBits::of_service_data(&data[..23]), None);
+    let mut other = data;
+    other[..16].copy_from_slice(&le_bytes(uuid::SERVICE));
+    assert_eq!(GuestBits::of_service_data(&other), None);
 }
 
 #[test]

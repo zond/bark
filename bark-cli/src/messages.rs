@@ -6,7 +6,8 @@ use std::time::Duration;
 
 use bark_app_layer::card::{self, Card};
 use bark_link::Clock;
-use bark_proto::{NoticeKind, Why, WireId};
+use bark_link::{Kind, Why};
+use bark_proto::WireId;
 
 use crate::link::{id_text, Error, Result, Transport};
 use crate::person::{self, hex, Contact, Opened};
@@ -18,25 +19,27 @@ fn msg(id: WireId) -> String {
     format!("{:08x}", id.0)
 }
 
-/// The line for a message the node gave back, with why (spec "Sending",
-/// Given back). The tool keeps no message it sent, so it sends none again:
-/// the person does, after the wait for busy, once the node is ready for no
-/// neighbour, and for no way only as a new message.
+/// The line for a message the node gave back, which did not leave, with
+/// why (spec "Sending", Given back). The tool keeps no message it sent, so
+/// it sends none again: the person does, after the wait for busy, once the
+/// node is ready for no neighbour.
 fn given_back(g: &bark_link::GivenBack) -> String {
     let why = match g.why {
         Why::Busy => "busy",
         Why::NoNeighbour => "no-neighbour",
-        Why::NoWay => "no-way",
     };
     format!("given_back {} wait_s {} why {why}", msg(g.msg_id), g.wait_s)
 }
 
-/// The line for a notice of a message this phone sent (spec "Sending",
-/// Notices): it arrived at its node, or its node did not take it.
+/// The line for what became of a message this phone sent (spec "Sending",
+/// Notices): it arrived at its node, its node did not take it, or the
+/// network found no way to it, which the person may send again only as a
+/// new message.
 fn notice(n: &bark_link::Notice) -> String {
     let kind = match n.kind {
-        NoticeKind::Arrived => "arrived",
-        NoticeKind::NotThere => "not-there",
+        Kind::Arrived => "arrived",
+        Kind::NotThere => "not-there",
+        Kind::NoWay => "no-way",
     };
     format!("notice {} {kind}", msg(n.msg_id))
 }
@@ -59,7 +62,8 @@ pub fn send<T: Transport>(
     say: &mut dyn FnMut(String),
 ) -> Result<()> {
     let i = state.contact(to)?;
-    let (_, mut l) = phone::connect(t, state, sel, time, clock)?;
+    let owned = state.pick(sel).is_ok();
+    let (n, mut l) = phone::connect(t, state, sel, time, clock)?;
     let now_s = u64::from(clock.utc_s);
     let c = &state.contacts[i];
     let dst = c.destination(person::sent_of(now_s)).ok_or_else(|| {
@@ -84,6 +88,11 @@ pub fn send<T: Transport>(
                 sealed.len()
             )),
         })?;
+        // A guest knows its own among the guests' Notices by their IDs.
+        if !owned {
+            state.sent_as_guest(n.id, id);
+            state.save()?;
+        }
         say(format!(
             "sent {} to {:?} at {} sent {}",
             msg(id),
@@ -152,8 +161,9 @@ fn told(state: &State, id: WireId, o: &Opened) -> String {
 /// opens it and keeps what it says, then confirms it; as a guest, it
 /// keeps the ID of the last it kept from the node and writes it first
 /// (spec "Receiving", "Public nodes"). A line for each, one for a message
-/// the node gave back, and one for each notice of a message sent, newest
-/// first.
+/// the node gave back, and one for each entry of Notices of a message
+/// sent, newest first: as a guest, of those this tool sent there, as
+/// another guest's message may be the one given back or told of.
 pub fn inbox<T: Transport>(
     t: &mut T,
     state: &mut State,
@@ -163,11 +173,15 @@ pub fn inbox<T: Transport>(
 ) -> Result<Vec<String>> {
     let owned = state.pick(sel).is_ok();
     let (n, mut l) = phone::connect(t, state, sel, time, clock)?;
+    let mine = |id| owned || state.sent_here(n.id, id);
     let mut lines = Vec::new();
-    if let Some(g) = phone::given_back(&mut l)? {
+    if let Some(g) = phone::given_back(&mut l)?.filter(|g| mine(g.msg_id)) {
         lines.push(given_back(&g));
     }
-    lines.extend(phone::notices(&mut l)?.iter().map(|n| notice(&n)));
+    // A guest reads the guests' list, and keeps to its own messages.
+    let notices = phone::notices(&mut l)?;
+    let mine = notices.iter().filter(|e| mine(e.msg_id));
+    lines.extend(mine.map(|e| notice(&e)));
     let mut keep = |state: &mut State, id: WireId, payload: &[u8]| -> Result<()> {
         let State { me, contacts, .. } = &mut *state;
         let me = me.as_ref().expect("made as the link came up");
@@ -575,6 +589,15 @@ mod tests {
     #[test]
     fn a_message_given_back_shows_with_why() {
         let (mut radio, mut state) = at_node();
+        crate::phone::pair(
+            &mut radio,
+            &mut state,
+            &sel("01"),
+            SCAN_TIME,
+            Some(123_456),
+            CLOCK,
+        )
+        .unwrap();
         for (why, wait_s, text) in [
             (Why::Busy, 40, "given_back 00000042 wait_s 40 why busy"),
             (
@@ -582,7 +605,6 @@ mod tests {
                 0,
                 "given_back 00000042 wait_s 0 why no-neighbour",
             ),
-            (Why::NoWay, 0, "given_back 00000042 wait_s 0 why no-way"),
         ] {
             radio.nodes[0].borrow_mut().given_back = Some(bark_link::GivenBack {
                 msg_id: WireId(0x42),
@@ -609,19 +631,32 @@ mod tests {
         assert_eq!(lines, ["inbox empty"]);
     }
 
-    /// Each notice of a message sent shows, newest first, after the
-    /// message given back.
+    /// Each entry of Notices of a message sent shows, newest first, after
+    /// the message given back; a no way among them.
     #[test]
     fn notices_show_newest_first() {
         let (mut radio, mut state) = at_node();
+        crate::phone::pair(
+            &mut radio,
+            &mut state,
+            &sel("01"),
+            SCAN_TIME,
+            Some(123_456),
+            CLOCK,
+        )
+        .unwrap();
         {
             let mut n = radio.nodes[0].borrow_mut();
             n.given_back = Some(bark_link::GivenBack {
                 msg_id: WireId(0x42),
                 wait_s: 0,
-                why: Why::NoWay,
+                why: Why::NoNeighbour,
             });
-            for (id, kind) in [(0x41, NoticeKind::NotThere), (0x43, NoticeKind::Arrived)] {
+            for (id, kind) in [
+                (0x40, Kind::NoWay),
+                (0x41, Kind::NotThere),
+                (0x43, Kind::Arrived),
+            ] {
                 n.notices.told(bark_link::Notice {
                     msg_id: WireId(id),
                     kind,
@@ -632,9 +667,62 @@ mod tests {
         assert_eq!(
             lines,
             [
-                "given_back 00000042 wait_s 0 why no-way",
+                "given_back 00000042 wait_s 0 why no-neighbour",
                 "notice 00000043 arrived",
                 "notice 00000041 not-there",
+                "notice 00000040 no-way",
+            ]
+        );
+    }
+
+    /// A guest reads the guests' list and Given back, and shows only what
+    /// became of the messages it sent there, which it knows by their IDs.
+    #[test]
+    fn a_guest_shows_its_own_of_the_guests_notices() {
+        let (mut radio, mut state) = at_node();
+        let lines = sent_lines(
+            &mut radio,
+            &mut state,
+            &sel("01"),
+            "friend",
+            "hej",
+            SCAN_TIME,
+            CLOCK,
+        )
+        .unwrap();
+        let sent = radio.nodes[0].borrow().sent.clone();
+        let mine = bark_link::Send::decode(&sent[0]).unwrap().msg_id();
+        assert!(lines[0].starts_with(&format!("sent {}", msg(mine))));
+        // Another guest's message given back, of the same tag's bit.
+        radio.nodes[0].borrow_mut().given_back = Some(bark_link::GivenBack {
+            msg_id: WireId(0x41),
+            wait_s: 0,
+            why: Why::NoNeighbour,
+        });
+        let lines = inbox(&mut radio, &mut state, &sel("01"), SCAN_TIME, CLOCK).unwrap();
+        assert_eq!(lines, ["inbox empty"]);
+        {
+            let mut n = radio.nodes[0].borrow_mut();
+            n.given_back = Some(bark_link::GivenBack {
+                msg_id: mine,
+                wait_s: 40,
+                why: Why::Busy,
+            });
+            for (id, kind) in [
+                (mine, Kind::NoWay),
+                (WireId(0x41), Kind::Arrived),
+                (mine, Kind::Arrived),
+            ] {
+                n.notices.told(bark_link::Notice { msg_id: id, kind });
+            }
+        }
+        let lines = inbox(&mut radio, &mut state, &sel("01"), SCAN_TIME, CLOCK).unwrap();
+        assert_eq!(
+            lines,
+            [
+                format!("given_back {} wait_s 40 why busy", msg(mine)),
+                format!("notice {} arrived", msg(mine)),
+                format!("notice {} no-way", msg(mine)),
             ]
         );
     }

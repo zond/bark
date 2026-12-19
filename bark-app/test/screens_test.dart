@@ -1490,12 +1490,23 @@ void main() {
     await t.pump();
     await t.tap(find.byTooltip('Send'));
     await t.pumpAndSettle();
-    final o = app.session.file.outbox.single;
+    final o = app.session.file.outbox.single as OutText;
 
     Future<void> givenBack(Why why) async {
       o
         ..state = OutState.givenBack
-        ..why = why;
+        ..why = why
+        ..attempts.last.noWay = false;
+      app.session.dismissNotice();
+      await t.pump();
+    }
+
+    // Taken, then named by a no way (spec "Phone link", Sending, Notices).
+    Future<void> foundNoWay(OutText o) async {
+      o
+        ..state = OutState.taken
+        ..why = null
+        ..attempts.last.noWay = true;
       app.session.dismissNotice();
       await t.pump();
     }
@@ -1514,7 +1525,7 @@ void main() {
     expect(find.text('Cancel sending'), findsOneWidget);
     await t.tapAt(const Offset(10, 10));
     await t.pumpAndSettle();
-    await givenBack(Why.noWay);
+    await foundNoWay(o);
     expect(find.byTooltip(noWay), findsOneWidget);
     expect(find.text(noWay), findsOneWidget);
     expect(find.text('Cancel'), findsOneWidget);
@@ -1574,7 +1585,7 @@ void main() {
     expect(inSheet(find.text(lonelyHelp)), findsOneWidget);
     expect(inSheet(find.text('Send again')), findsNothing);
     expect(inSheet(find.text(noWayHelp)), findsOneWidget);
-    await givenBack(Why.noWay);
+    await foundNoWay(o);
     await t.tapAt(const Offset(10, 10));
     await t.pumpAndSettle();
 
@@ -1587,12 +1598,8 @@ void main() {
     expect(find.text('Send again'), findsNothing);
     expect(find.byTooltip('Waiting for a node'), findsOneWidget);
 
-    // Cancel removes one given back for no way.
-    again
-      ..state = OutState.givenBack
-      ..why = Why.noWay;
-    app.session.dismissNotice();
-    await t.pump();
+    // Cancel removes one that found no way.
+    await foundNoWay(again as OutText);
     await t.tap(find.text('Cancel'));
     await t.pumpAndSettle();
     expect(app.session.file.outbox, isEmpty);

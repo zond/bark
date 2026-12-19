@@ -8,6 +8,7 @@ use bark_app_layer::mailbox::Confirming;
 use bark_fw_logic::abandoned::Abandoned;
 use bark_fw_logic::ask::Mark;
 use bark_fw_logic::given_back::GivenBacks;
+use bark_fw_logic::guest_bits::Bits;
 use bark_fw_logic::link::Answer;
 use bark_fw_logic::notices::Notices;
 use bark_link::phones::RECORDS;
@@ -197,6 +198,14 @@ impl State {
         (0..LINKS).filter(move |&s| self.phones[s].live && self.phones[s].record == Some(i))
     }
 
+    /// The recipient tag each live link that is no paired phone's last
+    /// wrote, by its slot: the guests' links a guest's give-back may go to
+    /// (`GivenBacks::give_back`).
+    pub(super) fn guests(&self) -> [Option<u8>; LINKS] {
+        self.phones
+            .map(|p| p.tag.filter(|_| p.live && p.record.is_none()))
+    }
+
     /// A bit for each record whose phone is linked now.
     pub(super) fn linked(&self) -> u8 {
         (0..LINKS)
@@ -266,11 +275,20 @@ pub fn init() {
     });
 }
 
-/// What the notices told each phone, apart from [`LINK`] so that its
-/// 2 KB start as zero bytes rather than be built at [`init`]
-/// (`bark_fw_logic::notices`).
+/// What became of each pairing's messages and the guests', apart from
+/// [`LINK`] so that its 2 KB start as zero bytes rather than be built at
+/// [`init`] (`bark_fw_logic::notices`).
 pub(super) static NOTICES: Mutex<CriticalSectionRawMutex, RefCell<Notices>> =
     Mutex::new(RefCell::new(Notices::new()));
+
+/// The guests' bits (`bark_fw_logic::guest_bits`), raised by the node's
+/// loop (`node_side::raise`) and followed by the advertising; zero bytes,
+/// all down, at boot.
+pub(super) static GUEST_BITS: Mutex<CriticalSectionRawMutex, RefCell<Bits>> =
+    Mutex::new(RefCell::new(Bits::new()));
+/// Raised when a guests' bit is raised: the advertising looks at the bits
+/// again.
+pub(super) static BITS_RAISED: Signal<CriticalSectionRawMutex, ()> = Signal::new();
 
 /// The phone's request of the node, and the node's answer: taken, or
 /// not.

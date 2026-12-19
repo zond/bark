@@ -55,11 +55,15 @@ class Links extends ChangeNotifier {
   /// errand carries.
   final bool Function() fetchDue;
 
+  /// Time since the phone booted, sleep included ([AppModel.mono]).
+  final Duration Function() mono;
+
   Links({
     required this.session,
     required this.me,
     required this.installs,
     required this.now,
+    required this.mono,
     required this.updating,
     required this.sendFetch,
     required this.fetchDue,
@@ -709,6 +713,7 @@ class Links extends ChangeNotifier {
     missed: _missed,
     busy: !settled,
     toSend: session.sending.toSend || fetchDue(),
+    signalled: _signalled,
     scannedAt: _scanned,
     droppedAt: _dropped,
     heard: heard,
@@ -784,7 +789,13 @@ class Links extends ChangeNotifier {
           case Connect(:final node):
             await _connectFound(node);
           case Errand(:final node):
-            if (!await _connectPublic(node)) unserved = node.name;
+            final bySignal = s.signalled == node.name;
+            if (bySignal) _signalErrand = (node: node.name, at: mono());
+            // A signal's errand the node turns away, as it does while
+            // another guest's link is up, says nothing of whether the
+            // node is still of use: only an errand owed anyway counts.
+            final counts = !bySignal || errandOwed(s, node.name);
+            if (!await _connectPublic(node) && counts) unserved = node.name;
           case MoveHome(:final node):
             session.note(
               'Heard ${node.name}, ${node.rssi ?? '?'} dBm: moving to it',
@@ -860,7 +871,8 @@ class Links extends ChangeNotifier {
   /// ([countsMiss]), and a miss of the public node in use, which [ownGone]
   /// in a row give up: not heard so that it could be chosen
   /// ([missesGuest]), or its errand, `unserved` there, not served, as by a
-  /// node that advertises and never takes the link, or has another guest.
+  /// node that advertises and never takes the link, or has another guest;
+  /// an errand only a signal started is not counted ([_run]).
   void _roundDone(List<FoundNode> heard, Situation s, String? unserved) {
     _lastRound = heard;
     final missed = missesGuest(s) || (unserved != null && unserved == s.guest);
@@ -989,6 +1001,57 @@ class Links extends ChangeNotifier {
   bool get tappedGuest {
     final l = _linkNow;
     return l != null && l.guest && l.byTap;
+  }
+
+  /// The public node the search keeps as the guest's between errands,
+  /// while it runs: the one whose signal the phone watches for ([watched]).
+  String? get errandNode => searchOn && bluetoothOn ? nodes.guest : null;
+
+  /// The node [errandNode] names and its device, once a scan has heard it:
+  /// what the phone has its Bluetooth chip watch for (spec "Phone link",
+  /// Public nodes, The guests' bits).
+  ({String name, String device})? get watched {
+    final g = errandNode;
+    final d = g == null ? null : nodes[g]?.heard?.deviceId;
+    return d == null ? null : (name: g!, device: d);
+  }
+
+  /// How long after an errand a signal started a public node's signal
+  /// is passed over, whatever came of the errand: the 30 s a guest's link
+  /// lasts (spec "Phone link", Public nodes, The guests' bits). A bit
+  /// stays up 60 s after what raised it, and Android reports it about
+  /// once a second: without the pause the phone would link again at once
+  /// for what it has just read, or again and again to a node that turns
+  /// it away.
+  static const signalQuiet = Duration(seconds: 30);
+
+  /// The node signalled while its errand is due for it.
+  String? _signalled;
+
+  /// The node of the last errand a signal started, and when it began, on
+  /// the boot clock.
+  ({String node, Duration at})? _signalErrand;
+
+  /// The phone heard `device`, the node it uses as a guest, say that
+  /// something came for the person: an errand there at once, unless one
+  /// a signal started there began within [signalQuiet], or a link is up
+  /// or being made, whose read is yet to come. Completes once the errand
+  /// is done, which the caller holds the phone awake for.
+  Future<void> signalled(String device) async {
+    final w = watched;
+    if (w == null || w.device != device || _signalled != null) return;
+    if (session.connected || connecting) return;
+    final last = _signalErrand;
+    if (last != null && last.node == w.name && mono() - last.at < signalQuiet) {
+      return;
+    }
+    session.note('Signal from ${w.name}');
+    _signalled = w.name;
+    try {
+      await roundNow();
+    } finally {
+      _signalled = null;
+    }
   }
 
   /// The record of [guestNode], once an errand there has read it, for

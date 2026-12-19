@@ -28,8 +28,9 @@
          again without anyone opening the app. -->
     <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
     <!-- Holding the phone awake after the fetch rules' alarm wakes it,
-         until the fetch it calls for is written to the node, 30 s at
-         most. -->
+         until the fetch it calls for is written to the node, or after a
+         public node signals that something came, until the link that
+         reads it is done; a minute at most. -->
     <uses-permission android:name="android.permission.WAKE_LOCK" />
     <!-- Asking to be exempt from battery optimisation, which some phones
          need to keep the service running for hours. -->
@@ -106,6 +107,11 @@
              to this app alone. -->
         <receiver
             android:name=".WakeReceiver"
+            android:exported="false" />
+        <!-- The watch's reports (LinkService.watch), sent by the
+             Bluetooth stack to this app alone. -->
+        <receiver
+            android:name=".SignalReceiver"
             android:exported="false" />
         <!-- Don't delete the meta-data below.
              This is used by the Flutter tool to generate GeneratedPluginRegistrant.java -->
