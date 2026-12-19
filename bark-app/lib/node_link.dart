@@ -85,11 +85,15 @@ class NotPaired implements Exception, Spoken {
 abstract class NodeLink {
   Future<NodeInfo> readNode();
 
-  /// Subscribes to Status and Given back. The subscriptions are not kept
-  /// across connections, so this follows every connect.
+  /// Subscribes to Status, Given back and Notices. The subscriptions are
+  /// not kept across connections, so this follows every connect.
   Future<void> subscribe();
   Future<Status> readStatus();
   Future<GivenBack?> readGivenBack();
+
+  /// Notices: what became of the phone's messages lately told of, newest
+  /// first.
+  Future<List<Notice>> readNotices();
   Future<InboxMessage?> readInbox();
 
   /// Confirms the message `id` and the phone's before it; on a guest's
@@ -177,6 +181,7 @@ abstract class NodeLink {
 
   Stream<Status> get statusNotified;
   Stream<GivenBack?> get givenBackNotified;
+  Stream<List<Notice>> get noticesNotified;
   Stream<Answer?> get answerNotified;
 
   /// Completes when the connection ends, from either side.

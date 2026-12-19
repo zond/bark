@@ -246,6 +246,11 @@ class AppLocalizationsSv extends AppLocalizations {
   }
 
   @override
+  String sentPartsArrived(int arrived, int total) {
+    return '$arrived av $total framme';
+  }
+
+  @override
   String sentPartProblem(int part, String state) {
     return 'del $part: $state';
   }
@@ -259,7 +264,21 @@ class AppLocalizationsSv extends AppLocalizations {
 
   @override
   String get sentTakenHelp =>
-      'Noden har det och skickar det vidare. Nätet säger inte om det kommer fram: är mottagarens nod avstängd eller flyttad kanske det aldrig gör det. Det kommer tillbaka om ingen väg dit hittas.';
+      'Noden har det och skickar det vidare. Två bockar visar att det nått mottagarens nod. En bock betyder inte att det gått förlorat: det beskedet kommer inte alltid tillbaka. Det kommer tillbaka om ingen väg dit hittas.';
+
+  @override
+  String get sentArrived => 'framme vid mottagarens nod';
+
+  @override
+  String get sentArrivedHome => 'framme vid mottagarens hem';
+
+  @override
+  String get sentArrivedHelp =>
+      'Mottagarens nod tog emot det; deras telefon får det när den ansluter.';
+
+  @override
+  String get sentArrivedHomeHelp =>
+      'Mottagarens hem tog emot det; de får det nästa gång de hämtar sin post.';
 
   @override
   String get sentBusy => 'Nätet är upptaget';
@@ -274,7 +293,14 @@ class AppLocalizationsSv extends AppLocalizations {
 
   @override
   String get sentNoWayHelp =>
-      'Nätet hittade ingen väg till adressen: mottagarens nod kan vara avstängd, adressen inaktuell, eller noderna nära dig avskurna från resten. Skicka igen försöker en gång till, som ett nytt meddelande; Avbryt tar bort det.';
+      'Nätet hittade ingen väg till adressen: mottagarens nod kan vara avstängd, adressen inaktuell, eller noderna nära dig avskurna från resten. Skicka igen försöker en gång till; om det första kom fram ser de det bara en gång. Avbryt tar bort det.';
+
+  @override
+  String get sentNotPickedUp => 'inte upphämtat';
+
+  @override
+  String get sentNotPickedUpHelp =>
+      'Ett relä höll det i tio minuter utan att mottagarens nod tog emot det. Den kan vara avstängd, full eller någon annanstans, och ibland nådde meddelandet fram en annan väg. Skicka igen försöker en gång till.';
 
   @override
   String get sentRefusedHelp =>
@@ -792,6 +818,10 @@ class AppLocalizationsSv extends AppLocalizations {
   }
 
   @override
+  String get threadTheirAppOld =>
+      'Deras app är för gammal för att läsa dina meddelanden. Du kan skriva när de har uppdaterat den.';
+
+  @override
   String get name => 'Namn';
 
   @override
@@ -851,8 +881,7 @@ class AppLocalizationsSv extends AppLocalizations {
   String get threadSendAgain => 'Skicka igen';
 
   @override
-  String get threadTakenMark =>
-      'Skickat ut i nätet, som inte säger om det kommer fram';
+  String get threadTakenMark => 'Skickat ut i nätet';
 
   @override
   String threadReactionSeen(String name) {
@@ -899,6 +928,9 @@ class AppLocalizationsSv extends AppLocalizations {
   String sendNoAddress(String name) {
     return '$name har ingen adress än';
   }
+
+  @override
+  String get sendTheirAppOld => 'deras app är för gammal för att läsa det';
 
   @override
   String sendTooLong(int count, int max) {

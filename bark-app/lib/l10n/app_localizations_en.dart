@@ -238,6 +238,11 @@ class AppLocalizationsEn extends AppLocalizations {
   }
 
   @override
+  String sentPartsArrived(int arrived, int total) {
+    return '$arrived of $total arrived';
+  }
+
+  @override
   String sentPartProblem(int part, String state) {
     return 'part $part: $state';
   }
@@ -251,7 +256,21 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get sentTakenHelp =>
-      'The node has it and passes it on. The network does not say whether it arrives: if their node is off or has moved, it may never. It comes back if no way there is found.';
+      'The node has it and passes it on. Two checks show it reached their node. One check does not mean it is lost: that news does not always come back. It comes back if no way there is found.';
+
+  @override
+  String get sentArrived => 'arrived at their node';
+
+  @override
+  String get sentArrivedHome => 'arrived at their home';
+
+  @override
+  String get sentArrivedHelp =>
+      'Their node took it; their phone gets it when it connects.';
+
+  @override
+  String get sentArrivedHomeHelp =>
+      'Their home took it; they get it when they next get their mail.';
 
   @override
   String get sentBusy => 'The network is busy';
@@ -266,7 +285,14 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get sentNoWayHelp =>
-      'The network found no way to their address: their node may be off, their address old, or the nodes near you cut off from the rest. Send again tries once more, as a new message; Cancel removes it.';
+      'The network found no way to their address: their node may be off, their address old, or the nodes near you cut off from the rest. Send again tries once more; if the first arrived, they see it once. Cancel removes it.';
+
+  @override
+  String get sentNotPickedUp => 'not picked up';
+
+  @override
+  String get sentNotPickedUpHelp =>
+      'A relay kept it ten minutes and their node did not take it. It may be off, full or elsewhere, and now and then the message reached them another way. Send again tries once more.';
 
   @override
   String get sentRefusedHelp =>
@@ -778,6 +804,10 @@ class AppLocalizationsEn extends AppLocalizations {
   }
 
   @override
+  String get threadTheirAppOld =>
+      'Their app is too old to read your messages. You can write once they update.';
+
+  @override
   String get name => 'Name';
 
   @override
@@ -837,8 +867,7 @@ class AppLocalizationsEn extends AppLocalizations {
   String get threadSendAgain => 'Send again';
 
   @override
-  String get threadTakenMark =>
-      'Sent into the network, which does not say whether it arrives';
+  String get threadTakenMark => 'Sent into the network';
 
   @override
   String threadReactionSeen(String name) {
@@ -885,6 +914,9 @@ class AppLocalizationsEn extends AppLocalizations {
   String sendNoAddress(String name) {
     return '$name has no address yet';
   }
+
+  @override
+  String get sendTheirAppOld => 'their app is too old to read it';
 
   @override
   String sendTooLong(int count, int max) {

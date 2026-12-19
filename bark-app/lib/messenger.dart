@@ -95,36 +95,53 @@ class Messenger {
   /// one. The header names the node the person writes from, the one
   /// connected or the last, until `c` has answered a message that named
   /// it. Returns the payload and its `sent`.
+  ///
+  /// A text sent again, `attempt` above 0, keeps its `sent`, so a receiver
+  /// takes no address from it ([Contact.heard]): it carries the address
+  /// where it has the room, and never counts as having told it (spec
+  /// "Phone link", The payload, Sent again).
   Future<(Uint8List, int)> _seal(
     Contact c,
     Address dst,
     List<Record> records, {
     int? sent,
+    int attempt = 0,
   }) async {
+    _writable(c);
     final card = me.card;
     final here = me.nodeAddress;
     if (!c.hasMine && card.home == null && here == null) {
       throw BadPayload.said((w) => w.sendNoReturnAddress);
     }
     sent ??= await me.nextSent();
-    final withAddress = _withAddress(c);
-    final header = Header(
+    final all = [if (!c.hasMine) CardRecord(card.encode()), ...records];
+    Header header(bool withAddress) => Header(
       greater(me.identity, c.card.identity),
-      sent,
+      sent!,
       address: withAddress ? here : null,
+      attempt: attempt,
     );
-    if (withAddress) {
+    final overhead = c.hasMine ? boxOverhead : introOverhead;
+    final withAddress =
+        _withAddress(c) &&
+        (attempt == 0 ||
+            overhead + writePlain(header(true), all).length <= maxAppPayload);
+    if (withAddress && attempt == 0) {
       await contacts.put(c.copyWith(sentMine: here.toString()));
     }
     final to = recipientTag(sodium, c.card.identity, dst.id);
+    final plain = writePlain(header(withAddress), all);
     if (!c.hasMine) {
-      final plain = writePlain(header, [CardRecord(card.encode()), ...records]);
       return (sealIntro(sodium, c.card.identity, to, plain), sent);
     }
-    return (
-      sealBox(_pair(c.card.identity), to, writePlain(header, records)),
-      sent,
-    );
+    return (sealBox(_pair(c.card.identity), to, plain), sent);
+  }
+
+  /// Throws [BadPayload] for a contact whose card says their app reads
+  /// only older payload versions than this app writes (spec "Phone link",
+  /// The payload, Forms).
+  void _writable(Contact c) {
+    if (!c.readsOurs) throw BadPayload.said((w) => w.sendTheirAppOld);
   }
 
   /// Whether the header names the node the person writes from: until `c`
@@ -169,16 +186,13 @@ class Messenger {
   }
 
   /// `parts` of a text sealed to `c` at `toward`, each with its own
-  /// `sent`, in a row; the first names the IDs it is sent again in place
-  /// of, `replaced`, and the reaction `was` the old text's.
+  /// `sent`, in a row.
   Future<List<OutText>> _text(
     Contact c,
     String text,
     Toward toward,
-    List<String> parts, {
-    List<int> replaced = const [],
-    OutText? was,
-  }) async {
+    List<String> parts,
+  ) async {
     final n = parts.length;
     final first = await me.nextSents(n);
     final dst = c.addressOf(toward);
@@ -196,34 +210,54 @@ class Messenger {
           toward: toward,
           part: i + 1,
           of: n,
-          replaced: i == 0 ? replaced : const [],
-          reaction: was?.reaction,
-          reactionSent: was?.reactionSent ?? 0,
         ),
     ];
   }
 
   /// Sends the text whose parts are `outs` again, on the person's word,
-  /// after its search found no way, to `c` where a new text goes now:
-  /// whole, as a new text with new `sent`, at the end of the thread, as
-  /// the relays that searched keep their records of each part's ID (spec
-  /// "Phone link", Given back). A receiver that had it shows both. The
-  /// reaction on it stays; one they give the old text later names a
-  /// `sent` the phone no longer has, and is dropped.
+  /// after a part's search found no way or it was not picked up, to `c`
+  /// where a new text goes now: the parts not known to have arrived, each
+  /// with its `sent` and words and one attempt above the text's highest,
+  /// so the network sees new messages, as the relays that searched keep
+  /// their records of the old IDs; a receiver that had one shows it once
+  /// (spec "Phone link", The payload, Sent again). The parts keep their
+  /// place in the thread and their reaction.
   Future<void> sendAgain(Contact c, List<OutText> outs) async {
     final toward = c.toward(now());
     if (toward == null) throw BadPayload.said((w) => w.sendNoAddress(c.name));
-    final text = outs.map((o) => o.body).join();
-    final parts = _checked(c, text);
-    final again = await session.sending.sendAgain(
-      outs,
-      (replaced) =>
-          _text(c, text, toward, parts, replaced: replaced, was: outs.first),
-    );
-    if (again) {
+    _writable(c);
+    final attempt = highestAttempt(outs) + 1;
+    final dst = c.addressOf(toward);
+    final again = await session.sending.sendAgain(outs, (old) async {
+      return [
+        for (final o in old)
+          OutText(
+            dst,
+            (await _seal(
+              c,
+              dst,
+              [TextRecord(o.body, o.part, o.of)],
+              sent: o.sent,
+              attempt: attempt,
+            )).$1,
+            at: o.at,
+            to: c.key,
+            sent: o.sent,
+            body: o.body,
+            toward: toward,
+            part: o.part,
+            of: o.of,
+            reaction: o.reaction,
+            reactionSent: o.reactionSent,
+            attempt: attempt,
+            earlier: o.attempts,
+          ),
+      ];
+    });
+    if (again.isNotEmpty) {
       session.note(
-        'Send ${outs.map((o) => msgIdHex(o.id)).join(', ')}: sent again as '
-        'a new text',
+        'Send ${again.map((o) => msgIdHex(o.id)).join(', ')}: sent again, '
+        'attempt $attempt',
       );
     }
   }
@@ -265,6 +299,7 @@ class Messenger {
   /// person one to answer to, unless `c` holds their card ([_seal]).
   bool canSendCard(Contact c) =>
       c.toward(now()) != null &&
+      c.readsOurs &&
       (c.hasMine || me.card.home != null || me.nodeAddress != null);
 
   /// Sends the person's card to `c`.
@@ -447,7 +482,8 @@ class Messenger {
   /// Takes a boxed payload or an introduction, once: one taken already is
   /// dropped; one that opens for nobody here is kept to try again when a
   /// card comes ([_tryUnopened]). Its hash is kept only once what it
-  /// changed is saved ([MessageFile.take]). Whether it was new.
+  /// changed is saved ([MessageFile.take]). Whether it was new: neither
+  /// taken already nor a text shown already ([_records]).
   Future<bool> _take(
     InboxMessage m,
     List<int> p, {
@@ -456,19 +492,20 @@ class Messenger {
     final file = session.file;
     final h = takenHash(sodium, p);
     if (file.taken.contains(h)) return false;
-    if (!await _open(m, p, mailbox: mailbox)) {
+    final fresh = await _open(m, p, mailbox: mailbox);
+    if (fresh == null) {
       await session.receiving.keepUnopened(
         Received(m.msgId, p, now(), mailbox: mailbox),
       );
     }
     await file.take(h);
-    return true;
+    return fresh ?? true;
   }
 
   /// Opens a boxed payload or an introduction and keeps what it says,
-  /// unless a rule of the payload drops it; false if it opens for nobody
-  /// here.
-  Future<bool> _open(
+  /// unless a rule of the payload drops it; null if it opens for nobody
+  /// here, else whether it was new ([_records]).
+  Future<bool?> _open(
     InboxMessage m,
     List<int> p, {
     required bool mailbox,
@@ -483,21 +520,19 @@ class Messenger {
           } on BadPayload {
             continue;
           }
-          await _boxed(m, them, c, plain, mailbox);
-          return true;
+          return _boxed(m, them, c, plain, mailbox);
         }
-        return false;
+        return null;
       case Form.introduction:
         final Uint8List plain;
         try {
           plain = openIntro(sodium, me.keys, p);
         } on BadPayload {
-          return false;
+          return null;
         }
-        await _intro(m, plain, mailbox);
-        return true;
+        return _intro(m, plain, mailbox);
       case _:
-        return false;
+        return null;
     }
   }
 
@@ -510,13 +545,12 @@ class Messenger {
   Future<void> _tryUnopened() async {
     final file = session.file;
     for (final u in [...file.received.where((r) => r.from == null)]) {
-      if (!await _open(
+      final opened = await _open(
         InboxMessage(u.id, u.payload),
         u.payload,
         mailbox: u.mailbox,
-      )) {
-        continue;
-      }
+      );
+      if (opened == null) continue;
       file.received.remove(u);
       session.changed();
       await file.save(forgotten: [u]);
@@ -563,8 +597,8 @@ class Messenger {
 
   /// A boxed payload opened, from `c`, or from the person if null: what
   /// it says is kept, unless it is malformed or the person's own come
-  /// back.
-  Future<void> _boxed(
+  /// back. Whether it was new ([_records]).
+  Future<bool> _boxed(
     InboxMessage m,
     Uint8List them,
     Contact? c,
@@ -576,10 +610,10 @@ class Messenger {
     try {
       (h, rs) = readPlain(plain);
     } on BadPayload {
-      return;
+      return true;
     }
     // A message of the person's own, sent back to them.
-    if (h.greater != greater(them, me.identity)) return;
+    if (h.greater != greater(them, me.identity)) return true;
     if (c != null) {
       await contacts.put(
         c
@@ -587,12 +621,12 @@ class Messenger {
             .heard(h.sent, h.address, now()),
       );
     }
-    await _records(m, hex(them), h, rs, mailbox);
+    return _records(m, hex(them), h, rs, mailbox);
   }
 
   /// An introduction opened: what it says is kept, unless it is malformed
-  /// or the person's own come back.
-  Future<void> _intro(InboxMessage m, Uint8List plain, bool mailbox) async {
+  /// or the person's own come back. Whether it was new ([_records]).
+  Future<bool> _intro(InboxMessage m, Uint8List plain, bool mailbox) async {
     final Header h;
     final List<Record> rs;
     final PersonCard card;
@@ -600,16 +634,16 @@ class Messenger {
       (h, rs) = readPlain(plain);
       card = PersonCard.decode((rs.first as CardRecord).card);
     } catch (_) {
-      return;
+      return true;
     }
-    if (h.greater != greater(card.identity, me.identity)) return;
+    if (h.greater != greater(card.identity, me.identity)) return true;
     final known = contacts.byKey(card.key);
     if (known != null && known.verified) {
       // A first message of theirs that a box overtook on the way, or
       // anyone's who holds both cards: its text is kept, marked, but it
       // changes nothing a box has proven, so a forger can only add
       // marked texts.
-      await _records(
+      return _records(
         m,
         card.key,
         h,
@@ -617,17 +651,21 @@ class Messenger {
         mailbox,
         intro: true,
       );
-      return;
     }
     await contacts.put(
       (known ?? Contact(card, '', cameByMessage: true))
           .withCard(card, now())
           .heard(h.sent, h.address, now()),
     );
-    await _records(m, card.key, h, rs.skip(1), mailbox, intro: true);
+    return _records(m, card.key, h, rs.skip(1), mailbox, intro: true);
   }
 
-  Future<void> _records(
+  /// Keeps what the records `rs` from `from` say. A text or part shown
+  /// already, of the same `sent`, part and words, is a copy sent again
+  /// ([Header.attempt]): taken, neither shown nor told of (spec "Phone
+  /// link", The payload). Whether the message was new: false for such a
+  /// copy alone.
+  Future<bool> _records(
     InboxMessage m,
     String from,
     Header h,
@@ -635,8 +673,15 @@ class Messenger {
     bool mailbox, {
     bool intro = false,
   }) async {
+    var fresh = true;
     for (final r in rs) {
       switch (r) {
+        case TextRecord() when _shown(from, h.sent, r):
+          session.note(
+            'Inbox ${msgIdHex(m.msgId)}: a text shown already, attempt '
+            '${h.attempt}',
+          );
+          fresh = false;
         case TextRecord(:final text, :final part, :final of):
           // A new text brings an archived conversation back before it is
           // told, so the person finds it where the notification leads.
@@ -675,7 +720,19 @@ class Messenger {
           }
       }
     }
+    return fresh;
   }
+
+  /// Whether the text record `r`, sent by `from` at `sent`, is shown
+  /// already: a part of the same number and count, with the same words.
+  bool _shown(String from, int sent, TextRecord r) => session.file.received.any(
+    (x) =>
+        x.from == from &&
+        x.sent == sent &&
+        x.part == r.part &&
+        x.of == r.of &&
+        x.body == r.text,
+  );
 
   /// A card in a message: the sender's own replaces their card unless it
   /// is older; another's is a new contact, unless it is known.

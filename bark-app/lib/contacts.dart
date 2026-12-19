@@ -156,6 +156,11 @@ class Contact {
 
   String get key => card.key;
 
+  /// Their app reads the payload version this app writes, as their card
+  /// says; else the app does not write to them until a newer card says so
+  /// (spec "Phone link", The payload, Forms).
+  bool get readsOurs => card.reads >= formatVersion;
+
   Contact copyWith({
     PersonCard? card,
     String? name,

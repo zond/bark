@@ -9,7 +9,7 @@ import 'dart:typed_data';
 import 'l10n.dart';
 
 /// The link version this app speaks.
-const int linkVersion = 4;
+const int linkVersion = 5;
 
 /// The oldest node link version this app still serves (spec "Phone link",
 /// Versions): its own, as no node of another is kept (roadmap D188).
@@ -64,6 +64,9 @@ class Uuids {
   /// The paired phone's alone.
   static const ask = '28bc0010-a1b8-4893-9537-2ee3559d7644';
   static const phones = '28bc0011-a1b8-4893-9537-2ee3559d7644';
+
+  /// Any phone's, as Given back.
+  static const notices = '28bc0012-a1b8-4893-9537-2ee3559d7644';
 
   /// What a public node advertises in place of [service], which no
   /// attribute has (spec "Phone link", Public).
@@ -511,10 +514,11 @@ class Status {
   }
 }
 
-/// Send, write.
-Uint8List encodeSend(Address dst, List<int> payload) {
+/// Send, write: with `ask`, the message asks for notices of what became
+/// of it (spec "Phone link", Sending, Notices).
+Uint8List encodeSend(Address dst, List<int> payload, {required bool ask}) {
   if (payload.length > maxPayload) throw const Malformed('payload');
-  return Uint8List.fromList([...dst.encode(), ...payload]);
+  return Uint8List.fromList([if (ask) 1 else 0, ...dst.encode(), ...payload]);
 }
 
 /// Inbox, read: the oldest message, or null when the inbox is empty. The
@@ -573,6 +577,53 @@ class GivenBack {
     }
     return GivenBack(_u32(b, 0), _u16(b, 4), Why.values[b[6]]);
   }
+}
+
+/// What a notice tells of a message, by its kind on the air (spec
+/// "Notices").
+enum NoticeKind {
+  /// The node it is addressed to took it.
+  arrived(13),
+
+  /// The relay that held it for its node dropped it after the delivery
+  /// TTL, ten minutes, in which the node did not take it.
+  notThere(14);
+
+  final int code;
+  const NoticeKind(this.code);
+}
+
+/// One entry of Notices: a message of this phone's, and what became of
+/// it.
+class Notice {
+  static const len = 4 + 1;
+  final int msgId;
+  final NoticeKind kind;
+  const Notice(this.msgId, this.kind);
+
+  /// The most entries Notices holds: those a notification carries at the
+  /// MTU of 247, less the 3 bytes of its header.
+  static const most = (attMtu - 3) ~/ len;
+
+  /// Notices, read and notify: the entries, newest first, none when
+  /// empty.
+  static List<Notice> decode(List<int> b) {
+    if (b.length % len != 0 || b.length > most * len) {
+      throw const Malformed('Notices');
+    }
+    return [
+      for (var at = 0; at < b.length; at += len)
+        Notice(
+          _u32(b, at),
+          NoticeKind.values.where((k) => k.code == b[at + 4]).firstOrNull ??
+              (throw const Malformed('Notices')),
+        ),
+    ];
+  }
+
+  static Uint8List encode(List<Notice> ns) => Uint8List.fromList([
+    for (final n in ns) ...[..._be32(n.msgId), n.kind.code],
+  ]);
 }
 
 /// The UTC offsets in use, minutes: UTC−12:00 to UTC+14:00.

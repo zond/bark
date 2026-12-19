@@ -5,6 +5,7 @@
 
 import 'dart:typed_data';
 
+import 'app_layer.dart' show maxAttempt;
 import 'link.dart';
 
 enum OutState {
@@ -73,6 +74,11 @@ sealed class Outgoing {
   /// Given back because its search found no way: it waits for the person.
   bool get noWay => state == OutState.givenBack && why == Why.noWay;
 
+  /// Whether it asks for notices of what became of it: a text a person
+  /// writes does; a fetch, a reaction, a card or a home does not (spec
+  /// "Phone link", Sending, Notices).
+  bool get asks => false;
+
   /// Leaves the given-back state to be offered to the node again.
   void requeue() {
     state = OutState.queued;
@@ -118,7 +124,7 @@ sealed class Outgoing {
       if (why case final w?) 'why': w.name,
       'retryAt': retryAt?.toIso8601String(),
       'error': error,
-      if (t != null && t.replaced.isNotEmpty) 'replaced': t.replaced,
+      if (t != null) 'attempts': [for (final a in t.attempts) a.toJson()],
     };
   }
 
@@ -147,8 +153,10 @@ sealed class Outgoing {
         of: j['of'] as int,
         reaction: j['reaction'] as String?,
         reactionSent: j['reactionSent'] as int,
-        // Written only when it replaced any.
-        replaced: [for (final i in j['replaced'] as List? ?? []) i as int],
+        attempts: [
+          for (final a in j['attempts'] as List)
+            Attempt.fromJson(a as Map<String, dynamic>),
+        ],
         state: state,
         why: why,
       ),
@@ -244,11 +252,14 @@ class OutText extends ToContact {
   String? reaction;
   int reactionSent;
 
-  /// The IDs of the parts of a text this one's text was sent again in
-  /// place of (`Messenger.sendAgain`): one may yet come back, and is no
-  /// stranger's.
-  final List<int> replaced;
+  /// Each time this part was sent, the first first; the last is this
+  /// message, its payload and ID. A part sent again keeps its `sent` and
+  /// words, so its earlier attempts may yet be told of (spec "Phone
+  /// link", The payload, Sent again).
+  final List<Attempt> attempts;
 
+  /// `earlier` are the attempts before this one, which is `attempt`; or
+  /// with `attempts`, as stored, all of them, the last this message's.
   OutText(
     super.dst,
     super.payload, {
@@ -261,10 +272,21 @@ class OutText extends ToContact {
     this.of = 1,
     this.reaction,
     this.reactionSent = 0,
-    this.replaced = const [],
+    int attempt = 0,
+    List<Attempt> earlier = const [],
+    List<Attempt>? attempts,
     super.state,
     super.why,
-  });
+  }) : attempts = attempts ?? [...earlier] {
+    if (attempts == null) {
+      this.attempts.add(Attempt(attempt, id, toward));
+    } else if (attempts.isEmpty || attempts.last.id != id) {
+      throw const FormatException('a text whose last attempt is not its own');
+    }
+  }
+
+  @override
+  bool get asks => true;
 
   @override
   String get kind => 'text';
@@ -274,6 +296,58 @@ class OutText extends ToContact {
 
   /// The `sent` of its text's first part, which names the text.
   int get first => sent - part + 1;
+
+  /// The attempt of this message, the newest.
+  int get attempt => attempts.last.number;
+
+  /// An arrived notice named one of its attempts: it reached the node it
+  /// was addressed to. The mark stays, whatever comes after.
+  Attempt? get arrivedAt => attempts.where((a) => a.arrived).firstOrNull;
+  bool get arrived => arrivedAt != null;
+
+  /// A not-there notice named its newest attempt and none has arrived:
+  /// the relay that held it dropped it after ten minutes in which their
+  /// node did not take it.
+  bool get notPickedUp => attempts.last.notThere && !arrived;
+}
+
+/// One time a part of a text was sent: its attempt, its message ID, where
+/// it went, and what notices told of it.
+class Attempt {
+  /// 0 when first sent, up to `maxAttempt`.
+  final int number;
+  final int id;
+  final Toward toward;
+
+  /// An arrived notice named it.
+  bool arrived;
+
+  /// A not-there notice named it.
+  bool notThere;
+
+  Attempt(
+    this.number,
+    this.id,
+    this.toward, {
+    this.arrived = false,
+    this.notThere = false,
+  });
+
+  Map<String, dynamic> toJson() => {
+    'attempt': number,
+    'id': id,
+    'toward': toward.name,
+    'arrived': arrived,
+    'notThere': notThere,
+  };
+
+  static Attempt fromJson(Map<String, dynamic> j) => Attempt(
+    j['attempt'] as int,
+    j['id'] as int,
+    Toward.values.byName(j['toward'] as String),
+    arrived: j['arrived'] as bool,
+    notThere: j['notThere'] as bool,
+  );
 }
 
 /// The person's reaction to a received text.
@@ -370,3 +444,25 @@ class OutFetch extends Outgoing {
   @override
   String get text => 'Fetch from your mailbox';
 }
+
+/// The highest attempt among a text's `parts`.
+int highestAttempt(List<OutText> parts) =>
+    parts.map((o) => o.attempt).reduce((a, b) => a > b ? a : b);
+
+/// Whether every part of the text of `parts` has arrived (spec "Phone
+/// link", Sending, Notices): a part cancelled has not.
+bool allArrived(List<OutText> parts) =>
+    parts.length == parts.first.of && parts.every((o) => o.arrived);
+
+/// Whether the text of `parts` waits for the person: a part not arrived
+/// was given back for no way or not picked up, and none is being handed
+/// over.
+bool waitsForPerson(List<OutText> parts) =>
+    parts.any((o) => !o.arrived && (o.noWay || o.notPickedUp)) &&
+    !parts.any((o) => o.state == OutState.writing);
+
+/// Whether Send again is offered for the text of `parts`: it waits for the
+/// person, and its highest attempt is below the highest the payload holds
+/// (spec "Phone link", The payload, Sent again).
+bool mayResend(List<OutText> parts) =>
+    waitsForPerson(parts) && highestAttempt(parts) < maxAttempt;
