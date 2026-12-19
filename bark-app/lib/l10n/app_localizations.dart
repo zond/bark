@@ -529,7 +529,7 @@ abstract class AppLocalizations {
   /// No description provided for @sentArrivedHomeHelp.
   ///
   /// In en, this message translates to:
-  /// **'Received by their home'**
+  /// **'Received by home'**
   String get sentArrivedHomeHelp;
 
   /// No description provided for @sentBusy.

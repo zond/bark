@@ -269,7 +269,7 @@ class AppLocalizationsEn extends AppLocalizations {
       'Their node took it; their phone gets it when it connects.';
 
   @override
-  String get sentArrivedHomeHelp => 'Received by their home';
+  String get sentArrivedHomeHelp => 'Received by home';
 
   @override
   String get sentBusy => 'The network is busy';

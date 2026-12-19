@@ -154,7 +154,7 @@
   },
   "sentArrivedHome": "arrived at their home",
   "sentArrivedHelp": "Their node took it; their phone gets it when it connects.",
-  "sentArrivedHomeHelp": "Received by their home",
+  "sentArrivedHomeHelp": "Received by home",
   "sentBusy": "The network is busy",
   "sentBusyHelp": "The network gave it back for now. The app sends it again by itself once the wait is over.",
   "sentNoNeighbourHelp": "The node hears no other node now. The app sends it again by itself once it does.",
