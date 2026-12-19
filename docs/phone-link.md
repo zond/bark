@@ -287,11 +287,12 @@ notices (Notices, below).
 
 The value is that phone's own. The node's record of a message keeps a
 tag that names its sender ([message records](protocol.md#message-records)).
-Each pairing has a tag of its own, which lasts until its record changes
-hands. A guest's message has one of 64 tags, which says the bit of the
-guest's recipient tag ([public nodes](#public-nodes), The guests' bits),
-as the link wrote it to Recipient; a message from a link that is no
-paired phone's and has written none is told to no one. A message whose
+Each pairing has a tag of its own, drawn from 3 to 191, which lasts
+until its record changes hands. A guest's message has one of the 64 tags
+from 192: 192 and the bit of the guest's recipient tag
+([public nodes](#public-nodes), The guests' bits), as the link last
+wrote it to Recipient; a message from a link that is no paired phone's
+and has written none is told to no one. A message whose
 pairing has ended since it was taken, or a guest's whose link has, is
 given back to no one; one given back while another guest of the same bit
 is linked goes to that link, whose app does not know its ID and ignores
@@ -310,14 +311,12 @@ bound and 1 s more. The
 message a node keeps across such a reboot, its application's own not yet
 taken, it offers again itself when it is given back busy or for no
 neighbour, and tells the phone that sent it only of no way (Notices,
-below); no other phone takes its tag until the next reboot. Where the
-pairings' tags were not kept, it goes as no pairing's. A message whose
+below); no pairing draws its tag until the next reboot. Where the
+pairings' tags were not kept, it is told to no one. A message whose
 give-back its app never reads stays with the app as taken.
 
 The app finds the message by its ID among those it sent, computing each
-one's as the node does, tells the person why,
-
-and offers the message again by itself, asking for the turn as for any
+one's as the node does, tells the person why, and offers the message again by itself, asking for the turn as for any
 message (Turns, above): after busy once the wait is over, after no
 neighbour once Status says ready or counts a neighbour heard. The person
 may give up a message given back.
@@ -329,12 +328,12 @@ node puts a message's ID and a kind first in it, and notifies it:
 |---|---|---|
 | 13 | arrived | an arrived notice names the message ([notices](protocol.md#notices)); the kind is the notice's on the air |
 | 14 | not there | a not-there notice names it; the same |
-| 0 | no way | the message is given back to the application, no way ([addresses](protocol.md#addresses)), whether or not its notify bit is set |
+| 0, which no notice on the air has | no way | the message is given back to the application, no way ([addresses](protocol.md#addresses)), whether or not its notify bit is set |
 
 Each pairing has a list of its own, by the tag that names a message's
-sender (Given back, above), and the guests have one between them: what
-became of a message whose tag is no pairing's and not the node's own
-goes there. A link reads its pairing's list; a link that is no paired
+sender (Given back, above), and the guests have one between them, for
+the messages with a guest's tag. What became of any other message, an
+ended pairing's or one with no sender kept, is told to no one. A link reads its pairing's list; a link that is no paired
 phone's reads the guests', whole, and its app knows its own messages by
 their IDs and ignores the rest. A guest's link lasts 30 s
 ([public nodes](#public-nodes)) and most notices come later: an entry
@@ -377,11 +376,18 @@ is answered 0x13, a field the node does not take
   as a message with another ID, as the relays that searched keep the old
   one ([message records](protocol.md#message-records);
   [the payload](#the-payload), Sent again; roadmap D244). An entry for an
-  attempt already sent again changes nothing shown. A message that is no
-  text, given back for no way, is not sent again. Otherwise it shows the text as
+  attempt already sent again changes nothing shown. Otherwise it shows the text as
   sent, never as lost: notices are sometimes lost
   ([notices](protocol.md#notices), Losses), and a text without a mark
   has most often arrived (roadmap D316).
+- **No way for what is no text.** A reaction, a card or a home's setting
+  named by a no way is not sent again, and the app tells the person; a
+  fetch's goes to the fetch's own rules ([mailbox](#mailbox), When the
+  app fetches).
+- **Once.** A list is read whole at every link, so the app acts on an
+  entry only the first time it sees that kind for that ID, and keeps one
+  that names a message whose Send the node has not yet answered until it
+  has.
 - **What it keeps.** For each part of a text: its attempt, the message ID
   of each attempt sent, and which kinds have named each (`bark.json`,
   version 7).
@@ -680,18 +686,19 @@ On a public node:
 **The guests' bits.** A guest's phone is seldom linked, and learns that
 something came for it from the node's second advertisement. A public
 node keeps 64 bits, one for each recipient tag modulo 64. A bit goes
-up as the ring takes an item with a tag of that bit
+up once the ring has written an item with a tag of that bit
 ([receiving](#receiving)), whoever's the tag is, and as the guests' list
 takes an entry for a message a guest of that bit sent
 ([sending](#sending), Notices). It comes down 60 s after the last of
 these; nothing else lowers it, and a reboot clears all. While a bit
-is up and the node advertises ([finding the node](#finding-the-node)),
-it sends, at the same interval and from the same address, a second
-advertisement, not connectable and not scannable:
+is up and the node, public, advertises
+([finding the node](#finding-the-node)), it sends, at the same interval
+and from the same address, a second advertisement, a legacy one, not
+connectable and not scannable (ADV_NONCONN_IND, Vol 6 Part B §2.3.1.3):
 
 | | |
 |---|---|
-| Service Data, 128-bit UUID (AD type 0x21) | the public node's UUID, then the 64 bits in 8 bytes: the bit of tag t is bit t mod 8, counted from the least significant, of byte (t mod 64) / 8 |
+| Service Data, 128-bit UUID (AD type 0x21) | the public node's UUID, least significant byte first as in the UUID list, then the 64 bits in 8 bytes: with b = t mod 64, the bit of tag t is bit b mod 8, counted from the least significant, of byte b / 8, counted from 0 after the UUID. Tag 0x25 alone: `00 00 00 00 20 00 00 00` |
 
 With no bit up it is not sent, and a phone that does not know it finds
 and uses the node as before. A guest's app has its phone report that
