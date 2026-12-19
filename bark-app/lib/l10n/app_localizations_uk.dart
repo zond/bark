@@ -972,7 +972,7 @@ class AppLocalizationsUk extends AppLocalizations {
 
   @override
   String sendTextNotFound(String name) {
-    return 'Контакт $name не знайдено: ваше повідомлення не дійшло.';
+    return 'Ваше повідомлення не знайшло контакт $name.';
   }
 
   @override

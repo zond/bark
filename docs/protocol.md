@@ -2726,7 +2726,7 @@ radio range can forge any frame, within its duty cycle:
 - refuse in a relay's name and ban it for up to 89 min ([bans](#bans));
 - take a message in a relay's name, and the message is lost;
 - send a notice of a message it heard, and the sender's app shows the
-  message arrived, or was not picked up ([notices](#notices));
+  message arrived, or its recipient not found ([notices](#notices));
 - send a heartbeat in an anchor's name and send its sleepy nodes elsewhere
   ([relay choice](#relay-choice));
 - claim the position of a destination and own it ([owner](#owner));

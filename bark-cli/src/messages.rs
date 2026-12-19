@@ -32,7 +32,7 @@ fn given_back(g: &bark_link::GivenBack) -> String {
 }
 
 /// The line for a notice of a message this phone sent (spec "Sending",
-/// Notices): it arrived at its node, or was not there to be picked up.
+/// Notices): it arrived at its node, or its node did not take it.
 fn notice(n: &bark_link::Notice) -> String {
     let kind = match n.kind {
         NoticeKind::Arrived => "arrived",
