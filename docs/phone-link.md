@@ -25,6 +25,7 @@ while it has a link free ([pairing](#pairing); roadmap D120):
 |---|---|
 | advertisement | flags, and the service's UUID; on a public node another UUID in its place ([public nodes](#public-nodes)) |
 | scan response | its name: `bark-` and the twelve hex digits of its ID |
+| second advertisement | on a public node, while something has just come for a guest: the guests' bits ([public nodes](#public-nodes), The guests' bits) |
 
 ### Pairing
 
@@ -145,7 +146,7 @@ and its characteristics in the order of this table, `000f` unused:
 | Send | `28bc0004-…` | write | notify(1) dst_pos(7) dst_id(6) payload(0–224) | 14–238 |
 | Inbox | `28bc0005-…` | read | msg_id(4) payload(0–224), empty when none | 0, 4–228 |
 | | | write | msg_id(4) | 4 |
-| Given back | `28bc0006-…` | read, notify | msg_id(4) wait(2) why(1), empty when none | 0, 7 |
+| Given back | `28bc0006-…` | read, notify | msg_id(4) wait(2) why(1), why 0 busy, 1 no neighbour; empty when none | 0, 7 |
 | Map point | `28bc0007-…` | write | 0 to clear; 1 then position(7) to set | 1, 8 |
 | Clock | `28bc0008-…` | read | utc(4) offset(2) source(1) | 7 |
 | | | write | utc(4) offset(2) | 6 |
@@ -163,7 +164,7 @@ and its characteristics in the order of this table, `000f` unused:
 | | | read, notify | id(6) status(25), empty when none | 0, 31 |
 | Phones | `28bc0011-…` | write | 0 then slot(1) to read from; 1 for a code; 2 then number(2) what(1) code(3) to remove | 2, 1, 7 |
 | | | read | next(1), then per record number(2) flags(1) day(2) tag(1) name_len(1) name(0–32) | 1–244 |
-| Notices | `28bc0012-…` | read, notify | msg_id(4) kind(1) for each of up to 48, newest first, kind 13 arrived, 14 not there; empty when none | 0, 5–240 |
+| Notices | `28bc0012-…` | read, notify | msg_id(4) kind(1) for each of up to 48, newest first, kind 13 arrived, 14 not there, 0 no way; empty when none | 0, 5–240 |
 
 Positions and IDs are in the radio's encodings
 ([positions on the wire](protocol.md#positions-on-the-wire),
@@ -270,21 +271,25 @@ time, and only for a phone that wants it (roadmap D184).
   ready has not come within 12.64 s: a ban for each of the eight other
   links.
 
-**Given back.** When the node gives the app's message back
-([addresses](protocol.md#addresses)), it sets Given back to the message's ID, the
-seconds left of a wait, rounded up, and why, and notifies it:
+**Given back.** The node gives the app's message back
+([addresses](protocol.md#addresses)) for one of three reasons. Two of
+them say that the message did not leave and may go again as it is: the
+node sets Given back to the message's ID, the seconds left of a wait,
+rounded up, and why, and notifies it:
 
 | why | | wait |
 |---|---|---|
 | 0 | busy | what the refusal asked, counting down to 0; the node takes no message from the phone until it is over |
 | 1 | no neighbour | 0; ready is set again once the node has a live neighbour |
-| 2 | no way | 0 |
+
+The third, no way, says what became of the message, and is told with the
+notices (Notices, below).
 
 The value is that phone's own. Each pairing and each guest's link has a
 tag of its own, which the node's record of a message keeps
 ([message records](protocol.md#message-records)); a pairing's lasts until its record
 changes hands. A message whose pairing or guest's link has ended since
-it was taken is told to no one. The value is the last message given back
+it was taken is given back to no one. The value is the last message given back
 and stays until the node takes another message from that phone; an
 earlier one it replaces unread stays, to its app, taken. A paired phone
 reads it when it next links. A reboot keeps it only when the node knows
@@ -298,40 +303,45 @@ starts again at the boot, and the phone waits at most the time away's
 bound and 1 s more. The
 message a node keeps across such a reboot, its application's own not yet
 taken, it offers again itself when it is given back busy or for no
-neighbour, and tells the phone that sent it only of no way; no other
-phone takes its tag until the next reboot. Where the pairings' tags were
-not kept, it goes as no phone's, and no phone is told. A message whose
+neighbour, and tells the phone that sent it only of no way (Notices,
+below); no other phone takes its tag until the next reboot. Where the
+pairings' tags were not kept, it goes as no pairing's. A message whose
 give-back its app never reads stays with the app as taken.
 
 The app finds the message by its ID among those it sent, computing each
-one's as the node does, and tells the person why:
+one's as the node does, tells the person why,
 
-- busy and no neighbour: it offers the message again by itself, asking
-  for the turn as for any message (Turns, above): after busy once the
-  wait is over, after no neighbour once Status says ready or counts a
-  neighbour heard;
-- no way: it offers it again only on the person's word, and as a message
-  with another ID ([message records](protocol.md#message-records);
-  [the payload](#the-payload), Sent again; roadmap D244).
+and offers the message again by itself, asking for the turn as for any
+message (Turns, above): after busy once the wait is over, after no
+neighbour once Status says ready or counts a neighbour heard. The person
+may give up a message given back.
 
-The person may give up a message given back for any reason.
+**Notices.** Notices tells a phone what became of its messages. The
+node puts a message's ID and a kind first in it, and notifies it:
 
-**Notices.** When the node is told by an arrived or a not-there notice
-what became of a message of its application's
-([notices](protocol.md#notices)), it puts the message's ID and the
-notice's kind, as on the air, first in Notices for the phone the
-record's tag names, and notifies it. Notices keeps as many entries as one
-notification carries at an MTU of 247: the MTU less 3 (Vol 3 Part F
-§3.4.7.1), 244 bytes, so 48 of 5 bytes, 240 bytes; a notification carries
-the newest whole entries that fit ([the service](#the-service)). The
-value is that phone's own, by the same tag as Given back's, and a notice
-of a message whose pairing or guest's link has ended since it was taken
-is told to no one. A guest's link lasts 30 s
-([public nodes](#public-nodes)), and most notices come later, so a guest
-is seldom told. A paired phone's value stays in RAM across its links
-([implementation notes](node.md#implementation-notes), RAM). Any reboot
-empties it, an install's too, which keeps Given back (above), and a phone
-away while more than 48 notices come misses the older ones.
+| kind | | when |
+|---|---|---|
+| 13 | arrived | an arrived notice names the message ([notices](protocol.md#notices)); the kind is the notice's on the air |
+| 14 | not there | a not-there notice names it; the same |
+| 0 | no way | the message is given back to the application, no way ([addresses](protocol.md#addresses)), whether or not its notify bit is set |
+
+Each pairing has a list of its own, by the tag that names a message's
+sender (Given back, above), and the guests have one between them: what
+became of a message whose tag is no pairing's and not the node's own
+goes there. A link reads its pairing's list; a link that is no paired
+phone's reads the guests', whole, and its app knows its own messages by
+their IDs and ignores the rest. A guest's link lasts 30 s
+([public nodes](#public-nodes)) and most notices come later: a guest
+reads what became of its texts at a later link.
+
+A list keeps as many entries as one notification carries at an MTU of
+247: the MTU less 3 (Vol 3 Part F §3.4.7.1), 244 bytes, so 48 of 5
+bytes, 240 bytes; a notification carries the newest whole entries that
+fit ([the service](#the-service)). The lists are in RAM
+([implementation notes](node.md#implementation-notes), RAM): any reboot
+empties them, an install's too, which keeps Given back (above), and a
+phone away while more than 48 entries come to its list misses the older
+ones. A message whose entry is lost stays, to its app, sent.
 
 The app reads Notices at every link, as it reads Given back. Reading a
 value twice changes nothing. Below an MTU of 247 a read takes several
@@ -348,21 +358,25 @@ is answered 0x13, a field the node does not take
 
 - **Arrived.** It marks as arrived each message whose ID comes with an
   arrived notice, earlier attempts of a text sent again included, even one
-  given back for no way or named by a not-there notice; that mark stays,
+  named before by a no way or a not-there notice; that mark stays,
   whatever comes after.
 - **A text's mark.** It shows a sent text arrived, at their node, or at
   their home for a text that went to a home, once every part has arrived,
   and how many parts have while only some have. It shows "Recipient not
-  found", and offers Send again on the person's word ([the payload](#the-payload),
-  Sent again), when a not-there notice names the newest attempt of a part
-  and not every part has arrived; a not-there notice for an attempt
-  already sent again changes nothing shown. Otherwise it shows the text as
+  found" when a not-there notice names the newest attempt of a part and
+  not every part has arrived, and "No path found" when a no way does. For
+  either it offers Send again on the person's word: the text goes again
+  as a message with another ID, as the relays that searched keep the old
+  one ([message records](protocol.md#message-records);
+  [the payload](#the-payload), Sent again; roadmap D244). An entry for an
+  attempt already sent again changes nothing shown. A message that is no
+  text, given back for no way, is not sent again. Otherwise it shows the text as
   sent, never as lost: notices are sometimes lost
   ([notices](protocol.md#notices), Losses), and a text without a mark
   has most often arrived (roadmap D316).
 - **What it keeps.** For each part of a text: its attempt, the message ID
-  of each attempt sent, and whether an arrived or a not-there notice named
-  each (`bark.json`, version 7).
+  of each attempt sent, and which kinds have named each (`bark.json`,
+  version 7).
 
 ### Receiving
 
@@ -638,7 +652,8 @@ On a public node:
   back and Notices. Map point, Clock, Home, Neighbours, Update, Image, Public, Ask and
   Phones stay the paired phones'.
 - *Its one link more is a guest's* ([pairing](#pairing)); the node keeps
-  no state for a guest beyond its link. A guest connects, writes its
+  nothing of a guest beyond its link but what became of the messages
+  guests sent ([sending](#sending), Notices). A guest connects, writes its
   recipient tag at the node to Recipient, sends what it has, reads what
   waits for it, and leaves. Its link ends 30 s after it began, as any
   link not paired ([pairing](#pairing), Links); a phone that is not
@@ -653,6 +668,35 @@ On a public node:
   for each node, the ID of the last message it kept from it, as soon as it
   keeps it, and writes that ID first: found, the guest reads on from
   there; answered 0x13, it reads from the oldest.
+
+**The guests' bits.** A guest's phone is seldom linked, and learns that
+something came for it from the node's second advertisement. A public
+node keeps 64 bits, one for each recipient tag modulo 64. As the ring
+takes an item ([receiving](#receiving)), the bit of the item's tag goes
+up, whoever's the tag is, and comes down 60 s after the last item that
+raised it; nothing else lowers it, and a reboot clears all. While a bit
+is up and the node advertises ([finding the node](#finding-the-node)),
+it sends, at the same interval and from the same address, a second
+advertisement, not connectable and not scannable:
+
+| | |
+|---|---|
+| Service Data, 128-bit UUID (AD type 0x21) | the public node's UUID, then the 64 bits in 8 bytes: the bit of tag t is bit t mod 8, counted from the least significant, of byte (t mod 64) / 8 |
+
+With no bit up it is not sent, and a phone that does not know it finds
+and uses the node as before. A guest's app has its phone report that
+advertisement from the node it uses as a guest, with the bit of its tag
+there set, and then links to the node and reads what waits, unless it
+began a link there within the last 30 s; the phone matches the bit
+itself, so that the app runs only for its own bit. Two guests in 64
+share a bit, and a guest shares one with a paired person whose tag falls
+on it: such a guest links once for the other's item and finds nothing.
+60 s is a choice, to be longer than a sleeping phone's longest gap
+between two scans, as measured (`docs/guest-signal-2026-12-19.md`); a
+phone that misses the bit reads the item at its next link, which its
+app makes at least every ten minutes (`bark-app/README.md`). The bits tell anyone
+listening that something came just now for one of the tags that share a
+bit, and nothing of what or from whom (roadmap D318).
 
 ### Phones
 
