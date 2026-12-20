@@ -1,6 +1,7 @@
-//! What each phone was given back (spec "Phone link", Given back), and
-//! whose Notices list what became of a message goes in (Notices), by the
-//! tag that names a message's sender (`bark_node::sender`).
+//! What was given back with each sender tag (spec "Phone link", Given
+//! back), and whose Notices list what became of a message goes in
+//! (Notices), by the tag that names a message's sender
+//! (`bark_node::sender`).
 
 use bark_link::phones::RECORDS;
 use bark_link::{seconds_left, GivenBack, GuestBits, Why};
