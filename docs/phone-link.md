@@ -285,35 +285,44 @@ rounded up, and why, and notifies it:
 The third, no way, says what became of the message, and is told with the
 notices (Notices, below).
 
-The value is that phone's own. The node's record of a message keeps a
-tag that names its sender ([message records](protocol.md#message-records)).
-Each pairing has a tag of its own, drawn from 3 to 191, which lasts
-until its record changes hands. A guest's message has one of the 64 tags
-from 192: 192 and the bit of the guest's recipient tag
-([public nodes](#public-nodes), The guests' bits), as the link last
-wrote it to Recipient; a message from a link that is no paired phone's
-and has written none is told to no one. A message whose
-pairing has ended since it was taken, or a guest's whose link has, is
-given back to no one; one given back while another guest of the same bit
-is linked goes to that link, whose app does not know its ID and ignores
-it. The value is the last message given back
-and stays until the node takes another message from that phone; an
-earlier one it replaces unread stays, to its app, taken. A paired phone
-reads it when it next links. A reboot keeps it only when the node knows
-the longest it was away ([updates over the mesh](protocol.md#updates-over-the-mesh),
-the install, the time away); any other reboot empties it. A busy wait
-is kept as its whole seconds left, rounded up, and runs on by the time
-away's shorter end where it was measured, so that the phone waits at
-least what it was told and at most 1 s and twice the measurement's
-error more, about 1.07 s. With the time away bounded only, the wait
-starts again at the boot, and the phone waits at most the time away's
-bound and 1 s more. The
-message a node keeps across such a reboot, its application's own not yet
-taken, it offers again itself when it is given back busy or for no
+The value is that phone's own, and holds the last message given back.
+It stays until the node takes another message from that phone; an
+earlier one it replaces unread stays, to its app, taken, as does any
+message whose give-back its app never reads. A paired phone reads the
+value when it next links.
+
+*Whose it is.* The node's record of a message keeps a tag that names its
+sender ([message records](protocol.md#message-records)):
+
+- Each pairing has a tag of its own, drawn from 3 to 191, which lasts
+  until its record changes hands. A message whose pairing has ended since
+  it was taken is given back to no one.
+- A guest's message has one of the 64 tags from 192: 192 and the bit of
+  the guest's recipient tag ([public nodes](#public-nodes), The guests'
+  bits), as the link last wrote it to Recipient. It is given back on a
+  guest's link of that bit, the first of those linked: to no one while
+  none is, as once the guest's own link has ended; and, where that is
+  another guest's, to an app that does not know its ID and ignores it.
+- A message from a link that is no paired phone's and has written no
+  Recipient is told to no one.
+
+*Across a reboot.* A reboot keeps the value only when the node knows the
+longest it was away
+([updates over the mesh](protocol.md#updates-over-the-mesh), the install,
+the time away); any other reboot empties it. A busy wait is kept as its
+whole seconds left, rounded up:
+
+- with the time away measured, it runs on by the measurement's shorter
+  end, so that the phone waits at least what it was told and at most 1 s
+  and twice the measurement's error more, about 1.07 s;
+- with the time away bounded only, it starts again at the boot, and the
+  phone waits at most the time away's bound and 1 s more.
+
+The message a node keeps across such a reboot, its application's own not
+yet taken, it offers again itself when it is given back busy or for no
 neighbour, and tells the phone that sent it only of no way (Notices,
 below); no pairing draws its tag until the next reboot. Where the
-pairings' tags were not kept, it is told to no one. A message whose
-give-back its app never reads stays with the app as taken.
+pairings' tags were not kept, it is told to no one.
 
 The app finds the message by its ID among those it sent, computing each
 one's as the node does, tells the person why, and offers the message again by itself, asking for the turn as for any
@@ -902,27 +911,29 @@ its card and its address change nothing. Payloads are not padded.
   person says so (roadmap D126). One given back busy or for no neighbour
   never left the node, and the app offers it again ([sending](#sending)).
 - **Sent again.** A text given back for no way, or marked "Recipient not
-  found", is sent again on the person's word ([sending](#sending), Given
-  back, Notices): those of its parts not known to have reached the node
-  they are addressed to, each with the same records and `sent` and one
-  attempt above the highest among the text's parts, so that the parts of
-  one resend share it, sealed in the form the contact takes now, to where
-  a new text would go. A part sent again carries the address by the rule
-  above where its words leave the 13 bytes free, as all but a full part
-  of a long text do. It never counts as having told the address, as its
-  `sent` is old; the next message carries it. A first message sent again
-  whose card, grown since, no longer fits whole carries no address and
-  its card less the node it names, only where the card has a home, so
-  that the card always holds an address, then with its name shortened,
-  in whole characters, as far as it must, and wholly only where nothing
-  else fits. The first carried a home or a node, so this fits, but where
-  the first went from a node with no address under a name of fewer than
-  4 bytes and the card's home has since been cleared: Send again then
-  refuses it as too long. A receiver never lets the card of a first
-  message sent again, its attempt above 0, replace the name it holds with
-  a shorter one. The app offers it while
-  the highest attempt among the parts is below 7. Send again sends texts
-  alone.
+  found", is sent again on the person's word ([sending](#sending),
+  Given back, Notices). The app offers it while the highest attempt
+  among the parts is below 7. Send again sends texts alone.
+  - *What goes.* Those of its parts not known to have reached the node
+    they are addressed to, each with the same records and `sent`, and
+    one attempt above the highest among the text's parts, so that the
+    parts of one resend share it. They are sealed in the form the contact
+    takes now, and go to where a new text would go.
+  - *The address.* A part sent again carries the address by the rule
+    above where its words leave the 13 bytes free, as all but a full part
+    of a long text do. It never counts as having told the address, as
+    its `sent` is old; the next message carries it.
+  - *A first message whose card has grown* since, and no longer fits
+    whole, carries no address. Its card goes less the node it names,
+    only where the card has a home, so that the card always holds an
+    address; then with its name shortened, in whole characters, as far
+    as it must, and wholly only where nothing else fits. The first
+    carried a home or a node, so this fits, with one exception: where
+    the first went from a node with no address under a name of fewer
+    than 4 bytes, and the card's home has since been cleared, Send again
+    refuses it as too long.
+  - *The receiver* never lets the card of a first message sent again,
+    its attempt above 0, replace the name it holds with a shorter one.
 - A reaction names the text by its first part's `sent`; the newest by its
   message's `sent` stands. A reader drops a message whose reaction is no
   character, more than one, or longer than the bound (roadmap D185, D187).
@@ -1117,16 +1128,47 @@ the 300 m at which a relay hears a node indoors
 Allowance and carried radius).
 
 The **live round** is the newest under which a reply has come; the app
-keeps it and its latest fetch's round. The app fetches when:
+keeps it and its latest fetch's round. The app fetches when any of these
+holds:
 
-| | why |
+| | the app fetches when |
 |---|---|
-| where its mail should go has not changed for 10 minutes and differs from the address its latest fetch named, the phone in reach; with no fetch sent, or after a link to its home, which ends the home's round, every address differs | the person has stopped somewhere: the mail at home comes there, and what arrives next follows. While the person moves, from relay to relay, the app fetches nothing: a fetch would name an address about to be left. A node that keeps changing between relays without resting 10 minutes at one fetches by this rule only when it does rest. 10 minutes is a choice: fetching after 1 minute read one point more of the mail for 4 more fetches a day (`docs/mail-by-itself-2026-12-17.md`) |
-| the phone is in reach again after 10 minutes or more in which the node it used had no address or no live neighbour, or it used no node and found none to use | what was sent on meanwhile may have waited longer than the delivery TTL, 600 s, the longest the network keeps a message it holds for a node ([delivery queue](protocol.md#delivery-queue)). Time apart from a node that stayed in the mesh does not count, as that node kept what was sent on. The app sees Status only while linked: linking again after time apart, it cannot tell whether the node was out of reach meanwhile, and counts none |
-| the app starts, the phone in reach, and its latest fetch is 10 minutes old or more, by its `sent` | the app knows nothing of the time it did not run |
-| a place of the live round has not yet come, 10 minutes after a higher place came or after a summary whose count includes it | its reply is most likely lost, as a round's replies go one after another; the home sends it again only in a later round. 10 minutes is a choice: a reply may take longer (below), and one that comes later still opens under the round kept |
-| 24 of the live round's places have come, once any of its items was new to the app | the app learns that a place is used only when its reply comes, so a count below 32 lets any of the last eight call for the next fetch, where waiting for the 32nd would hang on one lost reply. 24 is a choice; its cost is that the items still on their way are sent again in the next round. A round that only repeats what the app has calls for no fetch |
-| nothing has come from the home for 6 hours | what no other rule sees: a home that rebooted, as at every install of an update over the mesh, which ends its rounds, so that mail for people away waits for their next fetch; and a lost item that nothing followed. A choice, costing at most 4 fetches a day |
+| settled | where its mail should go has not changed for 10 minutes and differs from the address its latest fetch named, the phone in reach; with no fetch sent, or after a link to its home, which ends the home's round, every address differs |
+| back | the phone is in reach again after 10 minutes or more in which the node it used had no address or no live neighbour, or it used no node and found none to use |
+| started | the app starts, the phone in reach, and its latest fetch is 10 minutes old or more, by its `sent` |
+| a missing place | a place of the live round has not yet come, 10 minutes after a higher place came or after a summary whose count includes it |
+| a round nearly used | 24 of the live round's places have come, once any of its items was new to the app |
+| silence | nothing has come from the home for 6 hours |
+
+- *Settled.* The person has stopped somewhere: the mail at home comes
+  there, and what arrives next follows. While the person moves, from relay to relay, the app fetches nothing:
+  a fetch would name an address about to be left. A node that keeps
+  changing between relays without resting 10 minutes at one fetches by
+  this rule only when it does rest. 10 minutes is a choice: fetching
+  after 1 minute read one point more of the mail for 4 more fetches a
+  day (`docs/mail-by-itself-2026-12-17.md`).
+- *Back.* What was sent on meanwhile may have waited longer than the
+  delivery TTL, 600 s, the longest the network keeps a message it holds
+  for a node ([delivery queue](protocol.md#delivery-queue)). Time apart
+  from a node that stayed in the mesh does not count, as that node kept
+  what was sent on. The app sees Status only while linked: linking again
+  after time apart, it cannot tell whether the node was out of reach
+  meanwhile, and counts none.
+- *Started.* The app knows nothing of the time it did not run.
+- *A missing place.* Its reply is most likely lost, as a round's replies
+  go one after another; the home sends it again only in a later round.
+  10 minutes is a choice: a reply may take longer (below), and one that
+  comes later still opens under the round kept.
+- *A round nearly used.* The app learns that a place is used only when
+  its reply comes, so a count below 32 lets any of the last eight call
+  for the next fetch, where waiting for the 32nd would hang on one lost
+  reply. 24 is a choice; its cost is that the items still on their way
+  are sent again in the next round. A round that only repeats what the
+  app has calls for no fetch.
+- *Silence.* What no other rule sees: a home that rebooted, as at every
+  install of an update over the mesh, which ends its rounds, so that
+  mail for people away waits for their next fetch; and a lost item that
+  nothing followed. A choice, costing at most 4 fetches a day.
 
 A fetch with no reply 10 minutes after its node took it, the phone in
 reach, is followed by a new fetch, with a new `sent`; each later one 20,
