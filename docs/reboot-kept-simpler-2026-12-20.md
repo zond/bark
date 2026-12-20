@@ -201,3 +201,64 @@ eight bytes). Nothing else is renumbered.
   from other pairings after the boot; the message is then any message
   of that pairing's. Where the tags were not kept the driver gives the
   own message to the core as one to send on with no parent.
+
+## The code's shape (step 4)
+
+Two pieces of work, apart: the time away (A and C), and the own
+message (B). They meet in `bark-fw/src/tables.rs` (`Back::give`) and
+`bark-sim/src/install.rs`.
+
+**The time away.**
+
+- `bark-fw/logic/src/clock_chip.rs`. `Search` is one part: a read once
+  a step on a schedule from the first read, until the seconds change or
+  a read starts past the longest second; then the registers twice.
+  `Next` is `Read`, `Registers`, `Found`, `Failed`. Gone: `Seen`,
+  `Part::Close`, the second attempt, `MARGIN_US`, `close_us`,
+  `close_most`, `Rate`, `RATE_SANE_NS`, `at_boot`'s `c0`. `STEP_US` is
+  10 ms with its reason; `reads_most`, `SEARCH_US` and `SECOND_MOST_US`
+  are derived and asserted. `Taken` is `c1`, `e1_us`, `h1_us`, ten
+  bytes, and `Taken::away` is `m = H + e1 − e2`,
+  `e = W + a + h1 + h2 + R × H`. `Edge::found` keeps its checks, the
+  one that the registers' reads ended before the next edge could come
+  among them: without it a task held for whole minutes between the
+  reads would misplace the count.
+- `bark-fw/parts/src/clock_chip.rs`: `edge` drives that search;
+  `Found` counts its reads.
+- `bark-fw/src/clock_chip.rs`: no `C0`. The boot reads the registers,
+  sets a chip found unset, writes CLKOUT off, and searches only where
+  the boot awaits a reading. `taken` encodes `c1` alone.
+- `bark-fw/logic/src/kept.rs`: `away_us` and `away_ends` become one
+  function, the reading or none. `bark_image::boot::time` loses what
+  only the bound read; `bark_image::kept::Word::Mark` keeps its place
+  in the words, unused, so that the loader's word does not move. The
+  loader's binary stays byte for byte.
+- `bark-node/src/tables.rs`: the header loses `written_us` and eight
+  bytes of the chip; layout 7.
+- `bark-fw/src/tables.rs`: `Back` holds the header and the reset's
+  cause; the mark is neither written before the reset nor read.
+- `bark-fw/console`: the probe follows the one search; commands whose
+  subject is gone go.
+- `bark-sim`: `AwayForm` is `Measured` or `Unknown`; the error's
+  default is 62 ms; the reading arrives with the chip's first edge
+  after the boot, not a second after it.
+
+**The own message.**
+
+- `bark-proto`: `Node::put_back` takes `HeldAt::Own { tag }` through
+  the part of `originate` after its gates: the record as the
+  application's own with its tag, the send-queue place, `own.id` set.
+  `Node::remembered` keeps the own message's record.
+- `bark-node`: `carry::put_back(core, slot, tags_kept, now)` gives an
+  own message as a forward with no parent where the tags were not
+  kept; `Back` is `Core`, `NoRoom`, `Torn`; `slots` and `SLOTS` lose
+  the extra slot; `Tidy` and `after`'s leave-alone case go. `App`
+  loses its type parameter and everything of the kept message;
+  `Parts` loses `kept`, `kept_offered`, `kept_given_back`;
+  `Sender::Unknown` goes.
+- `bark-fw`: `Carry::put_back` erases the region once the messages are
+  back; `given_backs_hold` and `GivenBacks::hold` go (the next tag to
+  draw is kept with the tags already).
+- `bark-sim`: the application's parts and the install's counters
+  follow; a kept own message given back is a text or a reply given
+  back as any other.
