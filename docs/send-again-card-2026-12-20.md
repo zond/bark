@@ -11,18 +11,30 @@ the same words, as a receiver knows a text sent again by its sender,
 by a longer name or a home set, the words and the card may no longer fit
 in one message.
 
-It takes all of these at once: a first message, a delivery that failed
-with "No path found" or "Recipient not found", a card changed before the
-person presses Send again, and a text within a few bytes of full.
+The card grows in two ways:
+
+- by the node it names, 13 bytes of address and 4 of its time. A card
+  names the node its person is at unless that is their home. So a person
+  with a home who writes at home and sends again away from it has a card
+  17 bytes larger, 4 more than leaving the header's address out saves.
+  This is common: every part within 4 bytes of full is hit.
+- by a name made longer or a home set. This is rare.
 
 ## The change
 
 | | was | is |
 |---|---|---|
-| the sender, where the card fits with the words but not with the header's address | sends without the address | the same |
-| the sender, where the card does not fit with the words | leaves out the node the card names, where the card has a home; then cuts the name, character by character, to nothing if it must; refuses only where that is not enough | refuses, and says why |
+| the card fits with the words but not with the header's address | sent without the address | the same |
+| the card does not fit, and has a home | sent with the card less the node it names | the same |
+| it still does not fit, or the card has no home | the name cut, character by character, to nothing if it must; refused only where that is not enough | refused, and the person told why |
 | the receiver, a first message with attempt above 0 whose card has a shorter name than the one held | keeps the name held | takes the card as any other |
-| what the person sees | nothing; the contact may see a cut name | "Not sent: your card has changed since you wrote this, and the text no longer fits with it. Cancel it and write it again" |
+| what the person sees | nothing; the contact may see a cut name | "Not sent: your card has changed since you wrote this, and the text no longer fits with it. Write it again" |
+
+The first plan refused in the second row too. A review showed that row
+to be the common one, and that a person who had changed nothing would
+have been told their card had changed. The message does not say "cancel
+it": a text marked "Recipient not found" has left the node and offers no
+Cancel.
 
 Nothing on the air or on the link changes form, and no version changes:
 the app sends fewer forms of a message it already sent, and a receiver

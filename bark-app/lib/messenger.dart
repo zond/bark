@@ -110,9 +110,12 @@ class Messenger {
   /// takes no address from it ([Contact.heard]): it carries the address
   /// where it has the room, and never counts as having told it. Its words
   /// were measured against the card as it was, which may since have
-  /// grown, as by a home set: a first message sent again that no longer
-  /// holds its words and the card is refused, and says why (spec "Phone
-  /// link", The payload, Sent again).
+  /// grown: by its node, whenever a person with a home wrote at home and
+  /// sends again away from it, or by a name or a home changed. A first
+  /// message sent again that no longer holds its words and the card
+  /// leaves out the node the card names, where the card has a home and so
+  /// keeps an address; one that still does not fit is refused, and says
+  /// why (spec "Phone link", The payload, Sent again).
   Future<(Uint8List, int)> _seal(
     Contact c,
     Address dst,
@@ -136,9 +139,27 @@ class Messenger {
     final overhead = c.hasMine ? boxOverhead : introOverhead;
     bool fits(Header h, List<Record> rs) =>
         overhead + writePlain(h, rs).length <= maxAppPayload;
-    final all = [if (!c.hasMine) CardRecord(card.encode()), ...records];
+    List<Record> withCard(PersonCard k) => [
+      if (!c.hasMine) CardRecord(k.encode()),
+      ...records,
+    ];
+    var all = withCard(card);
     if (attempt > 0 && !fits(header(false), all)) {
-      throw BadPayload.said((w) => w.sendAgainCardGrown);
+      if (card.home == null) {
+        throw BadPayload.said((w) => w.sendAgainCardGrown);
+      }
+      all = withCard(
+        PersonCard(
+          card.identity,
+          card.home,
+          card.time,
+          card.name,
+          reads: card.reads,
+        ),
+      );
+      if (!fits(header(false), all)) {
+        throw BadPayload.said((w) => w.sendAgainCardGrown);
+      }
     }
     final withAddress =
         _withAddress(c) && (attempt == 0 || fits(header(true), all));

@@ -944,7 +944,7 @@ class AppLocalizationsSv extends AppLocalizations {
 
   @override
   String get sendAgainCardGrown =>
-      'ditt kort har ändrats sedan du skrev det här, och texten får inte längre plats ihop med det. Avbryt den och skriv den igen';
+      'ditt kort har ändrats sedan du skrev det här, och texten får inte längre plats ihop med det. Skriv den igen';
 
   @override
   String sendTooLong(int count, int max) {

@@ -915,7 +915,7 @@ its card and its address change nothing. Payloads are not padded.
   Given back, Notices). The app offers it while the highest attempt
   among the parts is below 7. Send again sends texts alone.
   - *What goes.* Those of its parts not known to have reached the node
-    they are addressed to, each with the same records and `sent`, and
+    they are addressed to, each with the same words and `sent`, and
     one attempt above the highest among the text's parts, so that the
     parts of one resend share it. They are sealed in the form the contact
     takes now, and go to where a new text would go.
@@ -923,11 +923,16 @@ its card and its address change nothing. Payloads are not padded.
     above where its words leave the 13 bytes free, as all but a full part
     of a long text do. It never counts as having told the address, as
     its `sent` is old; the next message carries it.
-  - *A first message whose card has grown* since, so that it no longer
-    holds its words and the card as it is now, is not sent again: the
-    app says so, and that the person may cancel it and write it again.
-    The words cannot be cut, as a receiver knows a text sent again by
-    them (roadmap D319).
+  - *A first message* carries the card as it is now, which may have
+    grown since the words were measured against it: by the node it
+    names, whenever a person with a home wrote at home and sends again
+    away from it, or by a name or a home changed. One that no longer
+    holds its words and the card carries no address, and its card less
+    the node it names, only where the card has a home, so that the card
+    always holds an address. One that still does not fit is not sent
+    again: the app says that the card has changed and that the text no
+    longer fits with it. The words are never cut, as a receiver knows a
+    text sent again by them (roadmap D319).
 - A reaction names the text by its first part's `sent`; the newest by its
   message's `sent` stands. A reader drops a message whose reaction is no
   character, more than one, or longer than the bound (roadmap D185, D187).

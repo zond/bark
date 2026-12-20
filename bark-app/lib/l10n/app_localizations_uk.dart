@@ -950,7 +950,7 @@ class AppLocalizationsUk extends AppLocalizations {
 
   @override
   String get sendAgainCardGrown =>
-      'ваша картка змінилася, відколи ви це написали, і текст більше не вміщується разом із нею. Скасуйте його й напишіть знову';
+      'ваша картка змінилася, відколи ви це написали, і текст більше не вміщується разом із нею. Напишіть його знову';
 
   @override
   String sendTooLong(int count, int max) {

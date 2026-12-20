@@ -351,6 +351,7 @@ void main() {
       p.messenger.sendText(stranger, List.filled(90, 'x' * 9).join(' '));
       async.elapse(settle);
       final full = texts(s)[0];
+      final ids = [for (final o in texts(s)) o.id];
       // The card grows by a longer name.
       p.me.setName('N' * PersonCard.maxName);
       async.flushMicrotasks();
@@ -365,6 +366,50 @@ void main() {
       expect(said(refused!), tr.sendAgainCardGrown);
       final still = texts(s)[0];
       expect((still.attempt, still.id, still.notFound), (0, full.id, true));
+      // Every part is back in its place.
+      expect([for (final o in texts(s)) o.id], ids);
+    });
+  });
+
+  // "... leaves out the node the card names, where the card has a home,
+  // so that the card always holds an address."
+  test('a first message written at home and sent again away from it '
+      'goes without the node on the card', () {
+    run((async, p, node) {
+      final s = p.session;
+      final f = friendOf(p, node);
+      p.contacts.put(Contact(f.card, '', place: f.place, placeAt: f.placeAt));
+      // At home the card names no node.
+      p.me.setHome(p.me.nodeAddress!);
+      async.flushMicrotasks();
+      final stranger = friendOf(p, node);
+      expect(p.me.card.now, isNull);
+      // No space to break at: every part but the last is full.
+      p.messenger.sendText(stranger, 'x' * 900);
+      async.elapse(settle);
+      final full = texts(s)[0];
+      // Away from home, the card names the node the phone is at.
+      p.me.setNodeAddress(elsewhere);
+      async.flushMicrotasks();
+      expect(p.me.card.now, isNotNull);
+      node.notice(full.id, NoticeKind.notThere);
+      async.flushMicrotasks();
+      p.messenger.sendAgain(stranger, texts(s));
+      async.elapse(settle);
+      // Every part went again; one too full for the node went without it,
+      // and each card still names the home.
+      final cards = [
+        for (final o in texts(s))
+          PersonCard.decode(
+            (readPlain(openIntro(sodium, node.friend, o.payload)).$2.first
+                    as CardRecord)
+                .card,
+          ),
+      ];
+      expect(texts(s).every((o) => o.attempt == 1), isTrue);
+      expect(cards.every((k) => '${k.home}' == '${p.me.home}'), isTrue);
+      expect(cards.every((k) => k.name == p.me.card.name), isTrue);
+      expect(cards.any((k) => k.now == null), isTrue);
     });
   });
 

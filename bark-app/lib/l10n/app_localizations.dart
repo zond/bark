@@ -1540,10 +1540,10 @@ abstract class AppLocalizations {
   /// **'their app is too old to read it'**
   String get sendTheirAppOld;
 
-  /// Why Send again did not send a first message to a contact; lower case, as it follows other words, such as threadNotSent's. Cancel is the app's own label.
+  /// Why Send again did not send a first message to a contact; lower case, as it follows other words, such as threadNotSent's.
   ///
   /// In en, this message translates to:
-  /// **'your card has changed since you wrote this, and the text no longer fits with it. Cancel it and write it again'**
+  /// **'your card has changed since you wrote this, and the text no longer fits with it. Write it again'**
   String get sendAgainCardGrown;
 
   /// Why a text was not sent; lower case, as it follows other words.
