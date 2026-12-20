@@ -519,9 +519,11 @@ the pieces carry no bytes and a block decodes when its count of distinct pieces 
   each entry with `remember(&kept, now)` and each message with `put_back(&held, now)`,
   which age them by it (roadmap D180, D201). `Away { shorter, longer }` is the time from
   the taking to `now` at its two ends, `longer` an `Option`: measured, `m − e` and
-  `m + e` with the time since the clock's start added; not known, `longer` none, and the
-  driver erases the tables and gives back only the messages, which the core ages by the delivery TTL, so that none is taken as
-  fresher than it is (spec "Updates over the mesh", the install, the time away). The
+  `m + e` with the time since the clock's start added; not known, `shorter` the time since the clock's start
+  and `longer` none: the driver then erases the tables and gives back only the messages,
+  which the core ages by the delivery TTL, so that none is taken as fresher than it is, and
+  gives the application's own as a forward with no parent, as no kept tag then names its
+  sender (spec "Updates over the mesh", the install, the time away). The
   shorter end is rounded down and the longer up. The core never learns where the
   driver's clock started. Every age takes the longer end. With the two ends no more than
   twice the slots' allowance apart, a relay puts the taking at `now` less the shorter end
@@ -535,10 +537,7 @@ the pieces carry no bytes and a block decodes when its count of distinct pieces 
   The firmware learns the time away from the board's clock chip (`node.md`), and waits
   for its reading before the core's first event. The
   simulator gives the two ends as a scenario chooses: measured, the true time away with
-  an error drawn within a stated `e` on each side; or not known. The application's own
-  message is put back as the others are, as its application's own under its `tag`, and a
-  give-back of it is an `AppEvent` as at any time; with the tables not kept the driver
-  gives it as a message to send on with no parent, as the tags then name no sender. An instant before the clock's epoch cannot be
+  an error drawn within a stated `e` on each side; or not known. An instant before the clock's epoch cannot be
   put back, so a driver whose clock starts at its boot sets the epoch at least
   `remembered_within(config)`, the swap and the tables' write before the boot
   (`bark-fw/src/clock.rs`).

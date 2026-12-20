@@ -310,14 +310,14 @@ sender ([message records](protocol.md#message-records)):
 how long it was away
 ([updates over the mesh](protocol.md#updates-over-the-mesh), the install,
 the time away); any other reboot empties it. A busy wait is kept as its
-whole seconds left, rounded up, and runs on by the measurement's shorter
-end, so that the phone waits at least what it was told and at most 1 s
-and twice the measurement's error more, about 1.13 s after an install.
+whole seconds left, rounded up, and runs on by the shorter end of the
+time away, so that the phone waits at least what it was told and at most
+1 s and twice the error more, about 1.13 s after an install.
 
-The message a node keeps across such a reboot, its application's own not
-yet taken, is the phone's as before: given back, it comes here under its
-pairing's tag as at any time. Where the pairings' tags were not kept, it
-has no sender and is told to no one.
+A message from the phone that the node has not yet handed on when it
+reboots for an install stays the phone's: given back after the reboot,
+it comes here as at any time. Where the time away was not known, the
+tags were not kept, and it is told to no one.
 
 The app finds the message by its ID among those it sent, computing each
 one's as the node does, tells the person why, and offers the message again by itself, asking for the turn as for any
