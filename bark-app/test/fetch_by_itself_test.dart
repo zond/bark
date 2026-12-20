@@ -526,15 +526,15 @@ void main() {
     });
 
     test('a signal from the guest\'s node: an errand at once, and none '
-        'for 30 s after it began, however often the signal comes; another '
-        'device\'s, or one while a signal\'s errand runs, does nothing', () {
+        'for 30 s after any errand there began, however often the signal '
+        'comes; another device\'s, or one while a signal\'s errand runs, '
+        'does nothing', () {
       run((async, app, ble, n, sleep) {
         final name = nodeName(aId);
         while (ble.connects.isEmpty || app.session.connected) {
           async.elapse(const Duration(milliseconds: 100));
         }
         expect(app.links.guestNode, name);
-        final errands = ble.connects.length;
         bool signal(String device) {
           var done = false;
           n.signalled!(device).then((_) => done = true);
@@ -542,6 +542,14 @@ void main() {
           return done;
         }
 
+        // The round's own errand has just been, and what it read raised
+        // the bit, as a give-back told on its link does: passed over.
+        final round = ble.connects.length;
+        expect(signal(a), isTrue);
+        expect(ble.connects, hasLength(round));
+        expect(log(app).where((l) => l.startsWith('Signal from')), isEmpty);
+        async.elapse(Links.signalQuiet);
+        final errands = ble.connects.length;
         expect(signal(b), isTrue);
         final began = async.elapsed;
         var done = false;
