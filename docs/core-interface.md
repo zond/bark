@@ -228,7 +228,7 @@ message offered again is given back at once, no way, with nothing sent. A messag
 for no way goes again only as a new message with another ID, as the relays that searched
 for it keep their records too (spec "Message records").
 
-The node tells its application what became of a message of its own that asked as
+The node tells its application what became of a message of its own whose notify bit is set, as
 `AppEvent::Notice` with the message's long ID, the notice's kind, 13 arrived or 14 not there, and
 its `tag`, when a notice ends at the origin (spec "Notices"): at most once for each kind,
 never a not-there notice after an arrived one, and for a message whose notice never comes, never. The
@@ -657,10 +657,11 @@ the same, 2 B that fit the entry's padding (roadmap D247), and the four images t
 name kept once in the table, 48 B (spec "Updates over the mesh"); its application's message waits in the send queue. Every board runs it, since every node may be a relay (spec "Nodes"; roadmap D278).
 There is no fixed target;
 the sizes follow from the design. The board's application has 255 KiB of RAM
-(`bark-image/src/layout.rs`), 261 120 B. The node image leaves its call stack 43 816 B,
+(`bark-image/src/layout.rs`), 261 120 B. The node image leaves its call stack 41 672 B,
 `bark-fw/scripts/uf2.py --stack` on the release build of 2026-12-19,
 against a floor of 24 576 B (`bark-fw/README.md`, "Tasks and the stack"); the phone link's
-Notices, outside the core, took 2 560 B of it (node.md "Implementation notes").
+Notices, outside the core, took 2 560 B of it, and the guests' bits with their second
+advertisement 2 144 B (node.md "Implementation notes").
 The tests in `tables/mod.rs` and `node/relay/tests.rs` fix each entry's size and bound
 each table by its entries and the node outside its tables by 1 KiB; the totals above are
 those that `sizes` prints, copied by hand (2026-12-14).
