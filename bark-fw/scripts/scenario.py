@@ -484,6 +484,9 @@ def judge(c: dict, run: Run) -> tuple[str, str]:
             if kind != "pass":
                 return kind, f"{b}: {what}"
             seen.append(f"{b}: {what}")
+        elif not found:
+            # A count of 0 asked for nothing.
+            seen.append(f"{b}: 0")
         else:
             first = found[0]
             when = f" after {first.host - b_lo:.1f} s" if b_lo is not None and first.host is not None else ""

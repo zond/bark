@@ -75,6 +75,8 @@ pub const STRETCH: Duration = Duration::from_micros(tcxo::STILL_RUNNING.as_micro
 /// BUSY rises at most 600 ns after NSS rises (DS §8.3.1, T_SW). The driver
 /// polls BUSY right after each command; polled sooner it can still read the
 /// previous low, and the next command would reach a chip that is not ready.
+/// `cortex_m::asm::delay` counts turns of a loop of three cycles each on
+/// this processor, so the wait is 1.8 µs.
 const BUSY_RISE_CYCLES: u32 = (600 * CPU_HZ).div_ceil(1_000_000_000) as u32;
 
 /// What the chip's bus and pins fail with; the text is the log's.
