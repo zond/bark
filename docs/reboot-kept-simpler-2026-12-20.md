@@ -401,6 +401,11 @@ The host's figure is from its stamps on the log's lines within 40 s of
 the reset, good to a few ms. Every boot had a reading, and every
 neighbour entry kept came back.
 
+The slots: 3112's first slot heartbeat after each of seven installs
+fell 53 to 63 ms after its old schedule, and f4f5's after one 61 ms,
+by the host's clock: late by the error, as a kept slot is placed, and
+within the 125 ms allowed.
+
 A text held at the install: 3112's one live neighbour silenced, a text
 typed on its console 3 s before the reboot. Kept, put back, its
 hand-over to the silent neighbour failed, and it was given back to its
