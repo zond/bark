@@ -1,0 +1,187 @@
+# What a node keeps across a reboot, kept more simply (2026-12-20)
+
+A proposal, not yet cleared by the owner. Nothing here is built. It
+changes nothing on the air. It changes the specification's text on the
+install, `node.md`, `core-interface.md`, one stored layout, and the
+code behind them, so it follows "Changing the protocol" in `AGENTS.md`.
+
+## What is kept, and why it stays
+
+A node that reboots into a new image keeps, each for a measured loss
+without it:
+
+| kept | decided | what was measured without it |
+|---|---|---|
+| the messages it holds | D170, D286 | emptying the node first delivered 46.2 % against 52.3 % at 64 times the design rate (`three-removals-2026-12-13.md`) |
+| the neighbour table and the message records | D180 | 30 of 77 extra losses were kept messages that ended at once as "no route"; failed returns rose from 19 to 34 |
+| each message where it was, with its count and parent | D201 | a search that ran out ended at the node instead of going back; counts started again |
+| returns for a sleepy parent, the senders' tags, what each phone was given back | D293 | messages lost with their phone showing them taken |
+| a relay's slot and a sleepy node's watches, with the time away measured on the clock chip | D294, D306 | 1 982 anchor changes per 1 000 sleepy node-hours against 911, a sleepy node's radio 0.46 mA against 0.35 mA, in an hour in which every node installs |
+
+None of this is removed. The proposal is about how three parts of it
+are done.
+
+## What goes wrong
+
+The lines are those of each file without its tests.
+
+1. **The clock chip is read with more care than its use needs.** The
+   use: the time away, about a minute, known within the slots'
+   allowance, 125 ms. The code measures the chip's rate against the
+   node's clock over the whole run of the image, with an edge found at
+   every boot, and finds each edge in two parts and up to two attempts,
+   to state an error of about 17 ms. `bark-fw/logic/src/clock_chip.rs`
+   is 879 lines, with 458 in `bark-fw/parts/src/clock_chip.rs` and 172
+   in `bark-fw/src/clock_chip.rs`; `node.md`'s section on the chip runs
+   to some 190 lines.
+2. **The application's own message is kept another way than every
+   other message.** A message the node holds for others goes back into
+   the core at the boot. The application's own, not yet taken by a
+   first hop, stays in its flash slot and is offered to the core again
+   by the driver. For that one message there are: the rules for what
+   the flash region holds after a boot (`bark-node/src/carry.rs`,
+   `Tidy`, `after`, an extra slot), three fields and five functions of
+   `App` and three of its `Parts` (`bark-node/src/app.rs`), a sender
+   that is nobody (`Sender::Unknown`), a tag held back from the phones
+   (`given_backs_hold`), the record left out of the kept tables, and a
+   message that may pass through several reboots in its slot.
+3. **The time away is known in three ways.** Measured on the chip;
+   else bounded, from a mark the node leaves in RAM and the loader's
+   and the flash's longest times; else not known. The bounded form was
+   decided hours before the chip (D293, then D294) and now serves only
+   a board whose chip gives no reading. It costs
+   `bark-image/src/boot/time.rs` (153 lines), half of
+   `bark-fw/logic/src/kept.rs`, the mark, and two long rows of the
+   specification's table that say when the bound holds and when not.
+
+## The change
+
+### A. The clock chip: no rate, one plain search
+
+| | how it is | how it will be |
+|---|---|---|
+| the chip's rate against the node's clock | measured from an edge `c0` at every boot to the edge `c1` at the close, `k` and `δk`, kept in the tables' header | not measured. A second of the chip is taken as a second of the node's clock, give or take 600 ppm: each crystal's 250 ppm and `D`, 100 ppm, as `node.md` already derives them for the search |
+| reads at a boot | a search for `c0` at every boot | the registers read once, to set a chip found unset; a search only at a boot that has a kept reading to complete |
+| a search for an edge | the seconds read once every 23 ms until they change; then nothing until 2 ms before the next edge is due; then back to back until they change; a second attempt at the edge after | the seconds read once every step until they change. The edge lies between the start of the last read that showed the old second and the end of the first that showed the new. One attempt |
+| the step | 23 ms, the fewest reads for the two parts | 10 ms: the edge's half-window, 5.3 ms, and the reads' advance, at most 101 reads of 4 bytes at `B`, 8.1 ms, are about equal there |
+| the checks of an edge | the new second the old one's next; the registers read twice alike; their seconds the new second; the voltage-low flag clear; the reads ended before the next edge | the same |
+| the error `e` | `W + a + h1 + h2 + (δk + D) × H`, about 17 ms after an install | `W + a + h1 + h2 + 600 ppm × H`: 4 + 8.7 + 10.5 ms and 0.6 ms for each second from `c1` to `c2`; after an install of 64 s about 62 ms, about 82 ms where the clock started on its RC oscillator |
+| the longest time away measured within the allowance | about 19 minutes | about 170 s. A longer one is measured still, for the ages, and keeps no slot |
+| the tables' header | 18 bytes of the chip: `c1`, its offset from the taking, its half-window, `k`, `δk` | 10 bytes: the first three |
+| the reset's wait for a search running at the taking | at most 2 021.3 ms | at most one search: the longest second, a step and the registers' reads, about 1 020 ms |
+
+What goes: `Rate`, `c0` and its static, `Search`'s parts and second
+attempt with `Seen`, `MARGIN_US`, `close_us`, `close_most`,
+`RATE_SANE_NS`, the rate's bytes in the header, and their text in
+`node.md`.
+
+What a relay's first slot and a sleepy node's first watch do with `e`
+is unchanged: they take `e` as the driver states it.
+
+### B. The application's own message goes back into the core
+
+| | how it is | how it will be |
+|---|---|---|
+| at the boot | the slot is kept; the driver offers the message to the core as the application's when the core next takes one, before the phone's and the mailbox's | the core puts it back as it does the others: in its send queue, as its application's own, with its record and its sender's tag |
+| its record | left out of the kept tables, so that the message is taken as new | kept with the others; it holds the tag already |
+| given back busy or for no neighbour | the driver offers it again itself | given back to its sender, as any message of that sender's: a phone's to the phone, kept for it if it is away; the mailbox's reply to the mailbox, which sends it again |
+| given back for no way | the sender told, if its tag was kept | the same |
+| the tags not kept (the tables' write torn, or the time away not known) | offered as nobody's; a give-back is dropped | put back as a message whose search began here and has no sender: it goes on as a forward does, and ends, traced, where a forward with no parent ends |
+| the flash region after the boot | holds the own message alone until the core has taken it, then nothing | erased once the messages are back |
+| a reboot before the core took it | the slot is written again, first | nothing special: the core holds it, so it is kept as held |
+
+What goes: `Tidy` and `after`'s three-way rule, the extra slot,
+`App`'s `own`, `offered`, `sender_kept`, `keep`, `own`, `reboot`,
+`kept_waits` and `kept_id`, `Parts::kept`, `kept_offered` and
+`kept_given_back` and the slot type `App` is generic over,
+`Sender::Unknown`, `given_backs_hold`, `HeldAt::Own`'s separate path in
+the driver, and the exception for the own message in
+`Node::remembered`.
+
+What a person sees differently: a message their phone handed to the
+node just before an install, and which the node cannot send on after
+it, comes back to the phone as "busy" or "no neighbour" as it would at
+any other time, where today the node keeps trying by itself.
+
+### C. The time away is measured or not known
+
+For the owner to choose; A and B do not depend on it.
+
+| | how it is | how it will be |
+|---|---|---|
+| a boot with no reading of the chip, after the reboot the node asked for or a swap | the time away bounded above by the mark and the loader's longest; the tables kept and aged by the bound; no slot kept | not known: the tables are dropped and the messages put back aged by the delivery TTL, as after any reboot whose length nothing tells |
+| the mark in RAM | written last before the reset, read and cleared at the boot | gone |
+
+What goes: `bark_image::boot::time`'s bounds, `away_us`, the mark's
+word, and the specification's row "the time away bounded" with most of
+the row "the time away not known", which lists the boots the bound
+does not hold for.
+
+What it costs: a board whose chip gives no reading at an install (its
+clock on the RC oscillator, the chip's voltage-low flag set, an edge
+refused) comes back with empty tables, and D180's losses return for
+that node for a rotation. How often a chip gives no reading is not
+measured: the bench's logs are to be counted for it before the choice.
+
+## What is not changed
+
+- What is kept (the table at the top), the six places a message may be
+  put back to, the kept slot and watches and their rules.
+- The page a held message is written to, so the carry's layout stays 2.
+- The loader, and the flash regions.
+- The phone link and the format on the air.
+
+## Versions
+
+The tables' stored layout rises from 6 to 7 with A (the header loses
+eight bytes). Nothing else is renumbered.
+
+## What must be shown before it lands
+
+1. **Simulator.** `district-install`, seeds 1 to 3, with the error set
+   to what A states (62 ms where it was 17 ms): anchor changes per
+   1 000 sleepy node-hours, a sleepy node's radio current, deliveries,
+   and first slots kept and how late, beside D294's figures. With B:
+   `district-x64-install`, seeds 1 to 3, and `ring-install`:
+   deliveries, losses, duplicates, and the own messages given back
+   after a reboot, beside `three-removals-2026-12-13.md`'s column B.
+2. **Boards.** The plain search at the 10 ms step, 600 searches on two
+   boards with the console's probe: the reads a search, the advance a
+   search, edges refused. Then installs on three boards: the time away
+   as each states it against the host's clock, and `e`.
+3. **A phone.** A text handed to a node that then installs: taken, or
+   back on the phone with its reason.
+
+## Open points
+
+- A states `e` near half the allowance where it was a seventh. If the
+  boards cold or warm show `W` or `B` larger than now taken, the room
+  is smaller. The 600 ppm are bounds from datasheets; measured, the
+  boards' crystals differ by some 100 ppm.
+- Whether a kept `Forward` ever finds its place taken at the boot
+  (`Node::put_back` then asks admission again): the queue is empty
+  then, so the path may be dead. To settle with a test in step 4.
+- The console's probe (`bark-fw/console/src/clock_chip.rs`, 774
+  lines) measured what D294 and D306 needed. What of it the bench
+  still uses is a question of its own.
+
+## Plan
+
+1. This list, cleared by the owner: A, B, and C or not.
+2. Read "Updates over the mesh" (the install), "Heartbeat", "Relay
+   choice" (After a reboot), "Channel at boot", "Sending" of the phone
+   link (Given back), `node.md` ("Across a reset", "The board's clock
+   chip", the implementation notes) and `core-interface.md`
+   ("Application", the reboot); rewrite them as if written with the
+   change.
+3. Two reviews of the specification's change, apart: one to break it,
+   one to edit it.
+4. Read the code it reaches and plan its shape: `bark-proto`
+   (`relay/reboot.rs`, `relay/remember.rs`, `relay/forward.rs`'s
+   `originate`), `bark-node` (`app.rs`, `carry.rs`, `tables.rs`,
+   `sender.rs`), `bark-fw` (`clock_chip.rs`, `carry.rs`, `tables.rs`,
+   `node.rs`, `ble/`), `bark-fw/logic`, `bark-fw/parts`, `bark-sim`
+   (`install.rs`, `app.rs`).
+5. Build, A and B apart, each in its own checkout; review; adversarial
+   review.
+6. The simulations, then the boards and a phone, as above.
