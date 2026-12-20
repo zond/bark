@@ -1162,10 +1162,9 @@ the filter on it is not known to work for a node's random static
 address on every phone, and calls the running Dart session under a wake
 lock as the alarm's receiver does, one call at a time. The session
 (`Links.signalled`) starts a round whose errand goes to that node,
-unless a link is up or being made, or a guest's link there, an
-errand's or a tap's, began within the last 30 s by the boot clock,
-whatever came of it, as the bit stays up after the read for what was
-just read, a message given back on that link included, and a node with
+unless a link is up or being made, or an errand a report started there
+began within the last 30 s by the boot clock, whatever came of it, as
+the bit stays up after the read for what was just read and a node with
 another guest's link up turns the errand away. Such an errand turned
 away is not counted toward giving up the node. With no session running the
 receiver stops the scan, so that a report does not start the process

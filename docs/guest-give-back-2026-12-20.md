@@ -32,11 +32,10 @@ network" (`reboot-kept-simpler-2026-12-20.md`, the boards and a phone).
 | the value's end | the node takes another message from that phone, or the guest's link ends | the node takes another message with that tag |
 | across a reboot | a pairing's kept by a reboot the node closes for; a guest's not | the same: the guests' values are in RAM, as their list of notices is |
 | the busy wait | said to hold "the phone" | holds every phone, as it always did in the core |
-| the app, after an errand at a node | waits 30 s before it follows that node's bit again only if the bit began the errand | waits after any errand there, so that a give-back told on the link brings no second link |
 | the table of characteristics | | unchanged; no version changes |
 
 The app reads Given back at every link already, and acts on a value
-once for each node. Nothing on the air changes.
+once for each node: it does not change. Nothing on the air changes.
 
 Two guests whose tags share a bit share the value: one reads the
 other's and ignores it, not knowing its ID; a message the node takes
@@ -67,6 +66,15 @@ the same minutes.
   second and then given back at the first, is sent a third time: a
   duplicate, not a loss; so for paired phones before this change.
 
+- A give-back told on a guest's live link raises the bit all the same,
+  as another guest of the bit may hold that link, and the phone links
+  once more within the bit's 60 s and reads the value it has read.
+- A node whose one neighbour has gone silent takes a message while that
+  neighbour's entry lasts, fails to hand it over and gives it back for
+  no neighbour; the app, told a neighbour is heard, sends it again: on
+  the board every 15 to 45 s until the neighbour was back. So for a
+  paired phone before this change; a guest now takes part by the bit.
+
 ## The reviews (step 3)
 
 Two reviewers, apart, one to break the change and one to edit it.
@@ -76,9 +84,8 @@ in `phone-link.md` that the change made false; "tag" used for the
 recipient's and the sender's, now "sender tag" throughout Given back;
 "the node keeps nothing of a guest" beside a value it keeps; who is
 notified, and that a link reads its value once it has written
-Recipient; the bits' causes as a list; the second link after a
-give-back told on a live link, mended in the app; and this note's
-reason for not using Notices, which claimed more than is true.
+Recipient; the bits' causes as a list; and this note's reason for not
+using Notices, which claimed more than is true.
 
 ## Plan
 
@@ -90,7 +97,35 @@ reason for not using Notices, which claimed more than is true.
    sender tag, a pairing's with its record and the guests' 64 by their
    bits, looked up the same way for both; the link's side reads and
    notifies by tag and raises the bit; nothing ends a value at a link's
-   end. The app: the 30 s after any errand.
+   end. The app: nothing.
 5. Built, reviewed.
 6. Boards and a phone: the trial above again; the text is offered again
    by the app once the node hears a neighbour.
+
+## Built and reviewed (step 5)
+
+One builder; then a reviewer set to break the code. `GivenBacks` keeps
+a pairing's value with its record and the guests' 64 by their bits,
+found by `to(tag)`; it no longer counts links, and nothing ends a value
+at a link's end. The take of a message ends its tag's value; a
+give-back notifies every link of the tag and raises a guest's bit. The
+image is 304 bytes larger and uses 864 bytes more RAM, 64 values of 16
+bytes where there were 9.
+
+The reviewer found no fault in the firmware. A change to the app was
+built and taken out again: it started the 30 s in which the app does
+not follow a node's bit at every guest's link there, to spare the
+second link after a give-back told on the link. It did not, the bit
+lasting 60 s, and it delayed mail that came just after a link.
+
+## A board and a phone (step 6)
+
+2026-12-20, board 3112 with the built image, the app unchanged, the
+Pixel a guest there. A text taken 5 s before an install's reboot, the
+one neighbour silenced: kept, put back, given back for no neighbour
+under the guest's tag 14.3 s after the boot, the bit up. The phone
+linked 6 s later, read the value and sent the text again by itself,
+and again at each give-back while the neighbour stayed silent, four
+times in two minutes. The neighbour back, the node handed the text on;
+nobody being at its address, it came back no way, and the app showed
+"No path found".
