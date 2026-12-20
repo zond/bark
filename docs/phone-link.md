@@ -923,17 +923,11 @@ its card and its address change nothing. Payloads are not padded.
     above where its words leave the 13 bytes free, as all but a full part
     of a long text do. It never counts as having told the address, as
     its `sent` is old; the next message carries it.
-  - *A first message whose card has grown* since, and no longer fits
-    whole, carries no address. Its card goes less the node it names,
-    only where the card has a home, so that the card always holds an
-    address; then with its name shortened, in whole characters, as far
-    as it must, and wholly only where nothing else fits. The first
-    carried a home or a node, so this fits, with one exception: where
-    the first went from a node with no address under a name of fewer
-    than 4 bytes, and the card's home has since been cleared, Send again
-    refuses it as too long.
-  - *The receiver* never lets the card of a first message sent again,
-    its attempt above 0, replace the name it holds with a shorter one.
+  - *A first message whose card has grown* since, so that it no longer
+    holds its words and the card as it is now, is not sent again: the
+    app says so, and that the person may cancel it and write it again.
+    The words cannot be cut, as a receiver knows a text sent again by
+    them (roadmap D319).
 - A reaction names the text by its first part's `sent`; the newest by its
   message's `sent` stands. A reader drops a message whose reaction is no
   character, more than one, or longer than the bound (roadmap D185, D187).

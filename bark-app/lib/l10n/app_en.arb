@@ -645,6 +645,10 @@
   "@sendTheirAppOld": {
     "description": "Why a text was not sent; lower case, as it follows other words, such as threadNotSent's."
   },
+  "sendAgainCardGrown": "your card has changed since you wrote this, and the text no longer fits with it. Cancel it and write it again",
+  "@sendAgainCardGrown": {
+    "description": "Why Send again did not send a first message to a contact; lower case, as it follows other words, such as threadNotSent's. Cancel is the app's own label."
+  },
   "sendTooLong": "{count, plural, one{too long: {count} part, {max} at most} other{too long: {count} parts, {max} at most}}",
   "@sendTooLong": {
     "description": "Why a text was not sent; lower case, as it follows other words.",

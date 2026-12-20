@@ -4,8 +4,6 @@
 
 import 'dart:typed_data';
 
-import 'package:characters/characters.dart';
-
 import 'package:sodium/sodium.dart';
 
 import 'app_layer.dart';
@@ -112,13 +110,9 @@ class Messenger {
   /// takes no address from it ([Contact.heard]): it carries the address
   /// where it has the room, and never counts as having told it. Its words
   /// were measured against the card as it was, which may since have
-  /// grown, as by a home set: a first message sent again whose card no
-  /// longer fits whole carries no address in its header and leaves out
-  /// the node the card names where the card has a home, so that it keeps
-  /// an address, then the name's last characters, as far as it must; the
-  /// whole name only where nothing else fits, which a receiver holding
-  /// the card never takes ([_intro]). It fails for size only in the
-  /// corner the spec names ("Phone link", The payload, Sent again).
+  /// grown, as by a home set: a first message sent again that no longer
+  /// holds its words and the card is refused, and says why (spec "Phone
+  /// link", The payload, Sent again).
   Future<(Uint8List, int)> _seal(
     Contact c,
     Address dst,
@@ -140,46 +134,14 @@ class Messenger {
       attempt: attempt,
     );
     final overhead = c.hasMine ? boxOverhead : introOverhead;
-    List<Record> withCard(PersonCard k) => [
-      if (!c.hasMine) CardRecord(k.encode()),
-      ...records,
-    ];
     bool fits(Header h, List<Record> rs) =>
         overhead + writePlain(h, rs).length <= maxAppPayload;
-    final base = card.home == null
-        ? card
-        : PersonCard(
-            card.identity,
-            card.home,
-            card.time,
-            card.name,
-            reads: card.reads,
-          );
-    PersonCard named(String n) => PersonCard(
-      base.identity,
-      base.home,
-      base.time,
-      n,
-      now: base.now,
-      nowAt: base.nowAt,
-      reads: base.reads,
-    );
-    final name = card.name.characters.toList();
-    final cards = [
-      card,
-      if (attempt > 0) ...[
-        if (base != card) base,
-        for (var n = name.length - 1; n >= 0; n--) named(name.take(n).join()),
-      ],
-    ];
-    final told = cards.firstWhere(
-      (k) => fits(header(false), withCard(k)),
-      orElse: () => cards.last,
-    );
-    final all = withCard(told);
+    final all = [if (!c.hasMine) CardRecord(card.encode()), ...records];
+    if (attempt > 0 && !fits(header(false), all)) {
+      throw BadPayload.said((w) => w.sendAgainCardGrown);
+    }
     final withAddress =
-        _withAddress(c) &&
-        (attempt == 0 || (told == card && fits(header(true), all)));
+        _withAddress(c) && (attempt == 0 || fits(header(true), all));
     if (withAddress && attempt == 0) {
       await contacts.put(c.copyWith(sentMine: here.toString()));
     }
@@ -706,26 +668,9 @@ class Messenger {
         intro: true,
       );
     }
-    // A card sent again may hold its name shortened to fit ([_seal]): it
-    // never shortens the name held.
-    final shortened =
-        known != null &&
-        h.attempt > 0 &&
-        card.name.characters.length < known.card.name.characters.length;
-    final kept = shortened
-        ? PersonCard(
-            card.identity,
-            card.home,
-            card.time,
-            known.card.name,
-            now: card.now,
-            nowAt: card.nowAt,
-            reads: card.reads,
-          )
-        : card;
     await contacts.put(
-      (known ?? Contact(kept, '', cameByMessage: true))
-          .withCard(kept, now())
+      (known ?? Contact(card, '', cameByMessage: true))
+          .withCard(card, now())
           .heard(h.sent, h.address, now()),
     );
     return _records(m, card.key, h, rs.skip(1), mailbox, intro: true);

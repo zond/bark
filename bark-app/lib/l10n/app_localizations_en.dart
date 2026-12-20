@@ -929,6 +929,10 @@ class AppLocalizationsEn extends AppLocalizations {
   String get sendTheirAppOld => 'their app is too old to read it';
 
   @override
+  String get sendAgainCardGrown =>
+      'your card has changed since you wrote this, and the text no longer fits with it. Cancel it and write it again';
+
+  @override
   String sendTooLong(int count, int max) {
     String _temp0 = intl.Intl.pluralLogic(
       count,

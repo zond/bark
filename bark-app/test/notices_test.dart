@@ -10,6 +10,7 @@
 import 'package:bark_app/app_layer.dart';
 import 'package:bark_app/card.dart';
 import 'package:bark_app/contacts.dart';
+import 'package:bark_app/l10n.dart';
 import 'package:bark_app/link.dart';
 import 'package:bark_app/outgoing.dart';
 import 'package:bark_app/session.dart';
@@ -335,10 +336,10 @@ void main() {
     });
   });
 
-  // "A first message sent again whose card as it is now does not fit
-  // carries no address in its header and its card less the node it names,
-  // only where the card has a home, ... then with its name shortened ..."
-  test('a first message sent again fits though the card has grown', () {
+  // "A first message sent again that no longer holds its words and the
+  // card as it is now is refused, and the app says why."
+  test('a first message sent again whose card has grown is refused, '
+      'and stays as it was', () {
     run((async, p, node) {
       final s = p.session;
       final f = friendOf(p, node);
@@ -350,105 +351,20 @@ void main() {
       p.messenger.sendText(stranger, List.filled(90, 'x' * 9).join(' '));
       async.elapse(settle);
       final full = texts(s)[0];
-      // The card grows by a home and a longer name.
-      p.me.setHome(elsewhere);
-      p.me.setName('N' * PersonCard.maxName);
-      async.flushMicrotasks();
-      final grown =
-          introOverhead +
-          writePlain(Header(true, full.sent, attempt: 1), [
-            CardRecord(p.me.card.encode()),
-            TextRecord(full.body, 1, full.of),
-          ]).length;
-      expect(grown, greaterThan(maxAppPayload));
-      node.notice(full.id, NoticeKind.notThere);
-      async.flushMicrotasks();
-      p.messenger.sendAgain(stranger, texts(s));
-      async.elapse(settle);
-      final again = texts(s)[0];
-      expect((again.attempt, again.body), (1, full.body));
-      final (h, rs) = readPlain(openIntro(sodium, node.friend, again.payload));
-      expect((h.attempt, h.address), (1, null));
-      final card = PersonCard.decode((rs.first as CardRecord).card);
-      expect(card.home.toString(), elsewhere.toString());
-      expect(card.now, isNull);
-      expect(card.name, isNotEmpty);
-      expect('N' * PersonCard.maxName, startsWith(card.name));
-    });
-  });
-
-  // "... less the node it names, only where the card has a home, so that
-  // the card always holds an address, then with its name shortened, in
-  // whole characters, as far as it must ..."
-  test('a first message sent again keeps the only address on the card, '
-      'its name shortened', () {
-    run((async, p, node) {
-      final s = p.session;
-      final f = friendOf(p, node);
-      p.contacts.put(Contact(f.card, '', place: f.place, placeAt: f.placeAt));
-      p.me.setName('Ann');
-      async.flushMicrotasks();
-      final stranger = friendOf(p, node);
-      expect(p.me.card.home, isNull);
-      expect(p.me.card.now, isNotNull);
-      p.messenger.sendText(stranger, List.filled(90, 'x' * 9).join(' '));
-      async.elapse(settle);
-      final full = texts(s)[0];
       // The card grows by a longer name.
       p.me.setName('N' * PersonCard.maxName);
       async.flushMicrotasks();
       node.notice(full.id, NoticeKind.notThere);
       async.flushMicrotasks();
-      p.messenger.sendAgain(stranger, texts(s));
+      Object? refused;
+      p.messenger.sendAgain(stranger, texts(s)).catchError((Object e) {
+        refused = e;
+      });
       async.elapse(settle);
-      final again = texts(s)[0];
-      expect((again.attempt, again.body), (1, full.body));
-      final (h, rs) = readPlain(openIntro(sodium, node.friend, again.payload));
-      expect(h.address, isNull);
-      final card = PersonCard.decode((rs.first as CardRecord).card);
-      expect(card.now.toString(), p.me.card.now.toString());
-      expect(card.name, isNotEmpty);
-      expect(card.name.length, lessThan(PersonCard.maxName));
-      expect('N' * PersonCard.maxName, startsWith(card.name));
-    });
-  });
-
-  // "A receiver never lets the card of a first message sent again replace
-  // the name it holds with a shorter one."
-  test('a card sent again never shortens the name held', () {
-    run((async, p, node) {
-      final them = Keys.fromSeed(sodium, List.generate(seedLen, (i) => 7 + i));
-      InboxMessage intro(int id, int attempt, String name) => InboxMessage(
-        id,
-        sealIntro(
-          sodium,
-          p.me.identity,
-          0,
-          writePlain(
-            Header(
-              greater(them.identity, p.me.identity),
-              7000,
-              attempt: attempt,
-            ),
-            [
-              CardRecord(
-                PersonCard(them.identity, elsewhere, 0, name).encode(),
-              ),
-              TextRecord('hello $attempt'),
-            ],
-          ),
-        ),
-      );
-      p.messenger.receive(intro(911, 0, 'Their full name'));
-      async.flushMicrotasks();
-      final key = hex(them.identity);
-      expect(p.contacts.byKey(key)!.card.name, 'Their full name');
-      p.messenger.receive(intro(912, 1, 'The'));
-      async.flushMicrotasks();
-      expect(p.contacts.byKey(key)!.card.name, 'Their full name');
-      p.messenger.receive(intro(913, 1, ''));
-      async.flushMicrotasks();
-      expect(p.contacts.byKey(key)!.card.name, 'Their full name');
+      expect(refused, isA<BadPayload>());
+      expect(said(refused!), tr.sendAgainCardGrown);
+      final still = texts(s)[0];
+      expect((still.attempt, still.id, still.notFound), (0, full.id, true));
     });
   });
 
