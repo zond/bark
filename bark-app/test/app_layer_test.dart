@@ -604,6 +604,9 @@ void main() {
     expect(encode1251('Їжак'), [0xaf, 0xe6, 0xe0, 0xea]);
     expect(encode1251('Їжак 🦔'), isNull);
     expect(decode1251([0x98]), isNull);
+    // Byte 0 is a character, as it is written.
+    expect(encode1251('a\u0000'), [0x61, 0]);
+    expect(decode1251([0x61, 0]), 'a\u0000');
   });
 
   test('a split text: the parts and their bytes are the Rust ones', () {

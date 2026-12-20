@@ -327,14 +327,20 @@ def resets(log: Log, asked: list[float] | None = None) -> list[Finding]:
     return out
 
 
-DROPPED = re.compile(r"^Dropped \{ msg_id: MsgId\((\d+)\), reason: (\w+)")
+# The core's trace as `{:?}` prints it: the ID in hex, then its top bits.
+DROPPED = re.compile(r"^Dropped \{ msg_id: MsgId\(([0-9a-f]{8}):[0-9a-f]{4}\), reason: (\w+)")
+
+# The reasons that lose nothing: a message given back is its application's
+# again, with why (spec "Addresses"), and a return the parent answers seen
+# is of a message the parent has (spec "Return to parent").
+NOT_LOST = {"GivenBack", "ReturnSeen"}
 
 
 def radio(log: Log) -> list[Finding]:
     """A radio error or a message dropped: a radio counter of the driver's
     line above zero in a boot (they count from the boot), a `radio:`
-    warning, or the core's `Dropped` trace, but for a message given back
-    to its application."""
+    warning, or the core's `Dropped` trace, but for a reason that loses
+    nothing (`NOT_LOST`)."""
     out = []
     for boot in log.boots:
         worst: dict[str, tuple[int, int]] = {}
@@ -348,10 +354,8 @@ def radio(log: Log) -> list[Finding]:
             elif x.level == "WARN" and x.text.startswith("radio: "):
                 out.append(Finding("radio", FAIL, log.name, x.text, x.n))
             m = DROPPED.match(x.text)
-            # A message given back is its application's again, with why
-            # (spec "Addresses"): not lost.
-            if m and m.group(2) != "GivenBack":
-                out.append(Finding("radio", FAIL, log.name, f"message {int(m.group(1)):08x} dropped, {m.group(2)}", x.n))
+            if m and m.group(2) not in NOT_LOST:
+                out.append(Finding("radio", FAIL, log.name, f"message {m.group(1)} dropped, {m.group(2)}", x.n))
         for k, (v, n) in worst.items():
             out.append(Finding("radio", FAIL, log.name, f"{k}={v}", n))
     return out

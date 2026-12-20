@@ -59,6 +59,16 @@ void main() {
     expect(again.stopped, isTrue);
   });
 
+  test('what a guest read of a node\'s Given back is kept, with no message '
+      'kept from the node', () async {
+    final store = MemoryStore('bark.json');
+    final s = await opened(store);
+    s.nodes.of('bark-0000000000a1').givenBackSeen = 9;
+    await s.save(state: true);
+    final again = await opened(store);
+    expect(again.nodes['bark-0000000000a1']!.givenBackSeen, 9);
+  });
+
   test('a change adds a line, and the file is written whole once the '
       'changes in it outnumber twice what it holds', () async {
     final store = MemoryStore('bark.json');

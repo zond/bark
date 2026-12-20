@@ -164,9 +164,6 @@ class MainActivity : FlutterActivity() {
         }
     }
 
-    private var saving: MethodChannel.Result? = null
-    private var savingBytes: ByteArray? = null
-
     override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
         if (requestCode != SAVE_REQUEST) {
             super.onActivityResult(requestCode, resultCode, data)
@@ -209,6 +206,12 @@ class MainActivity : FlutterActivity() {
     private companion object {
         // Kept for the process, as the engine outlives the window.
         var secret = false
+
+        // The save under way and its bytes: Android may make the window
+        // anew while its save dialog is in front, and the answer then
+        // comes to the new one.
+        var saving: MethodChannel.Result? = null
+        var savingBytes: ByteArray? = null
 
         const val WINDOW = "org.bark.bark_app/window"
         const val POWER = "org.bark.bark_app/power"

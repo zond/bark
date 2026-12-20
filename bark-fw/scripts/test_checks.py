@@ -172,11 +172,15 @@ class Radio(unittest.TestCase):
         self.assertEqual(checks.radio(fixture("clean.log")), [])
 
     def test_a_message_dropped(self):
-        log = board_log("x", [(0.0, 1.0, "Dropped { msg_id: MsgId(3735928559), reason: NoRoute }")])
+        log = board_log("x", [(0.0, 1.0, "Dropped { msg_id: MsgId(deadbeef:00ff), reason: NoRoute }")])
         self.assertEqual([f.what for f in checks.radio(log)], ["message deadbeef dropped, NoRoute"])
 
     def test_a_message_given_back_is_not_dropped(self):
-        log = board_log("x", [(0.0, 1.0, "Dropped { msg_id: MsgId(3735928559), reason: GivenBack }")])
+        log = board_log("x", [(0.0, 1.0, "Dropped { msg_id: MsgId(deadbeef:00ff), reason: GivenBack }")])
+        self.assertEqual(checks.radio(log), [])
+
+    def test_a_return_the_parent_has_is_not_dropped(self):
+        log = board_log("x", [(0.0, 1.0, "Dropped { msg_id: MsgId(deadbeef:00ff), reason: ReturnSeen }")])
         self.assertEqual(checks.radio(log), [])
 
 
