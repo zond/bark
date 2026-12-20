@@ -55,8 +55,10 @@ counts, found on reading `three-removals-2026-12-13.md` and D294:
   node's radio 0.46 to 0.35 mA over that hour, deliveries alike
   (93.5 % before, 93.3 to 93.8 % after). That is about 0.14 mAh and
   one anchor change a sleepy node a release. The owner cleared D294
-  on 2026-12-13 with these figures in view; it goes to the owner once
-  more as a question, with these figures, and is not acted on.
+  on 2026-12-13 with these figures in view. Put to the owner again on
+  2026-12-20, the answer was to keep the slot and the watches and make
+  the clock chip's timing simpler, which D320 did
+  (`docs/reboot-kept-simpler-2026-12-20.md`). The question is closed.
 
 The rule taken from this: a note that proposes a cut is checked
 against the roadmap's decision and its measurement before it is
