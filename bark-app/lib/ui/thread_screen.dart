@@ -96,12 +96,17 @@ class _ThreadScreenState extends State<ThreadScreen> {
   /// Sends the text in the field to `to`, where a text to them goes now
   /// (spec "Mailbox", Where a text goes).
   Future<void> _send(Contact to) async {
-    if (text.text.isEmpty) return;
+    final words = text.text;
+    if (words.isEmpty) return;
+    // Taken from the field at once, so that a second tap sends nothing
+    // twice and what is typed meanwhile stays.
+    text.clear();
     try {
-      await app.messenger.sendText(to, text.text);
-      text.clear();
+      await app.messenger.sendText(to, words);
     } on BadPayload catch (e) {
-      if (mounted) say(context, tr.threadNotSent(said(e)));
+      if (!mounted) return;
+      if (text.text.isEmpty) text.text = words;
+      say(context, tr.threadNotSent(said(e)));
     }
   }
 

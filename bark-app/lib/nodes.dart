@@ -96,7 +96,7 @@ class NodeRecord {
   bool get usable => own && !unserved;
 
   /// What of it outlives the app's run.
-  bool get _kept => paired || lastKept != null;
+  bool get _kept => paired || lastKept != null || givenBackSeen != null;
 
   Map<String, dynamic> toJson() => {
     'name': name,

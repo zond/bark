@@ -1229,8 +1229,10 @@ Uint8List? encode1251(String text) {
 String? decode1251(List<int> b) {
   final rs = <int>[];
   for (final x in b) {
+    // Below 0x80 a byte is its character, 0 too; above, 0 marks a byte
+    // the page leaves empty.
     final r = x < 0x80 ? x : _high[x - 0x80];
-    if (r == 0) return null;
+    if (x >= 0x80 && r == 0) return null;
     rs.add(r);
   }
   return String.fromCharCodes(rs);

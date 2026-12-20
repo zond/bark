@@ -520,7 +520,13 @@ class Sending {
     } catch (e) {
       o.state = OutState.queued;
       again = false;
-      session.tellIn((w) => w.sendFailed(said(e, w)));
+      // A link that ended under the write is no fault to tell of: the
+      // message goes at the next.
+      if (session.link == link) {
+        session.tellIn((w) => w.sendFailed(said(e, w)));
+      } else {
+        session.note('Send ${msgIdHex(o.id)}: the link ended, $e');
+      }
     } finally {
       _writing = false;
     }
