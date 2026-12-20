@@ -11,7 +11,6 @@ use bark_app_layer::command;
 use bark_app_layer::mailbox::{Arrival as Kept, Mailbox, Person, RamRing};
 use bark_link::phones::{Name, Phones};
 use bark_node::app::{App, Outgoing, Placed};
-use bark_node::carry::SLOT_LEN;
 use bark_node::sender::Sender;
 use bark_proto::wire::MAX_PAYLOAD;
 use bark_proto::{AppCommand, AppEvent, Core, Event, Instant, MsgId, NodeId, Why, MAX_FRAME};
@@ -29,8 +28,8 @@ pub(crate) struct Home {
 
 /// Every node's application, and the homes' mailboxes.
 pub(crate) struct Applications {
-    /// Each node's application, as on a board: a kept slot is its bytes.
-    pub(crate) nodes: Vec<App<[u8; SLOT_LEN]>>,
+    /// Each node's application, as on a board.
+    pub(crate) nodes: Vec<App>,
     /// Per node, its mailbox if it is a person's home (spec "Mailbox"),
     /// on a ring in RAM of the board's 256 slots, and its records.
     pub(crate) mailboxes: Vec<Option<Box<Home>>>,
@@ -76,15 +75,12 @@ impl Applications {
 
 impl Sim {
     /// Whether `node`'s application has something to offer its core: a
-    /// text of the traffic, a home's reply, a message it kept, or a fetch.
+    /// text of the traffic, a home's reply, or a fetch.
     pub(crate) fn has_to_offer(&self, node: u32) -> bool {
         let reply_due = self.app.mailboxes[node as usize]
             .as_ref()
             .is_some_and(|h| h.mailbox.reply_due());
-        self.traffic.offers[node as usize].is_some()
-            || reply_due
-            || self.app.nodes[node as usize].kept_waits()
-            || self.fetch_waits(node)
+        self.traffic.offers[node as usize].is_some() || reply_due || self.fetch_waits(node)
     }
 
     /// Every application event the core can emit is interpreted here and
@@ -286,13 +282,6 @@ struct Parts<'a> {
 }
 
 impl bark_node::app::Parts for Parts<'_> {
-    type Slot = [u8; SLOT_LEN];
-
-    fn kept(&mut self, slot: Self::Slot, out: &mut [u8; SLOT_LEN]) -> bool {
-        *out = slot;
-        true
-    }
-
     fn person(&mut self, payload: &mut [u8; MAX_PAYLOAD]) -> Option<Outgoing> {
         let text = self.sim.text_taken(self.node, payload);
         text.or_else(|| self.sim.fetch_taken(self.node, payload))
@@ -309,14 +298,6 @@ impl bark_node::app::Parts for Parts<'_> {
             len: o.len,
             tag: Sender::Mailbox.tag(),
         })
-    }
-
-    fn kept_offered(&mut self, _: MsgId) {
-        self.sim.kept_offered();
-    }
-
-    fn kept_given_back(&mut self, _: MsgId, _: Why, again: bool) {
-        self.sim.kept_given_back(again);
     }
 
     /// Busy or with no neighbour it goes again; for no way it is dropped,

@@ -180,8 +180,6 @@ pub(crate) struct InstallModel {
     /// Every message kept across a reboot, by its ID, and where it was
     /// the last time it was kept.
     pub(crate) kept: HashMap<MsgId, KeptAt>,
-    /// Kept messages offered again, and given back.
-    pub(crate) offered_again: [u64; 2],
 }
 
 impl InstallModel {
@@ -208,7 +206,6 @@ impl InstallModel {
             policy: vec![Install::new(); n],
             rows: Vec::new(),
             kept: HashMap::new(),
-            offered_again: [0; 2],
         }
     }
 
@@ -418,9 +415,7 @@ impl Sim {
     fn install_reboot(&mut self, node: u32) {
         let i = node as usize;
         let local = self.clocks[i].local(self.now);
-        // Its own message kept before and not yet taken is kept again.
-        let own = self.app.nodes[i].reboot();
-        let slots: Vec<[u8; SLOT_LEN]> = slots(own, self.relays[i].held(local)).collect();
+        let slots: Vec<[u8; SLOT_LEN]> = slots(self.relays[i].held(local)).collect();
         let core = &self.relays[i];
         let (written, counts) = written_tables(core, local);
         let delivering = core.delivery_queue().count() + core.inbox_len();
@@ -428,7 +423,7 @@ impl Sim {
         let row = m.row[i].expect("staged");
         let r = &mut m.rows[row];
         r.rebooted = Some(self.now);
-        r.kept = slots.len() - usize::from(own.is_some());
+        r.kept = slots.len();
         r.kept_delivering = delivering;
         r.tables[..2].copy_from_slice(&counts);
         m.tables[i] = written;
@@ -556,8 +551,7 @@ impl Sim {
         m.rows[row].tables[2..].copy_from_slice(&back);
         let mut lost = Vec::new();
         for s in core::mem::take(&mut m.carry[i]) {
-            match put_back(r, &s, local) {
-                Back::Own(_) => self.app.nodes[i].keep(s, tags_kept),
+            match put_back(r, &s, tags_kept, local) {
                 Back::Core => {}
                 Back::NoRoom(id) => lost.push(id),
                 Back::Torn => unreachable!("a slot kept is whole"),
@@ -573,13 +567,11 @@ impl Sim {
         }
     }
 
-    /// What `node` put back in its inbox its application reads, and it
-    /// offers its own kept messages again.
+    /// What `node` put back in its inbox its application reads.
     fn read_back(&mut self, node: u32) {
         while let Some((msg_id, _)) = self.relays[node as usize].inbox() {
             self.app_event(node, bark_proto::AppEvent::Message { msg_id });
         }
-        self.offer(node);
     }
 
     /// Check a relay's first slot after the boot against the schedule its
@@ -614,13 +606,6 @@ impl Sim {
         m.latest_slot_us = m.latest_slot_us.max(off);
     }
 
-    /// A node's own kept message is offered again.
-    pub(crate) fn kept_offered(&mut self) {
-        if let Some(m) = self.install.as_mut() {
-            m.offered_again[0] += 1;
-        }
-    }
-
     /// Every node's reboot into its image, in the order they were staged.
     pub fn install_rows(&self) -> &[InstallRow] {
         self.install.as_ref().map_or(&[], |m| &m.rows)
@@ -631,14 +616,6 @@ impl Sim {
     /// their channel.
     pub fn first_slots_kept(&self) -> [u64; 4] {
         self.install.as_ref().map_or([0; 4], |m| m.first_slots)
-    }
-
-    /// The kept message was given back, and offered again if `again`; if
-    /// not, its sender is told as of any other message (`bark_node::app`).
-    pub(crate) fn kept_given_back(&mut self, again: bool) {
-        if let (true, Some(m)) = (again, self.install.as_mut()) {
-            m.offered_again[1] += 1;
-        }
     }
 
     /// The installs' report: per node, the time from its staging, or from
@@ -709,10 +686,8 @@ impl Sim {
         let fates = self.kept_fates();
         let _ = writeln!(
             out,
-            "  kept across a reboot: {} messages; offered again {} times, given back {}; delivered {}, dropped {}, lost at the reboot {}, in flight {}, unaccounted {}",
+            "  kept across a reboot: {} messages; delivered {}, dropped {}, lost at the reboot {}, in flight {}, unaccounted {}",
             m.kept.len(),
-            m.offered_again[0],
-            m.offered_again[1],
             fates[0],
             fates[1],
             fates[2],
@@ -813,47 +788,55 @@ mod tests {
         assert_eq!(firmware("SECOND_MOST_US"), SECOND_MOST_US);
     }
 
-    /// The application's own message kept across a reboot, offered to its
-    /// core and given back, is counted as given back and kept to offer
-    /// again when it may go again; given back for no way, it is not, and
-    /// is left to its sender, the application keeping it no more.
+    /// A node's own text that its core held at the reboot is put back as
+    /// its own under the tag the traffic model's texts carry; given back
+    /// after the reboot, for no neighbour as its one neighbour is gone, it
+    /// reaches the traffic model by that tag, which keeps it to offer
+    /// again, as at any time (spec "Updates over the mesh", the install;
+    /// "Sending", Given back).
     #[test]
-    fn a_kept_message_given_back_to_go_again_is_counted() {
-        use bark_proto::{AppEvent, Held, NodeId, Why};
-        let held = Held {
-            notify: false,
-            notice: None,
-            dst_pos: bark_proto::Position::default(),
-            dst_id: NodeId([1; NodeId::LEN]),
-            payload: b"kept",
-            hops: 0,
-            wrong: 0,
-            at: HeldAt::Own { tag: 0 },
-        };
-        let slot = bark_node::carry::encode(&held).expect("a slot");
-        let given_back = |why| {
-            let sc = Scenario::new("kept", 1, 600.0)
-                .point("A", RoleSpec::Relay, 0.0, 0.0)
-                .point("B", RoleSpec::Relay, 100.0, 0.0)
-                .link("A", "B", -80.0);
-            let mut sim = Sim::new(&sc).unwrap();
-            sim.install = Some(InstallModel::new(2, (AwayForm::Bounded, Duration::ZERO)));
-            // Past its first rotation, with a way on, its core takes it.
-            sim.run_until(Instant::ZERO + secs(300.0));
-            sim.app.nodes[0].keep(slot, false);
-            sim.offer(0);
-            let e = AppEvent::GivenBack {
-                msg_id: held.msg_id(),
-                retry_at: Instant::ZERO,
-                why,
-                tag: 0,
-            };
-            sim.app_event(0, e);
-            let offered = sim.install.as_ref().unwrap().offered_again;
-            (offered, sim.app.nodes[0].own())
-        };
-        assert_eq!(given_back(Why::Busy), ([1, 1], Some(slot)));
-        assert_eq!(given_back(Why::NoWay), ([1, 0], None));
+    fn an_own_text_kept_across_a_reboot_is_given_back_to_its_sender() {
+        use crate::scenario::TrafficSpec;
+        let mut sc = Scenario::new("own", 1, 3_600.0)
+            .point("A", RoleSpec::Relay, 0.0, 0.0)
+            .point("B", RoleSpec::Relay, 100.0, 0.0)
+            .link("A", "B", -80.0);
+        sc.traffic.push(TrafficSpec::Periodic {
+            from: "A".into(),
+            to: "B".into(),
+            interval_s: 3_600.0,
+            start_s: Some(300.0),
+            payload_bytes: 20,
+        });
+        let mut sim = Sim::new(&sc).unwrap();
+        sim.install = Some(InstallModel::new(2, (AwayForm::Measured, Duration::ZERO)));
+        sim.run_until(Instant::ZERO + secs(290.0));
+        // B goes, so that A's text, once its core holds it, never leaves.
+        sim.power_off(1, "gone");
+        let mut t = sim.now;
+        while sim.relays[0].holding().next().is_none() {
+            t += Duration::from_millis(1);
+            sim.run_until(t);
+            assert!(t < Instant::ZERO + secs(310.0), "never taken");
+        }
+        let id = sim.relays[0].holding().next().expect("held");
+        let tag = *sim.texts.tags.get(&id).expect("a text");
+        sim.stage(0, None);
+        sim.install_reboot(0);
+        let back = sim.now + Duration::from_micros(SWAP_US + READING_MOST_US);
+        sim.run_until(back);
+        let local = sim.clocks[0].local(sim.now);
+        let held: Vec<_> = sim.relays[0].held(local).map(|m| m.at).collect();
+        let traffic = crate::traffic::TRAFFIC.tag();
+        assert_eq!(held, [HeldAt::Own { tag: traffic }]);
+        assert!(sim.traffic.offers[0].is_none(), "offered nothing meanwhile");
+        let again = |sim: &Sim| sim.traffic.offers[0].is_some_and(|o| o.tag == tag);
+        let until = sim.now + secs(600.0);
+        while !again(&sim) && sim.now < until {
+            let next = sim.now + secs(1.0);
+            sim.run_until(next);
+        }
+        assert!(again(&sim), "not given back to the traffic model");
     }
 
     /// The ask of the reboot's step is recorded as made, as the firmware
