@@ -2085,16 +2085,19 @@ origin is told by a **notice**, a frame
 
 A missing notice says nothing.
 
-**Where one begins.** For a message whose notify bit is set, a node begins an arrived
-notice as the ACK comes by which the node the message is addressed to,
-its `dst_id`, takes a hand-over of it from this node, forward, return or
-delivery ([delivery](#delivery); [the ACK](#the-ack)). A refusal or a
-seen answer begins none. It begins a not-there notice as it drops
-undelivered a message for another node that it holds, or would hold, in
-its delivery queue ([delivery queue](#delivery-queue), [owner](#owner)),
-in a flush as at any other time ([sleepy nodes](#sleepy-nodes), Turning
-sleepy). A node whose record of the message has gone, or holds neither a
-parent nor a sender ([message records](#message-records)), begins none.
+**Where one begins.** A node begins a notice only for a message whose
+notify bit is set, and only while it holds the message's record with a
+parent or a sender in it ([message records](#message-records)):
+
+- an arrived notice, as the ACK comes by which the node the message is
+  addressed to, its `dst_id`, takes a hand-over of it from this node,
+  forward, return or delivery ([delivery](#delivery);
+  [the ACK](#the-ack)). A refusal or a seen answer begins none.
+- a not-there notice, as it drops undelivered a message for another node
+  that it holds, or would hold, in its delivery queue
+  ([delivery queue](#delivery-queue), [owner](#owner)), in a flush as at
+  any other time ([sleepy nodes](#sleepy-nodes), Turning sleepy).
+
 A notice that begins at the origin ends there, its application told.
 Elsewhere a node begins one only where it has the place a notice it
 passes on would take (Taking one); a node about to turn sleepy, which
@@ -2129,66 +2132,73 @@ but that of its place (below). In choosing what to send it counts as
 having travelled no hop, and at the gate as one queued for its parent
 ([send queue](#send-queue)).
 
-**Giving its place.** A notice waits only while nothing else needs its place.
-One waiting in the regular room to be passed on gives it up to a packet
-that finds the room full and no hop place it may take
-([send queue](#send-queue)), a delivery or a notice among them, the bucket
-judged as if the notice's frame were not queued; the delivery of one held
-for a sleepy parent gives no place there. One held for a sleepy parent
-gives it up to a message for a node, a return or another notice that
-finds the delivery queue full ([delivery queue](#delivery-queue)). Of
-those that may, the oldest gives it up, the first this node took or
-began, never one whose hand-over is under way. A packet offered takes the
-place as the node decides to take it: the notice gives it up then, not
-once the ACK has gone ([the ACK](#the-ack)), and is lost even if the ACK
-never goes. The notice given up is lost, nobody told; its record's notice
-stays where it moved, so no other notice of that kind goes from here. An
-arrived notice that ends the not-there notice of its message (The record)
-takes that one's place before any other, ending it as it is taken. So a node lacks a place for a packet, or for a notice
-it would begin or pass on, only where no notice waits there or the bucket
-is short, and two nodes whose rooms are full of notices for each other
-take each other's rather than refuse them while both stand.
+**Giving its place.** A notice waits only while nothing else needs its
+place.
 
-**Taking one.** A node acts on a notice whose `dst_hop` is its own; of any
-other it notes what it notes of a DATA ([packet sender](#packet-sender)).
-It answers as it answers a DATA, on the channel the notice names
-([packet sender](#packet-sender), [the ACK](#the-ack)). One it would pass on, its record holding a parent
-and the notice moving the record forward, it takes only for a place: in
-the regular room, with the bucket holding the reply reserve, the frame,
-its ACK and everything queued, as for a packet to send on
-([send queue](#send-queue)), never a hop place and not by the gate; for a
-sleepy parent, a place in the delivery queue that a return held there
-would take; in either, the place a notice waiting there gives (Giving its
-place). Without one it refuses for want of room ([bans](#bans)). Any
-other notice it takes, and the notice goes no further:
+- *In the regular room* a notice waiting to be passed on gives its place
+  to a packet that finds the room full and no hop place it may take
+  ([send queue](#send-queue)), a delivery or a notice among them. The
+  bucket is judged as if the notice's frame were not queued. The
+  delivery of a notice held for a sleepy parent gives no place there.
+- *In the delivery queue* a notice held for a sleepy parent gives its
+  place to a message for a node, a return or another notice that finds
+  the queue full ([delivery queue](#delivery-queue)).
+- *Which.* The oldest that may, the first this node took or began; never
+  one whose hand-over is under way. An arrived notice that ends the
+  not-there notice of its message (The record) takes that one's place
+  before any other, ending it as it is taken.
+- *When.* The notice gives its place up as the node decides to take the
+  packet offered, not once the ACK has gone ([the ACK](#the-ack)): it is
+  lost even if the ACK never goes.
 
-- at the origin, whose record names which of its application's senders
-  sent the message ([message records](#message-records));
-- where it ends, nobody told: no record of the message is left, the
-  notice would not move the record forward, its parent is a sleepy node
-  this node does not hear beat or holds no mail for
-  ([return to parent](#return-to-parent), A sleepy parent), or the record
-  has neither a parent nor a sender, as for a message handed on after a
-  flush ([sleepy nodes](#sleepy-nodes), Turning sleepy) or released from a
-  wait for a refuser ([message records](#message-records)).
+The notice given up is lost, nobody told; its record's notice stays
+where it moved, so no other notice of that kind goes from here. So a
+node lacks a place for a packet, or for a notice it would begin or pass
+on, only where no notice waits there or the bucket is short, and two
+nodes whose rooms are full of notices for each other take each other's
+rather than refuse them while both stand.
 
-Once its ACK has gone the node moves its record and passes the notice on,
-or, at the origin, tells its application the message's long ID, the
+**Taking one.** A node acts on a notice whose `dst_hop` is its own; of
+any other it notes what it notes of a DATA
+([packet sender](#packet-sender)). It answers as it answers a DATA, on
+the channel the notice names ([the ACK](#the-ack)). What it does with
+the notice follows from its record of the message
+([message records](#message-records)), the first row that holds:
+
+| the record | the node |
+|---|---|
+| is gone, or the notice would not move it forward (The record) | takes the notice, which ends here, nobody told |
+| names a sender of its application: this is the origin | takes it, and tells its application |
+| holds a parent that is a sleepy node this node does not hear beat or holds no mail for ([return to parent](#return-to-parent), A sleepy parent) | takes it, and it ends here, nobody told |
+| holds a parent | passes it on: takes it only for a place, and without one refuses for want of room ([bans](#bans)) |
+| holds neither a parent nor a sender, as for a message handed on after a flush ([sleepy nodes](#sleepy-nodes), Turning sleepy) or released from a wait for a refuser | takes it, and it ends here, nobody told |
+
+The place of one to pass on is in the regular room, with the bucket
+holding the reply reserve, the frame, its ACK and everything queued, as
+for a packet to send on ([send queue](#send-queue)), never a hop place
+and not by the gate; for a sleepy parent, a place in the delivery queue
+that a return held there would take; in either, the place a notice
+waiting there gives (Giving its place).
+
+Once its ACK has gone the node moves its record and passes the notice
+on, or, at the origin, tells its application the message's long ID, the
 notice's kind and the message's sender ([sending](phone-link.md#sending),
 Notices). A sleepy node takes one in its window as it takes a DATA
 ([delivery](#delivery)).
 
-**Losses.** A notice is lost where a return is: a hop unanswered and its
-parent demoted or gone, a sleepy parent its relay does not hear beat, no
-place in a delivery queue, a record replaced
-([message records](#message-records)), any reset but an install's reboot,
-and, queued, an install's reboot that erases the tables, as it is routed
-by its message's record
-([updates over the mesh](#updates-over-the-mesh), the install); and where
-it gives its place (Giving its place). Nobody is told. A message lost
-before any delivery queue held it, as at the wrong-hop cap
-([hop count](#hop-count)), or that its node refuses while it is a relay,
-has no notice at all. How often each comes: roadmap D316.
+**Losses.** Nobody is told of a lost notice. A notice is lost:
+
+- where a return is: a hop unanswered and its parent demoted or gone, a
+  sleepy parent its relay does not hear beat, no place in a delivery
+  queue, a record replaced ([message records](#message-records));
+- at any reset but an install's reboot, and, queued, at an install's
+  reboot that erases the tables, as it is routed by its message's record
+  ([updates over the mesh](#updates-over-the-mesh), the install);
+- where it gives its place (Giving its place).
+
+A message lost before any delivery queue held it, as at the wrong-hop
+cap ([hop count](#hop-count)), or that its node refuses while it is a
+relay, has no notice at all. How often each comes: roadmap D316.
 
 ## Capacity and sizing
 
