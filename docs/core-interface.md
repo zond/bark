@@ -517,12 +517,12 @@ the pieces carry no bytes and a block decodes when its count of distinct pieces 
   After the reboot, before the first event, the driver gives the time away once,
   `rebooted(away, slot, now)`, then
   each entry with `remember(&kept, now)` and each message with `put_back(&held, now)`,
-  which age them by it (roadmap D180, D201). `Away { shorter, longer }` is the time from
-  the taking to `now` at its two ends, `longer` an `Option`: measured, `m − e` and
-  `m + e` with the time since the clock's start added; bounded, that time and the bound
-  added to it; not known, `longer` none, and the driver erases the tables and gives back
-  only the messages, which the core ages by the delivery TTL, so that none is taken as
-  fresher than it is (spec "Updates over the mesh", the install, the time away). The
+  which age them by it (roadmap D180, D201). `away` is an `Option`. Measured, `Away { shorter, longer }` is the time from
+  the taking to `now` at its two ends, `m − e` and `m + e` with the time since the clock's
+  start added. Not known, it is none: the driver then erases the tables and gives back only
+  the messages, which the core ages by the delivery TTL, so that none is taken as fresher
+  than it is. A driver that kept no tag for the application's own message gives it as a
+  forward with no parent (spec "Updates over the mesh", the install, the time away). The
   shorter end is rounded down and the longer up. The core never learns where the
   driver's clock started. Every age takes the longer end. With the two ends no more than
   twice the slots' allowance apart, a relay puts the taking at `now` less the shorter end
@@ -536,9 +536,7 @@ the pieces carry no bytes and a block decodes when its count of distinct pieces 
   The firmware learns the time away from the board's clock chip (`node.md`), and waits
   for its reading before the core's first event. The
   simulator gives the two ends as a scenario chooses: measured, the true time away with
-  an error drawn within a stated `e` on each side; bounded; or not known. `put_back` is
-  false for the application's own message, which the driver offers again as
-  `AppCommand::Send`, ahead of what is new. An instant before the clock's epoch cannot be
+  an error drawn within a stated `e` on each side; or not known. An instant before the clock's epoch cannot be
   put back, so a driver whose clock starts at its boot sets the epoch at least
   `remembered_within(config)`, the swap and the tables' write before the boot
   (`bark-fw/src/clock.rs`).
@@ -616,7 +614,7 @@ simulator keeps the last one across a `restart` and drops it at a `wipe`.
 | Update (§4) | the policy takes every image offered; a piece kept is counted, and a block decodes at its count of pieces, a release's table proving it and a forged one never, the store beginning when the core asks; a piece's bytes are not written; a scenario's forger holds an image whose table proves nothing and streams it (`bark-sim/src/update.rs`) | `Holds` for the running image if the record's header is its version's and the slot hashes to it; the policy of `bark_image::policy`; a table sought in RAM and proved, the store begun with it when the core asks and once it is opened, then the pieces in the external flash's store, a step at a time; a piece served coded from the slot or the decoded blocks, or not sent if not filled within 372.8 ms; the image checked and staged as from the phone, and a reboot at a quiet moment; at its first boot the image confirms itself at `AppEvent::Heard`, or, with none within `update::heard_within` of its start, resets for the swap back, and the image back gives it up (`bark-fw/src/update/mesh.rs`, `update.rs` `trial`, `bark-fw/README.md` "Updates") |
 | Notice (§4) | counted against the traffic model's texts, each by its tag (`bark-sim`) | each notice logged, and a phone's put in its Notices, the newest 48 for each paired record and for the guests together, in RAM, emptied by any reboot; a message given back for no way is put there too, as kind 0; the mailbox's replies set no notify bit, so none comes for them (`bark-fw/src/node.rs`, `bark-fw/src/ble/`) |
 | Inbox (§4) | the application reads and confirms each message at once | the node keeps the oldest in its mailbox's ring and confirms it once its slot is written; the phones read their own from the ring (`bark-fw/src/node.rs`, spec "Phone link", Receiving) |
-| Give-back (§4) | a tag for the traffic model's texts, the mailbox and what a node kept across a reboot; a text goes again for busy while young enough and for no neighbour, and ends for no way; a mailbox's reply and a kept message go again but for no way (`bark-sim/src/sim.rs`, `install.rs`) | a tag for each paired record, one for each guests' bit, the mailbox, the message carried across a reboot and the bench; a phone's busy or no neighbour is its Given back value, a record's kept in RAM across its links, a guest's on a guest's link of its bit and dropped with it; a phone's no way is put in its Notices (Notice, above); the mailbox's reply and the carried message go again but for no way; the bench's is logged (`bark-fw/logic/src/given_back.rs`, `bark-fw/src/node.rs`, `bark-fw/src/ble/`) |
+| Give-back (§4) | a tag for the traffic model's texts and the mailbox; a text goes again for busy while young enough and for no neighbour, and ends for no way; a mailbox's reply goes again but for no way (`bark-sim/src/sim.rs`) | a tag for each paired record, one for each guests' bit, the mailbox and the bench; a phone's busy or no neighbour is its Given back value, a record's kept in RAM across its links, a guest's on a guest's link of its bit and dropped with it; a phone's no way is put in its Notices (Notice, above); the mailbox's reply goes again but for no way; the bench's is logged (`bark-fw/logic/src/given_back.rs`, `bark-fw/src/node.rs`, `bark-fw/src/ble/`) |
 
 ## 6. Memory
 

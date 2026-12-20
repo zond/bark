@@ -10,10 +10,9 @@ pub enum Sender {
     Mailbox,
     /// A bench build's command (`bench.rs`): tag 1.
     Bench,
-    /// Told to no one, tag 2: a message the node kept across a reboot
-    /// from an image that did not keep its sender, or one from a link that
-    /// is no paired phone's and has written no recipient tag (spec
-    /// "Sending", Given back).
+    /// Told to no one, tag 2: a message from a link that is no paired
+    /// phone's and has written no recipient tag (spec "Sending", Given
+    /// back).
     Unknown,
     /// A pairing, for as long as its record stays with that phone (spec
     /// "Sending", Given back). Its tag is drawn from one counter that wraps
@@ -80,11 +79,11 @@ impl Sender {
 const _: () =
     assert!(u8::MAX as u16 + 1 - FIRST_GUEST as u16 == bark_link::GuestBits::COUNT as u16);
 
-/// Whether a message of the node's own, the mailbox's reply or the one
-/// carried across a reboot, is offered again after it was given back for
-/// `why`: busy or with no neighbour once the node takes one, but not one
-/// whose search found no way, which the relays that searched would take
-/// for one they have had (spec "Mailbox", The answer; "Message records").
+/// Whether a message of the node's own, the mailbox's reply, is offered
+/// again after it was given back for `why`: busy or with no neighbour
+/// once the node takes one, but not one whose search found no way, which
+/// the relays that searched would take for one they have had (spec
+/// "Mailbox", The answer; "Message records").
 pub const fn goes_again(why: Why) -> bool {
     !matches!(why, Why::NoWay)
 }

@@ -1,8 +1,8 @@
 //! The bench's probe of the board's PCF8563 clock chip
 //! (`docs/clock-probe-2026-12-13.md`): whether it answers at the voltage
 //! the pins run at, keeps counting through each kind of reset, and how
-//! precisely its seconds edge is found by polling. The registers are
-//! decoded in `bark_fw_logic::clock_chip`.
+//! precisely its seconds edge is found by polling and by the node's
+//! search. The registers are decoded in `bark_fw_logic::clock_chip`.
 //!
 //! The bus is the node's (`bark_parts::clock_chip`), driven here with the
 //! processor held where an edge is to be found precisely.
@@ -156,9 +156,9 @@ pub struct Edge {
     pub registers: Registers,
     /// The count, seconds since 2000.
     pub c: u32,
-    /// The reads of the seconds the polls for it made, a second poll's
-    /// included when the first's edge was refused, or a search's close
-    /// parts made; not the registers' reads after each.
+    /// The reads of the seconds the polls or the search for it made, a
+    /// second poll's included when the first's edge was refused; not the
+    /// registers' reads after each.
     pub reads: u32,
 }
 
@@ -262,17 +262,16 @@ impl ClockChip {
         sleep_until(clock, edge + SLEEP_US).await;
     }
 
-    /// An edge found with few reads, by the node's own search
-    /// (`bark_parts::clock_chip::ClockChip::edge`), the seldom part a read
-    /// once a `step`; with `step` zero, the poll back to back alone, as
-    /// [`ClockChip::edge`] does. Returns the edge, its `reads` the close
-    /// parts', and the seldom part's reads.
-    async fn search(&mut self, clock: &Clock, step: u64) -> Result<(Edge, u32), Error> {
+    /// An edge found by the node's own search
+    /// (`bark_parts::clock_chip::ClockChip::edge`), a read once a `step`;
+    /// with `step` zero, by the poll back to back alone, as
+    /// [`ClockChip::edge`] does.
+    async fn search(&mut self, clock: &Clock, step: u64) -> Result<Edge, Error> {
         if step == 0 {
-            return Ok((self.edge(clock)?, 0));
+            return self.edge(clock);
         }
         let f = self.chip.edge(|| clock.now_us(), step).await?;
-        Ok((probed(clock, &f), f.seldom))
+        Ok(probed(clock, &f))
     }
 }
 
@@ -287,7 +286,7 @@ fn probed(clock: &Clock, f: &bark_parts::clock_chip::Found) -> Edge {
         read: (f.end_us - f.new_us) as u32,
         registers: f.registers,
         c: f.counted.edge.c,
-        reads: f.close,
+        reads: f.reads,
     }
 }
 
@@ -595,11 +594,13 @@ pub async fn edges(chip: &mut ClockChip, clock: &Clock, n: u32) {
     }
 }
 
-/// `clock search n step_ms`: n edges found with few reads
+/// `clock search n step_ms`: n edges found by the node's search
 /// ([`ClockChip::search`]), each search started at another phase of the
 /// second ([`SEARCH_PHASE_MS`]); each edge on the node's clock and the
-/// stopwatch with the reads that found it, and each clock's rate against
-/// the chip's over them.
+/// stopwatch with the reads, the bytes and the window that found it, from
+/// which the host fits the edges' line, the bytes' advance taken out; then
+/// each clock against the chip's from the first edge to the last, the
+/// advance left in.
 pub async fn searches(chip: &mut ClockChip, clock: &Clock, n: u32, step_ms: u32) {
     crystal();
     let step = u64::from(step_ms) * 1000;
@@ -607,14 +608,14 @@ pub async fn searches(chip: &mut ClockChip, clock: &Clock, n: u32, step_ms: u32)
     let mut total = 0;
     for k in 0..n {
         let before = chip.chip.bytes();
-        let (e, coarse) = match chip.search(clock, step).await {
-            Ok(found) => found,
+        let e = match chip.search(clock, step).await {
+            Ok(e) => e,
             Err(e) => {
                 log::warn!("clock search k={}: {:?}", k, e);
                 return;
             }
         };
-        total += coarse + e.reads;
+        total += e.reads;
         let bytes = chip.chip.bytes().wrapping_sub(before);
         let f = *first.get_or_insert(e);
         // As in `edges`.
@@ -622,7 +623,7 @@ pub async fn searches(chip: &mut ClockChip, clock: &Clock, n: u32, step_ms: u32)
         let off = (e.at - f.at) as i64 - chip_us;
         let fine_off = (e.fine - f.fine) as i64 - chip_us;
         log::info!(
-            "clock search k={} step_ms={} c={} vl={} node_us={} off_us={} fine_us={} fine_off_us={} window_us={} coarse_reads={} fine_reads={} bytes={}",
+            "clock search k={} step_ms={} c={} vl={} node_us={} off_us={} fine_us={} fine_off_us={} window_us={} reads={} bytes={}",
             k,
             step_ms,
             e.c,
@@ -632,7 +633,6 @@ pub async fn searches(chip: &mut ClockChip, clock: &Clock, n: u32, step_ms: u32)
             e.fine,
             fine_off,
             e.window,
-            coarse,
             e.reads,
             bytes
         );
@@ -716,7 +716,13 @@ pub async fn poke(chip: &mut ClockChip, clock: &Clock, n: u32, what: Poke) {
         b.c,
         b.at,
         b.fine,
-        first.counted.to(&second.counted),
+        // From the first edge's new read to the second's, both counted
+        // (`bark_fw_logic::clock_chip::Counted`).
+        second
+            .counted
+            .bytes
+            .wrapping_sub(first.counted.bytes)
+            .wrapping_add(chip::SECONDS_BYTES),
         took
     );
 }

@@ -582,7 +582,7 @@ impl Sim {
     /// application still waits to hand it.
     pub(crate) fn held_tags(&self) -> std::collections::HashSet<u32> {
         // A node in its swap holds its application's message, and has
-        // kept its core's in flash.
+        // kept what its core held in flash.
         let swapping = |i: usize| self.install.as_ref().is_some_and(|m| m.swapping(i as u32));
         let alive = |i: usize| self.nodes[i].alive || swapping(i);
         let relays = self
@@ -600,9 +600,7 @@ impl Sim {
             .enumerate()
             .filter(|(i, _)| alive(*i))
             .filter_map(|(_, o)| o.as_ref().map(|o| o.tag));
-        let own = self.app.nodes.iter().filter_map(|a| a.own());
-        let own = own.filter_map(|s| bark_node::carry::decode(&s).map(|m| m.msg_id()));
-        let kept = self.install.iter().flat_map(|m| m.waiting()).chain(own);
+        let kept = self.install.iter().flat_map(|m| m.waiting());
         relays
             .chain(kept)
             .filter_map(|id| self.texts.tags.get(&id).copied())

@@ -356,8 +356,8 @@ fn the_ask_and_a_notice_are_kept_across_an_install() {
     let id = send(&mut h, o, dst, b"across two reboots", true);
     let held = |h: &Harness<Node>| h.nodes[m].core.holding().any(|x| x == id);
     assert!(h.run_until(h.now + secs(30), held), "M never held it");
-    let own = swap(&mut h, m, relay(300.0, 2), secs(30));
-    assert!(own.is_empty());
+    let left = swap(&mut h, m, relay(300.0, 2), secs(30));
+    assert!(left.is_empty(), "all put back");
     block.set(Some(o));
     let notice = id.notice(NoticeKind::Arrived);
     let holds_notice = |h: &Harness<Node>| h.nodes[m].core.holding().any(|x| x == notice);
@@ -369,8 +369,8 @@ fn the_ask_and_a_notice_are_kept_across_an_install() {
         notify_bits(&h, m, id).iter().all(|&x| x),
         "the notify bit kept"
     );
-    let own = swap(&mut h, m, relay(300.0, 2), secs(30));
-    assert!(own.is_empty());
+    let left = swap(&mut h, m, relay(300.0, 2), secs(30));
+    assert!(left.is_empty(), "all put back");
     block.set(None);
     let back = |h: &Harness<Node>| !told(h, o, id).is_empty();
     assert!(h.run_until(h.now + secs(120), back), "no notice");

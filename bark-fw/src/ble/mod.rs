@@ -66,9 +66,9 @@ pub use controller::{controller, mpsl, MpslParts};
 use fmt::{HostError, StackError};
 use gatt::{server, Cccd, Gatt, Server};
 pub use node_side::{
-    answer, booting, given_back, given_backs_hold, given_backs_kept, given_backs_restore,
-    linked_records, notice, phones_moved, publish, raise, records_changed, refuse_taken,
-    serve_read, status, take_request, take_send, told_status, waiting,
+    answer, booting, given_back, given_backs_kept, given_backs_restore, linked_records, notice,
+    phones_moved, publish, raise, records_changed, refuse_taken, serve_read, status, take_request,
+    take_send, told_status, waiting,
 };
 use node_side::{asking, public, turn_moved};
 use serving::Serving;

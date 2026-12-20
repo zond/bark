@@ -282,10 +282,17 @@ core has closed (`Node::closed`). It keeps what the core
 holds (`Node::held`) in the slots the firmware writes to its flash,
 and its tables, is off for the swap, 59.0 s from the loader's figures
 (`bark-fw/README.md`, "Updates"), and comes back as after a restart,
-with a new core and its stored state. The new core takes the tables
-back and then the kept messages, each where it was (`Node::put_back`);
-the application's own message, if it held one, is offered again ahead
-of what is new. The summary gives,
+with a new core and its stored state. By default the time away is
+measured, as on a board's clock chip: the core starts with the chip's
+first edge after the swap, up to the longest second, 1 004.6 ms, later,
+and is told the true time away with an error drawn uniformly within
+`error_ms`, 62 ms by default, an install's (`docs/node.md`, "The
+board's clock chip"). With `away = "unknown"` it is not known, as after
+a boot whose chip gave no reading. The new core takes the tables back,
+where the time away is known, and then the kept messages, each where
+it was (`Node::put_back`), the application's own message as its own,
+whose give-back reaches the traffic model or the mailbox as at any
+time. The summary gives,
 per node, the time from staging to reboot, the most from a close to
 its reboot against the radio's wait, and what it kept, and the
 fate of every kept message (`--installs FILE` writes the rows).

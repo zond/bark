@@ -387,17 +387,9 @@ pub fn given_backs_restore(
     let numbers = crate::phones::read(|p| p.records.map(|r| r.map(|r| r.number)));
     LINK.lock(|l| {
         let mut l = l.borrow_mut();
-        let held = l.given_back.held();
         l.given_back = GivenBacks::kept(kept, numbers, now, away);
-        l.given_back.hold(held);
         l.numbers = numbers;
     });
-}
-
-/// At boot: the tag of the message of its own the node kept, which no
-/// phone takes while the node may give it back (`given_back::GivenBacks::hold`).
-pub fn given_backs_hold(tag: u8) {
-    LINK.lock(|l| l.borrow_mut().given_back.hold(Some(tag)));
 }
 
 /// The records changed (`phones::with`): if their numbers, the public

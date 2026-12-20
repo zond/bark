@@ -61,12 +61,12 @@ pub const fn written_us(bytes: u32, sectors: u32) -> u64 {
 /// region, the phones' links ended within `supervision_us`, and the
 /// tables written to theirs, each at the flash's maximum times. The
 /// tables' wait for a running search of the clock chip ends at most
-/// [`ATTEMPT_US`](crate::clock_chip::ATTEMPT_US) after the taking, which
+/// [`SEARCH_US`](crate::clock_chip::SEARCH_US) after the taking, which
 /// the links' ending before it may outlast alone, so it adds nothing.
 /// The core's close before it, up to 498.5 ms, runs in the loop's steps,
 /// each followed by a feed.
 pub const fn reboot_us(supervision_us: u64) -> u64 {
-    let carried = (bark_node::carry::SLOTS * bark_node::carry::SLOT_LEN) as u32;
+    let carried = (bark_node::carry::HELD_MAX * bark_node::carry::SLOT_LEN) as u32;
     let tables = bark_node::tables::MAX_LEN as u32;
     written_us(carried, CARRY.len / SECTOR)
         + supervision_us
@@ -127,12 +127,13 @@ mod tests {
 
     #[test]
     fn the_reboots_writes_at_the_flash_maxima() {
-        // 168 slots of 256 bytes, 2 688 chunks of 3.403 ms, and 11 erases
-        // of 12.059 ms: 9.28 s.
+        // 167 slots of 256 bytes, 2 672 chunks of 3.403 ms, and 11 erases
+        // of 12.059 ms: 9.23 s.
         assert_eq!(
-            written_us(168 * 256, 11),
-            11 * (12_000 + 59) + 2_688 * (3_000 + 184 + 219)
+            written_us(167 * 256, 11),
+            11 * (12_000 + 59) + 2_672 * (3_000 + 184 + 219)
         );
+        assert_eq!(bark_node::carry::HELD_MAX, 167);
         // The phones' 32 s dominate; some 46 s in all.
         let reboot = reboot_us(32_000_000);
         assert!(reboot > 40_000_000 && reboot < 50_000_000, "{reboot}");

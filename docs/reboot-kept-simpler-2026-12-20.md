@@ -1,6 +1,7 @@
 # What a node keeps across a reboot, kept more simply (2026-12-20)
 
-A proposal, not yet cleared by the owner. Nothing here is built. It
+Cleared by the owner 2026-12-20, all three parts ("Yeah do it all
+please"). It
 changes nothing on the air. It changes the specification's text on the
 install, `node.md`, `core-interface.md`, one stored layout, and the
 code behind them, so it follows "Changing the protocol" in `AGENTS.md`.
@@ -105,7 +106,7 @@ any other time, where today the node keeps trying by itself.
 
 ### C. The time away is measured or not known
 
-For the owner to choose; A and B do not depend on it.
+A and B do not depend on it.
 
 | | how it is | how it will be |
 |---|---|---|
@@ -185,3 +186,239 @@ eight bytes). Nothing else is renumbered.
 5. Build, A and B apart, each in its own checkout; review; adversarial
    review.
 6. The simulations, then the boards and a phone, as above.
+
+## Done
+
+- Step 1, 2026-12-20: cleared, A, B and C.
+- Step 2, 2026-12-20: the specification rewritten on the branch
+  `kept-simpler`: `protocol.md` ("Channel at boot", "Relay choice",
+  "Notices", "Updates over the mesh"), `phone-link.md` ("Sending",
+  Given back), `node.md` ("Across a reset", "The board's clock chip",
+  the pages), `core-interface.md`. Figures to confirm against the
+  code's constants in step 5: the search's longest, 1 013.7 ms; 102
+  reads; `e` 62 ms.
+- B, settled while writing: the pairing's tag is no longer held back
+  from other pairings after the boot; the message is then any message
+  of that pairing's. Where the tags were not kept the driver gives the
+  own message to the core as one to send on with no parent.
+
+## The code's shape (step 4)
+
+Two pieces of work, apart: the time away (A and C), and the own
+message (B). They meet in `bark-fw/src/tables.rs` (`Back::give`) and
+`bark-sim/src/install.rs`.
+
+**The time away.**
+
+- `bark-fw/logic/src/clock_chip.rs`. `Search` is one part: a read once
+  a step on a schedule from the first read, until the seconds change or
+  a read starts past the longest second; then the registers twice.
+  `Next` is `Read`, `Registers`, `Found`, `Failed`. Gone: `Seen`,
+  `Part::Close`, the second attempt, `MARGIN_US`, `close_us`,
+  `close_most`, `Rate`, `RATE_SANE_NS`, `at_boot`'s `c0`. `STEP_US` is
+  10 ms with its reason; `reads_most`, `SEARCH_US` and `SECOND_MOST_US`
+  are derived and asserted. `Taken` is `c1`, `e1_us`, `h1_us`, ten
+  bytes, and `Taken::away` is `m = H + e1 − e2`,
+  `e = W + a + h1 + h2 + R × H`. `Edge::found` keeps its checks, the
+  one that the registers' reads ended before the next edge could come
+  among them: without it a task held for whole minutes between the
+  reads would misplace the count.
+- `bark-fw/parts/src/clock_chip.rs`: `edge` drives that search;
+  `Found` counts its reads.
+- `bark-fw/src/clock_chip.rs`: no `C0`. The boot reads the registers,
+  sets a chip found unset, writes CLKOUT off, and searches only where
+  the boot awaits a reading. `taken` encodes `c1` alone.
+- `bark-fw/logic/src/kept.rs`: `away_us` and `away_ends` become one
+  function, the reading or none. `bark_image::boot::time` loses what
+  only the bound read; `bark_image::kept::Word::Mark` keeps its place
+  in the words, unused, so that the loader's word does not move. The
+  loader's binary stays byte for byte.
+- `bark-node/src/tables.rs`: the header loses `written_us` and eight
+  bytes of the chip; layout 7.
+- `bark-fw/src/tables.rs`: `Back` holds the header and the reset's
+  cause; the mark is neither written before the reset nor read.
+- `bark-fw/console`: the probe follows the one search; commands whose
+  subject is gone go.
+- `bark-sim`: `AwayForm` is `Measured` or `Unknown`; the error's
+  default is 62 ms; the reading arrives with the chip's first edge
+  after the boot, not a second after it.
+
+**The own message.**
+
+- `bark-proto`: `Node::put_back` takes `HeldAt::Own { tag }` through
+  the part of `originate` after its gates: the record as the
+  application's own with its tag, the send-queue place, `own.id` set.
+  `Node::remembered` keeps the own message's record.
+- `bark-node`: `carry::put_back(core, slot, tags_kept, now)` gives an
+  own message as a forward with no parent where the tags were not
+  kept; `Back` is `Core`, `NoRoom`, `Torn`; `slots` and `SLOTS` lose
+  the extra slot; `Tidy` and `after`'s leave-alone case go. `App`
+  loses its type parameter and everything of the kept message;
+  `Parts` loses `kept`, `kept_offered`, `kept_given_back`;
+  `Sender::Unknown` goes.
+- `bark-fw`: `Carry::put_back` erases the region once the messages are
+  back; `given_backs_hold` and `GivenBacks::hold` go (the next tag to
+  draw is kept with the tags already).
+- `bark-sim`: the application's parts and the install's counters
+  follow; a kept own message given back is a text or a reply given
+  back as any other.
+
+## The reviews (step 3)
+
+Two reviews of the specification's change, apart, 2026-12-20.
+
+**The editing review** was taken nearly whole: the install's long table
+cells became paragraphs ("What it keeps", "The time away", "The slots'
+allowance") above a table of figures; `e1`, `e2` are `t1`, `t2`;
+repeated reasons were left in `node.md` alone.
+
+**The breaking review**, what it found and what was done:
+
+| found | done |
+|---|---|
+| With the tables erased, the own message put back with no parent has no neighbour and was said to be dropped at once | It goes back as mail handed on at a turn to sleepy does, which waits for a neighbour (`Routed::WaitsUntil`); the text cites that rule |
+| C empties a phone's Given back value, and loses the tags, at every boot without a reading: a phone keeps showing a message as taken | The phones' tags and give-backs need no time: they are kept whenever the tables were written whole, a busy wait starting again at the boot. The own message then has its sender in every case but tables torn or of another layout |
+| C also drops the delivery queue's mail for sleepy nodes and queued notices at such a boot, which the plan did not say | True, and C's cost: said in the text. How often a chip gives no reading is to be counted on the bench (below) |
+| The own message's record may be older than the delivery TTL and not kept | `put_back` makes it afresh from the page, which holds the tag, as it does a forward's |
+| A no-neighbour give-back after the boot may follow a frame that went out before it | Weighed and left: the phone offers the same message again under the same ID, which the network knows, as the driver did by itself before |
+| A guest's message given back after the boot reaches no one, the link having ended | Left, as at any time a guest's link has ended; put back, the message meets no gate, so only a lost way on, a sleepy node's first hop or no way gives it back |
+| The step's reason, 1.13 s, 23.5 ms | Corrected: the windows and the advance are equal near 9 ms; 1.12 s; 23.6 ms |
+| No figure showed the longest install within the allowance | Added: 84 s and 74 ms with every flash time at its maximum; 116 s and 93 ms for a phone's reboot that waits for another link |
+| `R` stated as firm; its temperature reason not true of two crystals on one board | `R` is provisional with `B` and `W`; the 100 ppm are called a margin |
+| `Away` with an optional longer end is left from the bounded case | `rebooted` takes an optional `Away` of two ends |
+
+The check that the registers' reads ended before the next edge could
+come stays in the text and the code.
+
+Changes to the plan from these: `bark_image::boot::time` keeps
+`swap_max_us`, which `node.md` cites; the firmware gives the phones'
+bytes back whenever the header is whole; the boards' check measures the
+chip's rate against the node's clock, for `R`; the bench's logs are
+counted for boots with no reading.
+
+## A rule cleared while building
+
+Cleared by the owner 2026-12-20 ("Sure"). A message whose search starts
+at a node with neither a parent nor a sender, and which finds no
+neighbour at all, waits for one, routed again every 60 s, on any node.
+Before, only a sleepy node waited, and a relay dropped it at once. It
+reaches mail handed on at a turn to sleepy, a message released from a
+wait for a refuser, and a node's own put back after a reboot that kept
+no tables, which a relay would else have dropped at its first look
+(`waits_alone`, spec "Return to parent").
+
+## Built (step 5)
+
+2026-12-20, two builders, each in a checkout of its own, merged on
+`kept-simpler`. The time away: `bark-fw/logic/src/clock_chip.rs` 879
+lines to 585 without its tests; 789 lines in and 1 559 out over 31
+files; the loader's binary byte for byte the same. The own message:
+878 lines in and 1 021 out over 29 files, the image 3.4 kB smaller.
+Confirmed against the constants: 102 reads, the longest search
+1 013.64 ms, `e` 61.96 ms at 64 s, the allowance reached at 169 s.
+`Sender::Unknown` stays for a link that wrote no Recipient. The path
+by which a forward put back asked admission again was shown dead and
+removed.
+
+## The code's reviews (step 5)
+
+Two reviewers, apart, each set to break one half of the merged code.
+
+| found | done |
+|---|---|
+| an own message set aside to be delivered here was put back queued, and with no neighbour was given back for none, which it does not need | put back set aside, as its done record says; a test |
+| `originate`, sharing the put-back's queueing, had the send queue fed at once, which it never did: a change outside reboots | the shared part queues without the feed |
+| the tables were erased before the messages were put back: a reset between them left messages with no senders' tags | the tables are erased after |
+| the mark that a reading is used was written only by a boot that waits for one; after a reset before the erase, a later boot could take a reading across a boot that had set or read the chip | written by every boot that finds a whole header |
+| two bench scenarios waited for a log line's old ending, and two checks could no longer fail | corrected, removed |
+| the console's fit of the searches' edges took the read's start for the edge and left the reads' advance in, some 1 000 ppm | the fit is the host's, from each search's line, its bytes and window |
+
+Left as they were, none new with this change: a message of the node's
+own that its first hop took and that came back to be searched on is
+held as a forward, and where the records are erased and the tags kept
+its sender is not told if its search runs out; a mailbox's reply given
+back after a reboot is not sent again, the rounds ending at a reboot
+(`floor-and-fetch-2026-12-14.md`), though the log line says it is; an
+image with a smaller send queue than the one before it would not take
+back all that was kept.
+
+## The simulations (step 6)
+
+2026-12-20, the code before the change against the code after it, the
+same scenarios and seeds.
+
+`district`, seed 1, no installs: the same output line for line, so
+nothing moved outside a reboot.
+
+Every node installing, the error of the time away 62 ms where it was
+17 ms:
+
+| scenario, seed | delivered, before / after | a sleepy node's radio, mA | anchor changes per 1 000 sleepy node-hours | first slots early or late |
+|---|---|---|---|---|
+| `district-install` 1 | 92.4 / 93.0 % | 0.354 / 0.354 | 884 / 889 | 0 / 0 |
+| 2 | 92.2 / 91.6 % | 0.358 / 0.353 | 828 / 874 | 0 / 0 |
+| 3 | 91.9 / 92.4 % | 0.359 / 0.364 | 830 / 833 | 0 / 0 |
+| `district-x64-install` 1 | 51.2 / 50.0 % | 0.543 / 0.543 | 1 112 / 1 115 | 0 / 0 |
+| 2 | 49.2 / 50.6 % | 0.553 / 0.548 | 1 037 / 1 037 | 0 / 0 |
+| 3 | 51.0 / 54.5 % | 0.588 / 0.539 | 1 053 / 1 019 | 0 / 0 |
+
+`ring-install`, six seeds summed: of the texts sent a delivery TTL
+before the end, 25 786 of 26 347 delivered before, 97.9 %, and 26 253
+of 26 837 after, 97.8 %; no message lost at a reboot or unaccounted in
+either. Of all texts 96.4 % before and 95.5 % after: the difference is
+texts still under way at the end, 498 and 739, a count that runs from
+26 to 177 between seeds of one code.
+
+## The boards and a phone (step 6)
+
+2026-12-20, bench builds of the merged code.
+
+The search, 600 on each of boards 3112 and f4f5, a read every 10 ms,
+each begun at another phase of the second: every one found its edge;
+51.6 reads and 230 bytes a search on average, 101 and 428 at most; the
+windows 9.98 to 10.07 ms; the edges at most 6.5 ms from their line, a
+window's half and what `W` allows. Four searches five minutes apart on
+f4f5, 1 028 bytes in all: its clock 190 ppm from its chip's, give or
+take 12, of the 600 `R` allows. With that rate the 600 searches' bytes
+advanced the chip 4.6 µs each, of the 20 `B` allows.
+
+Installs, each a newer image sent over the phone link from a computer:
+
+| board | measured, s | by the host's clock, s | the middle less the host's |
+|---|---|---|---|
+| 3112 | 65.037 to 65.155 | 65.101 | −5 ms |
+| | 66.703 to 66.828 | 66.765 | 0 ms |
+| | 66.313 to 66.438 | 66.371 | +4 ms |
+| | 66.194 to 66.318 | 66.254 | +2 ms |
+| | 66.533 to 66.658 | 66.588 | +7 ms |
+| | 66.653 to 66.778 | 66.716 | −1 ms |
+| f4f5 | 65.906 to 66.026 | 65.969 | −3 ms |
+| | 66.834 to 66.957 | 66.889 | +7 ms |
+| | 66.654 to 66.777 | 66.713 | +2 ms |
+| | 66.414 to 66.537 | 66.470 | +5 ms |
+
+The host's figure is from its stamps on the log's lines within 40 s of
+the reset, good to a few ms. Every boot had a reading, and every
+neighbour entry kept came back.
+
+The slots: 3112's first slot heartbeat after each of seven installs
+fell 53 to 63 ms after its old schedule, and f4f5's after one 61 ms,
+by the host's clock: late by the error, as a kept slot is placed, and
+within the 125 ms allowed.
+
+A text held at the install: 3112's one live neighbour silenced, a text
+typed on its console 3 s before the reboot. Kept, put back, its
+hand-over to the silent neighbour failed, and it was given back to its
+sender 4.4 s after the boot. The same from a phone, a guest at 3112:
+taken with the guest's tag 2.7 s before the reboot, kept with its record,
+put back, and given back for no neighbour under that tag 11.2 s after
+the boot.
+
+The guest's phone was not told. Its visit after the boot had ended a
+second before the give-back, and a guest's give-back goes to no one
+once its link has ended ([sending](phone-link.md#sending), Given back);
+the app goes on showing the text as sent. That is so of any guest's
+text given back after its visit, with or without a reboot.
+
+Not run: the scenarios `d293-kept` and `d306-held`, five hours each,
+whose installs are over the mesh.

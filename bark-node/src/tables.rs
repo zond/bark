@@ -24,16 +24,15 @@ const MAGIC: [u8; 4] = *b"tabl";
 
 /// The tables' layout: tables of another are not taken, so an image that
 /// changes an entry's layout or the header's raises it.
-const VERSION: u8 = 6;
+const VERSION: u8 = 7;
 
 /// Where the header's fields lie: the magic, the layout, the neighbour and
-/// record counts, the µs to the header's write, the check, then the phones'
-/// bytes, the kept slot and the clock chip's reading, and the used byte.
+/// record counts, the check, then the phones' bytes, the kept slot and the
+/// clock chip's reading, and the used byte.
 const VERSION_AT: usize = MAGIC.len();
 const NEIGHBOURS_AT: usize = VERSION_AT + 1;
 const RECORDS_AT: usize = NEIGHBOURS_AT + 2;
-const WRITTEN_AT: usize = RECORDS_AT + 2;
-const CHECK_AT: usize = WRITTEN_AT + 4;
+const CHECK_AT: usize = RECORDS_AT + 2;
 
 /// Bytes the application keeps of its phones in the header: each paired
 /// record's tag and what it was given back and has not read, and the next
@@ -46,7 +45,7 @@ const PHONES: usize = CHECK_AT + CHECK_LEN;
 
 /// Bytes of the clock chip's reading at the taking, which the firmware
 /// encodes (`bark_fw_logic::clock_chip::Taken`).
-pub const CLOCK_LEN: usize = 18;
+pub const CLOCK_LEN: usize = 10;
 
 /// The relay's next slot, µs after the taking, all ones for none, and its
 /// channel; then the clock chip's reading.
@@ -69,9 +68,6 @@ pub struct Header {
     pub neighbours: u16,
     /// Records, after them.
     pub records: u16,
-    /// µs from when the core gave the tables to the header's write: time
-    /// away the core is told of after the reboot.
-    pub written_us: u32,
     /// What the application keeps of its phones ([`PHONES_LEN`]).
     pub phones: [u8; PHONES_LEN],
     /// The relay's next slot at the taking.
@@ -89,7 +85,6 @@ impl Header {
     pub fn new(
         neighbours: u16,
         records: u16,
-        written_us: u32,
         phones: [u8; PHONES_LEN],
         slot: Option<KeptSlot>,
         clock: [u8; CLOCK_LEN],
@@ -99,7 +94,6 @@ impl Header {
         Header {
             neighbours,
             records,
-            written_us,
             phones,
             slot,
             clock,
@@ -114,8 +108,7 @@ impl Header {
         b[..VERSION_AT].copy_from_slice(&MAGIC);
         b[VERSION_AT] = VERSION;
         b[NEIGHBOURS_AT..RECORDS_AT].copy_from_slice(&self.neighbours.to_be_bytes());
-        b[RECORDS_AT..WRITTEN_AT].copy_from_slice(&self.records.to_be_bytes());
-        b[WRITTEN_AT..CHECK_AT].copy_from_slice(&self.written_us.to_be_bytes());
+        b[RECORDS_AT..CHECK_AT].copy_from_slice(&self.records.to_be_bytes());
         b[CHECK_AT..PHONES].copy_from_slice(&self.check);
         b[PHONES..PHONES + PHONES_LEN].copy_from_slice(&self.phones);
         b[KEPT..KEPT + KEPT_LEN].copy_from_slice(&kept_bytes(self.slot, &self.clock));
@@ -137,8 +130,7 @@ impl Header {
         };
         let h = Header {
             neighbours: u16::from_be_bytes(b[NEIGHBOURS_AT..RECORDS_AT].try_into().ok()?),
-            records: u16::from_be_bytes(b[RECORDS_AT..WRITTEN_AT].try_into().ok()?),
-            written_us: u32::from_be_bytes(b[WRITTEN_AT..CHECK_AT].try_into().ok()?),
+            records: u16::from_be_bytes(b[RECORDS_AT..CHECK_AT].try_into().ok()?),
             phones: b[PHONES..PHONES + PHONES_LEN].try_into().ok()?,
             slot,
             clock: k[5..].try_into().ok()?,
@@ -262,12 +254,10 @@ impl Writing {
         self.counts
     }
 
-    /// The header of what was written, `written_us` after the core gave
-    /// the tables, with `phones`, the relay's `slot` and the clock chip's
-    /// reading.
+    /// The header of what was written, with `phones`, the relay's `slot`
+    /// and the clock chip's reading.
     pub fn header(
         self,
-        written_us: u32,
         phones: [u8; PHONES_LEN],
         slot: Option<KeptSlot>,
         clock: [u8; CLOCK_LEN],
@@ -275,7 +265,6 @@ impl Writing {
         Header::new(
             self.counts[0],
             self.counts[1],
-            written_us,
             phones,
             slot,
             clock,
@@ -339,7 +328,7 @@ mod tests {
     use super::*;
     use std::vec::Vec;
 
-    fn written(entries: &[Kept], written_us: u32) -> Vec<u8> {
+    fn written(entries: &[Kept]) -> Vec<u8> {
         let mut check = Check::new();
         let mut body = Vec::new();
         for k in entries {
@@ -353,7 +342,6 @@ mod tests {
         let h = Header::new(
             n as u16,
             (entries.len() - n) as u16,
-            written_us,
             PHONES_OF,
             SLOT_OF,
             CLOCK_OF,
@@ -401,8 +389,8 @@ mod tests {
     #[test]
     fn the_tables_read_back_as_written() {
         let e = entries();
-        let (h, back) = read(&written(&e, 123_456)).expect("whole");
-        assert_eq!((h.neighbours, h.records, h.written_us), (3, 5, 123_456));
+        let (h, back) = read(&written(&e)).expect("whole");
+        assert_eq!((h.neighbours, h.records), (3, 5));
         assert_eq!(h.phones, PHONES_OF);
         assert_eq!((h.slot, h.clock, h.used), (SLOT_OF, CLOCK_OF, false));
         assert_eq!(back, e);
@@ -413,16 +401,16 @@ mod tests {
     /// reads as used; a changed slot or reading fails the check.
     #[test]
     fn the_used_byte_is_outside_the_check() {
-        let mut b = written(&entries(), 0);
+        let mut b = written(&entries());
         b[USED_AT] = 0;
         let (h, _) = read(&b).expect("whole");
         assert!(h.used);
         b[USED_AT] = 0xF7;
         assert!(read(&b).expect("whole").0.used, "a torn program");
-        let mut b = written(&entries(), 0);
+        let mut b = written(&entries());
         b[USED_AT - 1] ^= 1;
         assert!(read(&b).is_none(), "the reading's bytes torn");
-        let mut b = written(&entries(), 0);
+        let mut b = written(&entries());
         b[KEPT] ^= 1;
         assert!(read(&b).is_none(), "the slot's bytes torn");
     }
@@ -430,22 +418,22 @@ mod tests {
     #[test]
     fn a_torn_write_or_an_erased_region_keeps_nothing() {
         let e = entries();
-        let mut b = written(&e, 0);
+        let mut b = written(&e);
         assert!(read(&[0xFF; MAX_LEN]).is_none(), "erased");
         let end = b.len();
         b[end - 7..].fill(0xFF);
         assert!(read(&b).is_none(), "the last entry cut short");
-        let mut b = written(&e, 0);
+        let mut b = written(&e);
         b[..HEADER_LEN].fill(0xFF);
         assert!(read(&b).is_none(), "no header");
-        let mut b = written(&e, 0);
+        let mut b = written(&e);
         b[PHONES + 3] ^= 1;
         assert!(read(&b).is_none(), "the phones' bytes torn");
     }
 
     #[test]
     fn tables_of_another_layout_keep_nothing() {
-        let mut b = written(&entries(), 0);
+        let mut b = written(&entries());
         b[VERSION_AT] = 0;
         assert!(read(&b).is_none(), "a header from before the version");
         b[VERSION_AT] = 1;
@@ -461,6 +449,11 @@ mod tests {
             read(&b).is_none(),
             "a header from before the guests' tags and Given back without no way"
         );
+        b[VERSION_AT] = 6;
+        assert!(
+            read(&b).is_none(),
+            "a header with the clock chip's rate and the time to its write"
+        );
         assert!(Header::of_another_layout(
             &b[..HEADER_LEN].try_into().unwrap()
         ));
@@ -468,7 +461,7 @@ mod tests {
         assert!(read(&b).is_none());
         let header = |b: &[u8]| -> [u8; HEADER_LEN] { b[..HEADER_LEN].try_into().unwrap() };
         assert!(Header::of_another_layout(&header(&b)));
-        let ours = written(&entries(), 0);
+        let ours = written(&entries());
         assert!(!Header::of_another_layout(&header(&ours)));
         assert!(!Header::of_another_layout(&[0xFF; HEADER_LEN]), "erased");
     }
@@ -502,11 +495,11 @@ mod tests {
             body.extend_from_slice(writing.entry(k));
         }
         assert_eq!(writing.counts(), [2, 1]);
-        let h = writing.header(5, PHONES_OF, SLOT_OF, CLOCK_OF);
+        let h = writing.header(PHONES_OF, SLOT_OF, CLOCK_OF);
         let mut written = h.encode().to_vec();
         written.extend(body);
         let h = Header::decode(written[..HEADER_LEN].try_into().unwrap()).expect("a header");
-        assert_eq!((h.neighbours, h.records, h.written_us), (2, 1, 5));
+        assert_eq!((h.neighbours, h.records), (2, 1));
         assert_eq!(whole(&h, bytes_at(&written)), Some(true));
         let last = written.len() - 1;
         written[last] ^= 1;
