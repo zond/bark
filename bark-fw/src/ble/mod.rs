@@ -337,7 +337,6 @@ async fn serve(
             l.phones[i] = Peer { link, ..Peer::NONE };
             l.turn.ended(i);
             INBOXES.lock(|v| v.borrow_mut()[i].clear());
-            l.given_back.ended(i);
         });
         phones_moved();
         // A message waiting for this guest alone is now nobody's, and its

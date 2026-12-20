@@ -2,7 +2,7 @@
 //! takes the phones' requests and how a link asks it, and the turn and the
 //! records that the links follow.
 
-use bark_fw_logic::given_back::{guests_bit, Given, GivenBacks, List, To};
+use bark_fw_logic::given_back::{guests_bit, Given, GivenBacks, List};
 use bark_fw_logic::link::{self, Answer};
 use bark_link::phones::RECORDS;
 use bark_link::Status;
@@ -118,27 +118,27 @@ pub fn booting(ends: Option<Instant>) {
 }
 
 /// The node's side: a phone's message was given back, one that did not
-/// leave, to the phone its `tag` names: a paired phone's kept with its
-/// record for its next link, a guest's to a guest's link of its bit while
-/// one is up (spec "Phone link", Given back).
+/// leave, as the value of its sender `tag`: each link of that tag is
+/// notified, and a guest's tag raises its bit, so that a guest's phone not
+/// linked comes back for it (spec "Phone link", Given back, The guests'
+/// bits).
 pub fn given_back(tag: u8, given: Given) {
     let to = LINK.lock(|l| {
         let mut l = l.borrow_mut();
-        let guests = l.guests();
-        match l.given_back.give_back(tag, given, guests) {
-            Some(To::Record(i)) => l.slots_of(i).next(),
-            Some(To::Guest(slot)) => Some(slot),
-            None => {
-                log::info!(
-                    "ble: given back id={:08x} tag={}: no pairing or guest's link holds the tag; dropped",
-                    given.msg_id.0,
-                    tag
-                );
-                None
-            }
+        if l.given_back.give_back(tag, given).is_none() {
+            log::info!(
+                "ble: given back id={:08x} tag={}: an ended pairing's or no phone's; dropped",
+                given.msg_id.0,
+                tag
+            );
         }
+        let slots = (0..LINKS).filter(|&s| l.sender(s) == Some(tag));
+        slots.fold(0u16, |m, s| m | 1 << s)
     });
-    if let Some(slot) = to {
+    if let Some(bit) = guests_bit(tag) {
+        raise(bit);
+    }
+    for slot in (0..LINKS).filter(|&s| to & (1 << s) != 0) {
         notify_one(
             slot,
             Notify {
@@ -226,20 +226,7 @@ pub fn told_status(answer: bark_link::Answer) {
 /// The node's side: take the request waiting if `f` takes it, with the
 /// answer `f` gives, which goes to the phone after the step ([`answer`]).
 pub fn take_request<R>(f: impl FnOnce(From, &Request) -> Option<(R, bool)>) -> Option<R> {
-    let (mark, (r, answer, sent)) = REQUEST.take_if(|(from, request)| {
-        let (r, answer) = f(*from, request)?;
-        let sent = matches!(request, Request::Send { .. }).then_some(*from);
-        Some((r, answer, sent.filter(|_| answer)))
-    })?;
-    if let Some(from) = sent {
-        // A phone's message taken: what it was given back before is
-        // over, and the turn passes on.
-        LINK.lock(|l| {
-            let mut l = l.borrow_mut();
-            l.given_back.taken(from.slot, from.record);
-            l.turn.taken(from.slot);
-        });
-    }
+    let (mark, (r, answer)) = REQUEST.take_if(|(from, request)| f(*from, request))?;
     let answer = if answer { Answer::Taken } else { Answer::Not };
     ANSWERING.lock(|a| a.set(Some((mark, answer))));
     Some(r)
@@ -293,6 +280,15 @@ pub fn take_send<R>(f: impl FnOnce(Position, NodeId, &[u8], bool, u8) -> R) -> O
             true,
         )),
         _ => None,
+    })
+    .inspect(|_| {
+        // A phone's message taken: what was given back with its tag
+        // before is over, and the turn passes on.
+        LINK.lock(|l| {
+            let mut l = l.borrow_mut();
+            l.given_back.taken(tag);
+            l.turn.taken(from.slot);
+        });
     })
 }
 

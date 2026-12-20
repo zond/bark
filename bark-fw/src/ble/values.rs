@@ -48,7 +48,7 @@ pub(super) fn status_now(slot: usize) -> Status {
 pub(super) fn given_back_now(slot: usize) -> heapless::Vec<u8, { GivenBack::LEN }> {
     LINK.lock(|l| {
         let l = l.borrow();
-        match l.given_back.read(slot, l.phones[slot].record) {
+        match l.sender(slot).and_then(|t| l.given_back.read(t)) {
             Some(g) => heapless::Vec::from_slice(&g.value(now()).encode()).expect("it fits"),
             None => heapless::Vec::new(),
         }
