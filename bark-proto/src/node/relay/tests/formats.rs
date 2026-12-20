@@ -387,9 +387,9 @@ fn a_stored_anchor_that_shares_no_format_is_not_taken_at_a_boot() {
         let mut b = stored(true, 109);
         let given = crate::Away {
             shorter: away,
-            longer: Some(away + Duration::from_millis(250)),
+            longer: away + Duration::from_millis(250),
         };
-        b.rebooted(given, None, t0);
+        b.rebooted(Some(given), None, t0);
         for k in &kept {
             b.remember(k, t0);
         }

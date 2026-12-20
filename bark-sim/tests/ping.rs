@@ -292,13 +292,13 @@ fn a_crowd_reloads_its_maps() {
 /// the mesh and reboot into it within the same second, as the nodes of an
 /// area do: a reboot of a node's own begins no burst, so the relay bursts
 /// not. With the time away measured each sleepy node keeps its watches and
-/// hears its anchor in them; bounded, each listens for its stored anchor
-/// at once; and each comes back to it (spec "Heartbeat", "Relay choice",
+/// hears its anchor in them; not known, each listens for its stored
+/// anchor at once; and each comes back to it (spec "Heartbeat", "Relay choice",
 /// "Updates over the mesh").
 #[test]
 fn nodes_that_reboot_into_an_update_together_burst_not() {
     use bark_sim::scenario::AwayForm;
-    for (away, listens) in [(AwayForm::Measured, 0), (AwayForm::Bounded, 20)] {
+    for (away, listens) in [(AwayForm::Measured, 0), (AwayForm::Unknown, 20)] {
         let mut sc =
             Scenario::new("update-together", 4, 2400.0).point("R", RoleSpec::Relay, 0.0, 0.0);
         for k in 0..20 {

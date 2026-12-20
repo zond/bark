@@ -83,12 +83,6 @@ pub fn swap_requested<F: NorFlash>(flash: &Shared<F>) -> Result<bool, FlashError
     Ok(state(flash)? == State::Swap)
 }
 
-/// Whether a swap back put the previous image in place, which has not
-/// yet started ([`start`] ends this).
-pub fn swapped_back<F: NorFlash>(flash: &Shared<F>) -> Result<bool, FlashError> {
-    Ok(state(flash)? == State::Revert)
-}
-
 /// Whether the loader has work at this boot ([`prepare`]): a swap is
 /// asked for, under way or to be undone, or one was undone and the image
 /// back has not started. These are the boots on which it arms the

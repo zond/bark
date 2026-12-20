@@ -871,7 +871,7 @@ const _: () = assert!(bark_fw_logic::watchdog::fed_in_time(
     )
 ));
 const _: () =
-    assert!(bark_fw_logic::clock_chip::ATTEMPT_US <= crate::ble::SUPERVISION_MAX.as_micros());
+    assert!(bark_fw_logic::clock_chip::SEARCH_US <= crate::ble::SUPERVISION_MAX.as_micros());
 
 /// Run the core forever: after each step of the driver, the node's loop
 /// feeds the watchdog, places the core's inbox's head in the ring,
@@ -1073,9 +1073,8 @@ async fn reboot_into(
         .map(|_| slot);
     carry.hold(own, core.held(now), "across the reboot").await;
     crate::ble::close_all().await;
-    // Last, so that the time it took is known after the reset.
     crate::tables::keep(core, taken).await;
-    crate::update::reboot_marked(taken).await
+    crate::update::reboot().await
 }
 
 /// The periodic report: the driver's counters every [`REPORT_EVERY`], the

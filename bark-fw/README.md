@@ -307,7 +307,7 @@ Unverified, in the order they will fail if wrong:
 - The board's bootloader's longest from a reset to the loader, taken
   at 1 s (`bark-image`, `boot::time`): a reset by `reboot` and by the
   watchdog, timed from the last log line to the loader's first, so that
-  a time away taken at its longest is not shorter than true.
+  the app's wait for a node that swaps is not shorter than true.
 - That the board's bootloader, waiting for a UF2, feeds a running
   watchdog, as its source does, so that a board kept there stays there.
 - That a clock the watchdog holds on the RC oscillator moves to the
@@ -1118,26 +1118,20 @@ confirmed itself.
   and its message records go last
   into the tables region, `tables: N neighbours, M records kept`, and at the first boot of the new image back to the
   core, aged by the time away, `tables: N of N neighbours and M of M
-  records back, T ms away at most`, then the region is erased
+  records back, away S to L ms`, then the region is erased
   (`src/tables.rs`, roadmap D180). The tables' header also keeps each
   paired phone's tag and what it was given back and has not read
-  (roadmap D293). The board has no driver for its real-time clock, so
-  the time away is taken at its longest (`bark_image::boot::time`): the
-  time from the taking to the reset, which the node leaves in RAM with a
-  mark as it resets (`bark_fw_logic::kept`), else, `tables: no mark of
-  the reset`, the watchdog's 600 s; the swap at the external flash's
-  maxima for the image's length; and the board's bootloader; with the
-  boot, which the clock measures. After a swap back the mark bounds
-  nothing, as the loader may have swapped the new image in and back in
-  one boot, its copy found wrong (Updates, the loader), and the node
-  does not use it. Nor does anything bound it after the loader reset, as
-  it does on a flash fault in a swap or a swap back, waited for the
-  watchdog between its tries, or kept the new image after a swap back:
-  each adds a bootloader, copies, waits or hashes, and the loader counts
-  them in the same RAM, `boot: the loader passed N more times`. A boot by power-on or brown-out, which may have cut
-  the swap, knows no time away: the tables are erased
-  unused, `tables: kept, but the time away is not known`, and the
-  messages come back aged by the delivery TTL. The core's clock counts
+  (roadmap D293). The time away is measured on the board's clock chip,
+  a PCF8563 (`src/clock_chip.rs`; `docs/node.md`, "The board's clock
+  chip"): an edge of its seconds found as the node closes, kept in the
+  tables' header, and one found at the next boot, `away S to L ms`.
+  Without a reading, as after a power-on or a brown-out, which may also
+  have cut the swap, the time away is not known: the tables are erased
+  unused, `tables: kept, but the time away is not known`, the messages
+  come back aged by the delivery TTL, and what the phones were given back
+  is kept, a busy wait started again at the boot. The loader counts its
+  own resets and refusals in RAM, `boot: the loader passed N more
+  times` (`bark_image::kept`). The core's clock counts
   from 1 200.9 s before the boot, the longest a kept entry counts for, so
   that every entry still alive has an instant on it (`src/clock.rs`).
   The duty bucket's level is kept in the same RAM across every reset
@@ -2084,7 +2078,7 @@ loader that finds it running takes it as its own: embassy-boot's
 |---|---|
 | timeout | 600 s, `bark_image::TRIAL_SECONDS`, which a trial needs: an image gathered over the mesh waits up to 585.9 s to hear a node (Updates), and the loader's watchdog is what ends a trial whose image hangs. Every boot after an update runs with it in any case, as nothing changes a running watchdog |
 | counting | on while the processor sleeps, so that the timeout is real time; paused while a debugger halts the processor |
-| fed | by the node's loop after each step of the driver (`node::run`), so that the feed says the loop runs. A step waits at most a minute for something to do, `bark_driver::MAX_WAIT`, so two feeds are at most that and the loop's longest stretch apart, its reboot into a new image: what the core holds and its tables written at the external flash's maximum times, 9.3 s and 5.5 s, and the phones' links ended within their 32 s supervision timeout, 46.7 s (`bark_fw_logic::watchdog::reboot_us`). The wait for the clock chip's search before the tables' write ends 2.02 s after the stretch began, within what the links alone may take, and the core's close before the stretch, at most 498.5 ms, runs in steps each followed by a feed. 107 s in all is within half the timeout, so a gap as long again still holds; `node.rs` checks it at build time. A wait of up to 253 s would hold too: the minute is the period at which the driver reads the battery |
+| fed | by the node's loop after each step of the driver (`node::run`), so that the feed says the loop runs. A step waits at most a minute for something to do, `bark_driver::MAX_WAIT`, so two feeds are at most that and the loop's longest stretch apart, its reboot into a new image: what the core holds and its tables written at the external flash's maximum times, 9.3 s and 5.5 s, and the phones' links ended within their 32 s supervision timeout, 46.7 s (`bark_fw_logic::watchdog::reboot_us`). The wait for the clock chip's search before the tables' write ends 1.02 s after the stretch began, within what the links alone may take, and the core's close before the stretch, at most 498.5 ms, runs in steps each followed by a feed. 107 s in all is within half the timeout, so a gap as long again still holds; `node.rs` checks it at build time. A wait of up to 253 s would hold too: the minute is the period at which the driver reads the battery |
 | from | at once, if this boot started it; else once the image is kept, as before, so that a trial still ends 600 s after the loader's last feed |
 | cost | on battery the driver reads the cell every minute (`bark_driver::BATTERY_EVERY`), so the minute's wait wakes it no more often; on USB it adds a step a minute, paid by USB. Were it paid on battery, a step that finds nothing to do, under a millisecond at the 6.3 mA the processor draws running from flash on the LDO (Product Specification, CPU, I<sub>CPU1</sub>), is 6.3 µC a minute, 0.1 µA, a 5 600th of a sleepy node's 0.59 mA (spec "Sleepy nodes"). The feed is a register written within the step. The watchdog counts the 32.768 kHz clock the embassy clock runs on anyway; the Product Specification gives it no current of its own |
 
@@ -2252,7 +2246,7 @@ times.
 | `clock set` | clear VL and start the chip's count from 2000-01-01 00:00:00 | as `clock` |
 | `clock pins` | read SDA and SCL with the pins' pull-ups, pull-downs or neither, the switched rail as it is, then cut for 100 ms, then up again; then reset the radio, as `recover` | three lines, each the `rail` (`pwr_en`, `pwr_on`, `vbus`) and `pull_up`, `pull_down`, `no_pull`, each `sda=h\|l,scl=h\|l` |
 | `clock edge [n]` | with the 32 MHz crystal started, time n of the chip's seconds edges (default 10), each polled for after a sleep to just before it | per edge `c`, `vl`, `node_us`, `frac_us`, `off_us` (against the first edge and the chip's seconds), `fine_us` and `fine_off_us` (the same on TIMER1), `window_us` (how precisely it is placed), `read_us`; then `span_us`, `off_us`, `node_vs_chip_ppm`, `fine_off_us`, `fine_vs_chip_ppm`, `lfclk`, `hfclk` |
-| `clock search <n> <step_ms>` | with the 32 MHz crystal started, find n edges, each search begun at another phase of the second: with the node's own search, a read every step_ms and then reads close to the edge (`bark_fw_logic::clock_chip::Search`), or with step_ms 0 by reads back to back alone | per edge `c`, `vl`, `node_us`, `off_us`, `fine_us`, `fine_off_us`, `window_us`, `coarse_reads`, `fine_reads`, `bytes` (on the bus during the search); then `reads`, `span_us`, `off_us`, `node_vs_chip_ppm`, `fine_off_us`, `fine_vs_chip_ppm`, `lfclk`, `hfclk` |
+| `clock search <n> <step_ms>` | with the 32 MHz crystal started, find n edges (up to 1 000), each search begun at another phase of the second: with the node's own search, a read every step_ms (`bark_fw_logic::clock_chip::Search`), or with step_ms 0 by reads back to back alone | per edge `c`, `vl`, `node_us`, `off_us`, `fine_us`, `fine_off_us`, `window_us`, `reads`, `bytes` (on the bus during the search); then `reads`, `span_us`, `spread_us` (the edges' spread about their least-squares line on the node's clock), `node_vs_chip_ppm` (that line's slope), `fine_off_us`, `fine_vs_chip_ppm` (from the first edge to the last), `lfclk`, `hfclk` |
 | `clock poke <n> <seconds\|registers\|write>` | find an edge with the node's search, make n accesses of one kind back to back (the seconds' read, the registers' read, or CLKOUT's write), and find the next edge: how far each access puts the chip's count ahead | `what`, `n`, `c0`, `node0_us`, `fine0_us`, `c1`, `node1_us`, `fine1_us`, `bytes` (on the bus from the first edge's new read to the second's), `took_us` |
 | `clock mark [reset\|watchdog]` | keep an edge for the next boot; then a soft reset, or a hang until the watchdog resets the chip, each after the log has reached the host; refused as `reboot` is | `c1`, `e1`, `vl`, `window_us`, `read_us`; the next boot logs `clock: away <ms> ms (chip c1→c2, node e1 left e2 window_us lfclk hfclk)`, on the node's clock |
 | `railfall [t_us ...]` | how long the switched rail must be down for the external flash to meet a power-up (datasheet, "Power Up/Down and Voltage Drop": below 1 V for 300 µs): for each time (default 300 µs, 1, 3, 10, 30, 100, 300 ms, 1, 3, 10 s; up to 12, each up to 60 s), five times with the chip's pins low and five with CS#, WP# and HOLD# high as a dip on a running board leaves them, set the write enable latch, drive `PWR_EN` and `PWR_ON` low for the time, which takes the rail down on USB too, raise it, wait 10 ms, and read the latch, which only a power-up clears; the pins into the radio, the screen and the GPS are let go during each drop, and the radio is reset at the end, as `recover`; the GPS and the screen's controller lose their state, the picture stays (`console/src/rail_fall.rs`) | first the `rail` as it stands; per try `t_us`, `pins` (`low` or `idle`), `k`, `before` and `after` (the status register), `id`, `id_ok`, `power_up` (the latch cleared); per time and pins `power_ups=n/5`; then `railfall done`, or `railfall done: stopped, <why>` if the chip is absent or the latch did not set |

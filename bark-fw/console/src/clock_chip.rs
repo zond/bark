@@ -1,12 +1,13 @@
 //! The bench's probe of the board's PCF8563 clock chip
 //! (`docs/clock-probe-2026-12-13.md`): whether it answers at the voltage
 //! the pins run at, keeps counting through each kind of reset, and how
-//! precisely its seconds edge is found by polling. The registers are
-//! decoded in `bark_fw_logic::clock_chip`.
+//! precisely its seconds edge is found by polling and by the node's
+//! search. The registers are decoded in `bark_fw_logic::clock_chip`.
 //!
 //! The bus is the node's (`bark_parts::clock_chip`), driven here with the
 //! processor held where an edge is to be found precisely.
 
+use core::cell::RefCell;
 use core::fmt;
 
 use bark_fw_logic::clock_chip::{self as chip, Kept, Mark, Registers, MARK_WORDS};
@@ -15,6 +16,8 @@ use bark_image::layout::SPARE_RAM;
 use bark_parts::clock_chip::wait_us;
 pub use bark_parts::clock_chip::Error;
 use embassy_nrf::gpio::{OutputDrive, Pull};
+use embassy_sync::blocking_mutex::raw::CriticalSectionRawMutex;
+use embassy_sync::blocking_mutex::Mutex;
 use embassy_time::Timer;
 
 use crate::clock::Clock;
@@ -156,9 +159,9 @@ pub struct Edge {
     pub registers: Registers,
     /// The count, seconds since 2000.
     pub c: u32,
-    /// The reads of the seconds the polls for it made, a second poll's
-    /// included when the first's edge was refused, or a search's close
-    /// parts made; not the registers' reads after each.
+    /// The reads of the seconds the polls or the search for it made, a
+    /// second poll's included when the first's edge was refused; not the
+    /// registers' reads after each.
     pub reads: u32,
 }
 
@@ -262,17 +265,16 @@ impl ClockChip {
         sleep_until(clock, edge + SLEEP_US).await;
     }
 
-    /// An edge found with few reads, by the node's own search
-    /// (`bark_parts::clock_chip::ClockChip::edge`), the seldom part a read
-    /// once a `step`; with `step` zero, the poll back to back alone, as
-    /// [`ClockChip::edge`] does. Returns the edge, its `reads` the close
-    /// parts', and the seldom part's reads.
-    async fn search(&mut self, clock: &Clock, step: u64) -> Result<(Edge, u32), Error> {
+    /// An edge found by the node's own search
+    /// (`bark_parts::clock_chip::ClockChip::edge`), a read once a `step`;
+    /// with `step` zero, by the poll back to back alone, as
+    /// [`ClockChip::edge`] does.
+    async fn search(&mut self, clock: &Clock, step: u64) -> Result<Edge, Error> {
         if step == 0 {
-            return Ok((self.edge(clock)?, 0));
+            return self.edge(clock);
         }
         let f = self.chip.edge(|| clock.now_us(), step).await?;
-        Ok((probed(clock, &f), f.seldom))
+        Ok(probed(clock, &f))
     }
 }
 
@@ -287,7 +289,7 @@ fn probed(clock: &Clock, f: &bark_parts::clock_chip::Found) -> Edge {
         read: (f.end_us - f.new_us) as u32,
         registers: f.registers,
         c: f.counted.edge.c,
-        reads: f.close,
+        reads: f.reads,
     }
 }
 
@@ -595,34 +597,69 @@ pub async fn edges(chip: &mut ClockChip, clock: &Clock, n: u32) {
     }
 }
 
-/// `clock search n step_ms`: n edges found with few reads
+/// Most searches `clock search` makes, whose edges it keeps for their
+/// line: 600 searches in some 20 minutes measured `W` on board 9654
+/// (`docs/node.md`, "The board's clock chip").
+pub const SEARCHES_MAX: u32 = 1_000;
+
+/// Each search's edge: its count since the first's, and the node's clock
+/// at it against the first edge and the chip's seconds, µs.
+static OFFSETS: Mutex<CriticalSectionRawMutex, RefCell<[(u32, i32); SEARCHES_MAX as usize]>> =
+    Mutex::new(RefCell::new([(0, 0); SEARCHES_MAX as usize]));
+
+/// The least-squares line through `points`, each a count of the chip's
+/// seconds and an offset of the node's clock in µs: its slope, the node's
+/// clock against the chip's, in hundredths of a ppm; and the spread of the
+/// points about it, the most above it and the most below it, µs.
+fn fitted(points: &[(u32, i32)]) -> (i64, i64) {
+    let n = points.len() as f64;
+    let (mx, my) = points.iter().fold((0.0, 0.0), |(x, y), &(c, off)| {
+        (x + f64::from(c) / n, y + f64::from(off) / n)
+    });
+    let (sxx, sxy) = points.iter().fold((0.0, 0.0), |(xx, xy), &(c, off)| {
+        let (dx, dy) = (f64::from(c) - mx, f64::from(off) - my);
+        (xx + dx * dx, xy + dx * dy)
+    });
+    let slope = if sxx > 0.0 { sxy / sxx } else { 0.0 };
+    let (lo, hi) = points.iter().fold((0.0f64, 0.0f64), |(lo, hi), &(c, off)| {
+        let r = f64::from(off) - my - slope * (f64::from(c) - mx);
+        (lo.min(r), hi.max(r))
+    });
+    ((slope * 100.0) as i64, (hi - lo) as i64)
+}
+
+/// `clock search n step_ms`: n edges found by the node's search
 /// ([`ClockChip::search`]), each search started at another phase of the
 /// second ([`SEARCH_PHASE_MS`]); each edge on the node's clock and the
-/// stopwatch with the reads that found it, and each clock's rate against
-/// the chip's over them.
+/// stopwatch with the reads, the bytes and the window that found it; then
+/// the edges' spread about their line and the node's clock against the
+/// chip's along it, and the stopwatch's against the chip's from the first
+/// edge to the last.
 pub async fn searches(chip: &mut ClockChip, clock: &Clock, n: u32, step_ms: u32) {
+    let n = n.min(SEARCHES_MAX);
     crystal();
     let step = u64::from(step_ms) * 1000;
     let mut first: Option<Edge> = None;
     let mut total = 0;
     for k in 0..n {
         let before = chip.chip.bytes();
-        let (e, coarse) = match chip.search(clock, step).await {
-            Ok(found) => found,
+        let e = match chip.search(clock, step).await {
+            Ok(e) => e,
             Err(e) => {
                 log::warn!("clock search k={}: {:?}", k, e);
                 return;
             }
         };
-        total += coarse + e.reads;
+        total += e.reads;
         let bytes = chip.chip.bytes().wrapping_sub(before);
         let f = *first.get_or_insert(e);
         // As in `edges`.
         let chip_us = (i64::from(e.c) - i64::from(f.c)) * 1_000_000;
         let off = (e.at - f.at) as i64 - chip_us;
         let fine_off = (e.fine - f.fine) as i64 - chip_us;
+        OFFSETS.lock(|o| o.borrow_mut()[k as usize] = (e.c - f.c, off as i32));
         log::info!(
-            "clock search k={} step_ms={} c={} vl={} node_us={} off_us={} fine_us={} fine_off_us={} window_us={} coarse_reads={} fine_reads={} bytes={}",
+            "clock search k={} step_ms={} c={} vl={} node_us={} off_us={} fine_us={} fine_off_us={} window_us={} reads={} bytes={}",
             k,
             step_ms,
             e.c,
@@ -632,7 +669,6 @@ pub async fn searches(chip: &mut ClockChip, clock: &Clock, n: u32, step_ms: u32)
             e.fine,
             fine_off,
             e.window,
-            coarse,
             e.reads,
             bytes
         );
@@ -640,15 +676,16 @@ pub async fn searches(chip: &mut ClockChip, clock: &Clock, n: u32, step_ms: u32)
             let phase = u64::from(k + 1) * SEARCH_PHASE_MS % 1000;
             sleep_until(clock, e.fine + phase * 1000).await;
         } else if e.c > f.c {
+            let (slope, spread) = OFFSETS.lock(|o| fitted(&o.borrow()[..n as usize]));
             let ppm = |off: i64| Fixed(off * 100_000_000 / chip_us, 100);
             log::info!(
-                "clock searches n={} step_ms={} reads={} span_us={} off_us={} node_vs_chip_ppm={} fine_off_us={} fine_vs_chip_ppm={} {}",
+                "clock searches n={} step_ms={} reads={} span_us={} spread_us={} node_vs_chip_ppm={} fine_off_us={} fine_vs_chip_ppm={} {}",
                 n,
                 step_ms,
                 total,
                 chip_us,
-                off,
-                ppm(off),
+                spread,
+                Fixed(slope, 100),
                 fine_off,
                 ppm(fine_off),
                 Sources
@@ -716,7 +753,13 @@ pub async fn poke(chip: &mut ClockChip, clock: &Clock, n: u32, what: Poke) {
         b.c,
         b.at,
         b.fine,
-        first.counted.to(&second.counted),
+        // From the first edge's new read to the second's, both counted
+        // (`bark_fw_logic::clock_chip::Counted`).
+        second
+            .counted
+            .bytes
+            .wrapping_sub(first.counted.bytes)
+            .wrapping_add(chip::SECONDS_BYTES),
         took
     );
 }

@@ -181,9 +181,9 @@ mod tests {
     fn put_back(r: &mut Node, kept: &[Kept], ago: Duration, now: Instant) -> usize {
         let exactly = crate::Away {
             shorter: ago,
-            longer: Some(ago),
+            longer: ago,
         };
-        r.rebooted(exactly, None, now);
+        r.rebooted(Some(exactly), None, now);
         kept.iter().filter(|k| r.remember(k, now)).count()
     }
 

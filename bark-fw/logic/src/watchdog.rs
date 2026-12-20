@@ -61,7 +61,7 @@ pub const fn written_us(bytes: u32, sectors: u32) -> u64 {
 /// region, the phones' links ended within `supervision_us`, and the
 /// tables written to theirs, each at the flash's maximum times. The
 /// tables' wait for a running search of the clock chip ends at most
-/// [`ATTEMPT_US`](crate::clock_chip::ATTEMPT_US) after the taking, which
+/// [`SEARCH_US`](crate::clock_chip::SEARCH_US) after the taking, which
 /// the links' ending before it may outlast alone, so it adds nothing.
 /// The core's close before it, up to 498.5 ms, runs in the loop's steps,
 /// each followed by a feed.

@@ -9,25 +9,22 @@ use crate::node::heartbeat_interval;
 use crate::radio::Channel;
 use crate::time::{Duration, Instant};
 
-/// The time away from the taking to the instant it is given at, at its
-/// two ends: measured, the measurement less and plus its error; bounded,
-/// nothing before the clock's start and the bound; not known, no longer
-/// end (spec "Updates over the mesh", the install, the time away).
+/// The time away from the taking to the instant it is given at, as
+/// measured: the measurement less and plus its error (spec "Updates over
+/// the mesh", the install, the time away).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Away {
     /// At least this long, rounded down.
     pub shorter: Duration,
-    /// At most this long, rounded up; `None` where it is not known.
-    pub longer: Option<Duration>,
+    /// At most this long, rounded up.
+    pub longer: Duration,
 }
 
 impl Away {
     /// Whether its two ends are close enough to keep the slots and the
     /// watches: no more than twice [`SLOTS_ALLOWANCE`] apart.
     pub fn keeps_slots(&self) -> bool {
-        self.longer.is_some_and(|l| {
-            l.as_micros() <= self.shorter.as_micros() + 2 * SLOTS_ALLOWANCE.as_micros()
-        })
+        self.longer.as_micros() <= self.shorter.as_micros() + 2 * SLOTS_ALLOWANCE.as_micros()
     }
 }
 
@@ -51,7 +48,8 @@ pub struct KeptSlot {
 /// What the driver gave back across a reboot.
 #[derive(Clone, Copy, Debug)]
 pub(super) struct Back {
-    /// The time away, which `remember` and `put_back` age by.
+    /// The time away, which `remember` and `put_back` age by; none where
+    /// it is not known.
     away: Option<Away>,
     /// The relay's kept slot, placed on this clock, and its channel, where
     /// the time away keeps the slots; taken at the boot.
@@ -83,22 +81,22 @@ impl Node {
     }
 
     /// The time away, given once after the reboot and before the first
-    /// event, measured to `at`, with the relay's slot kept; then each entry
-    /// with [`Node::remember`] and each message with [`Node::put_back`].
-    /// With the ends within the allowance the slot is placed from `at`
+    /// event, measured to `at`, or none where it is not known, with the
+    /// relay's slot kept; then each entry with [`Node::remember`] and each
+    /// message with [`Node::put_back`]. With the ends within the allowance the slot is placed from `at`
     /// less the shorter end, never early, and its first slot is the first
     /// of that schedule after the boot. A stored anchor's entry, which
     /// never expires, is kept before the entries are put back (spec "Relay
     /// choice").
-    pub fn rebooted(&mut self, away: Away, slot: Option<KeptSlot>, at: Instant) {
+    pub fn rebooted(&mut self, away: Option<Away>, slot: Option<KeptSlot>, at: Instant) {
         let interval = heartbeat_interval(self.id, &self.config);
         let anchor = self.config.node.stored.and_then(|s| s.anchor);
         if !self.config.switches.sleepy_listens {
             self.neighbours.pin(anchor.map(|a| a.id));
         }
         self.back = Back {
-            away: Some(away),
-            first: slot.filter(|_| away.keeps_slots()).map(|s| {
+            away,
+            first: slot.zip(away.filter(Away::keeps_slots)).map(|(s, away)| {
                 let ahead = s.after.as_micros() as i64 - away.shorter.as_micros() as i64;
                 let (d, c) = step(ahead, s.channel, interval);
                 (at + d, c)
@@ -110,7 +108,7 @@ impl Node {
     /// The time away's longer end, which every age takes: `None` before
     /// it is given or where it is not known.
     pub(super) fn away_longer(&self) -> Option<Duration> {
-        self.back.away.and_then(|a| a.longer)
+        self.back.away.map(|a| a.longer)
     }
 
     /// At the boot, `now`: a relay's first slot is the kept one, stepped on
@@ -206,13 +204,12 @@ mod tests {
 
     #[test]
     fn the_allowance_is_twice_either_way() {
-        let a = |s: u64, l: Option<u64>| Away {
+        let a = |s: u64, l: u64| Away {
             shorter: ms(s),
-            longer: l.map(ms),
+            longer: ms(l),
         };
-        assert!(a(1_000, Some(1_250)).keeps_slots());
-        assert!(!a(1_000, Some(1_251)).keeps_slots());
-        assert!(!a(1_000, None).keeps_slots());
+        assert!(a(1_000, 1_250).keeps_slots());
+        assert!(!a(1_000, 1_251).keeps_slots());
     }
 
     fn relay(seed: u64) -> Node {
@@ -265,9 +262,9 @@ mod tests {
             // the first event, 200 ms later.
             let away = Away {
                 shorter: ms(70_000),
-                longer: Some(ms(70_200)),
+                longer: ms(70_200),
             };
-            r.rebooted(away, Some(kept), at(900));
+            r.rebooted(Some(away), Some(kept), at(900));
             r.handle(crate::event::Event::Wakeup, at(1_100), &mut |_| {});
             let got = r.kept_slot(at(1_100)).expect("kept");
             // The taking at 900 − 70 000 ms, the slot 4 s after it.
@@ -280,10 +277,10 @@ mod tests {
 
             let wide = Away {
                 shorter: ms(70_000),
-                longer: Some(ms(70_251)),
+                longer: ms(70_251),
             };
             let mut r = relay(seed);
-            r.rebooted(wide, Some(kept), at(900));
+            r.rebooted(Some(wide), Some(kept), at(900));
             r.handle(crate::event::Event::Wakeup, at(1_100), &mut |_| {});
             let drawn = r.kept_slot(at(1_100)).expect("drawn");
             assert!(drawn.after <= interval, "seed {seed}");
@@ -302,7 +299,7 @@ mod tests {
         };
         let away = Away {
             shorter: ms(1_000),
-            longer: Some(ms(1_100)),
+            longer: ms(1_100),
         };
         let place = crate::node::Config::default().node.position;
         let stored = Stored {
@@ -324,7 +321,7 @@ mod tests {
                 ..crate::node::Config::default()
             };
             let mut r = Node::new(config, seed);
-            r.rebooted(away, Some(kept), at(0));
+            r.rebooted(Some(away), Some(kept), at(0));
             r.handle(crate::event::Event::Wakeup, at(0), &mut |_| {});
             let power = crate::event::Platform::Power { external: false };
             r.handle(crate::event::Event::Platform(power), at(0), &mut |_| {});
@@ -345,11 +342,11 @@ mod tests {
         };
         let away = Away {
             shorter: ms(1_000),
-            longer: Some(ms(1_100)),
+            longer: ms(1_100),
         };
         for seed in 1..=10 {
             let mut r = relay(seed);
-            r.rebooted(away, Some(kept), at(0));
+            r.rebooted(Some(away), Some(kept), at(0));
             r.handle(Event::Wakeup, at(0), &mut |_| {});
             let power = Platform::Power { external: true };
             r.handle(Event::Platform(power), at(0), &mut |_| {});

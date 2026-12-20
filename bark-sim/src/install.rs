@@ -68,19 +68,17 @@ pub const SWAP_US: u64 = bark_image::boot::time::swap_us(IMAGE_LEN);
 
 /// The longest from one edge of the clock chip's seconds to the next,
 /// 1 004.6 ms (`bark_fw_logic::clock_chip::SECOND_MOST_US`): the boot's
-/// search finds the chip's first edge within it and takes the one after
-/// (`docs/node.md`, "The board's clock chip"). The firmware's figure,
-/// which a test here pins; the firmware's crate is not a dependency: it
-/// would bring the firmware's workspace and the crates it vendors under
-/// `cargo fmt --all`.
+/// search finds the chip's first edge within it (`docs/node.md`, "The
+/// board's clock chip"). The firmware's figure, which a test here pins;
+/// the firmware's crate is not a dependency: it would bring the
+/// firmware's workspace and the crates it vendors under `cargo fmt --all`.
 pub const SECOND_MOST_US: u64 = 1_004_600;
 
 /// The most from the boot to the clock chip's reading, which comes before
-/// the core's first event, in the model: the search's first attempt, its
-/// reads on time, which takes the edge a second after the chip's first.
-/// The model leaves out the rare second attempt after an edge refused or
-/// an attempt lost.
-pub const READING_MOST_US: u64 = SECOND_MOST_US + 1_000_000;
+/// the core's first event, in the model: the chip's first edge after the
+/// boot. The model leaves out the search's last read and its reads of the
+/// registers, some 5 ms.
+pub const READING_MOST_US: u64 = SECOND_MOST_US;
 
 /// Where a kept message was, for the report.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -236,10 +234,9 @@ fn written_tables(core: &Node, now: Instant) -> (Vec<u8>, [usize; 2]) {
         body.extend_from_slice(writing.entry(&k));
     }
     let counts = writing.counts().map(usize::from);
-    // No phones, and taken at the reset; the clock chip's reading is the
-    // simulator's own (`InstallModel::taken`).
+    // No phones; the clock chip's reading is the simulator's own
+    // (`InstallModel::taken`).
     let header = writing.header(
-        0,
         [0; tables::PHONES_LEN],
         core.kept_slot(now),
         [0; tables::CLOCK_LEN],
@@ -249,45 +246,24 @@ fn written_tables(core: &Node, now: Instant) -> (Vec<u8>, [usize; 2]) {
     (out, counts)
 }
 
-/// The firmware's bound on the time away with no reading, at its boot,
-/// as `bark_fw_logic::kept::away_us` gives it after its own soft reset
-/// with its mark left and an image of [`IMAGE_LEN`] swapped.
-fn bounded(written: &[u8]) -> Option<Away> {
-    let h = written
-        .get(..tables::HEADER_LEN)
-        .and_then(|b| Header::decode(b.try_into().ok()?))?;
-    use bark_image::boot::time::{reset_to_clock_max_us, to_reset_max_us};
-    // The mark is left at the reset, which `written_us` times; the reset
-    // is a soft one, which bounds the time.
-    let longer =
-        to_reset_max_us(Some(h.written_us), h.written_us) + reset_to_clock_max_us(Some(IMAGE_LEN));
-    Some(Away {
-        shorter: Duration::ZERO,
-        longer: Some(Duration::from_micros(longer)),
-    })
-}
-
-/// Give `core`, new after the swap and told the time away, the tables
-/// `written` kept, as the firmware does at `now`: the neighbour entries
-/// and records it took back.
-fn take_back(core: &mut Node, written: &[u8], now: Instant) -> [usize; 2] {
-    let Some(h) = written
-        .get(..tables::HEADER_LEN)
-        .and_then(|b| Header::decode(b.try_into().ok()?))
-    else {
-        return [0; 2];
-    };
-    let read = |at: usize, out: &mut [u8]| match written.get(at..at + out.len()) {
+/// A reader of the bytes of the tables `written` kept, from the header's
+/// start, as the firmware reads its flash.
+fn reader(written: &[u8]) -> impl Fn(usize, &mut [u8]) -> bool + '_ {
+    |at, out| match written.get(at..at + out.len()) {
         Some(b) => {
             out.copy_from_slice(b);
             true
         }
         None => false,
-    };
-    if tables::whole(&h, read) != Some(true) {
-        return [0; 2];
     }
-    tables::give_back(core, &h, read, now).map(usize::from)
+}
+
+/// The header of the tables `written` kept, if they are whole.
+fn whole(written: &[u8]) -> Option<Header> {
+    let h = written
+        .get(..tables::HEADER_LEN)
+        .and_then(|b| Header::decode(b.try_into().ok()?))?;
+    (tables::whole(&h, reader(written)) == Some(true)).then_some(h)
 }
 
 impl Sim {
@@ -448,9 +424,9 @@ impl Sim {
         }
         m.carry[i].extend(slots);
         m.phase[i] = Phase::Swapping;
-        // Measured, the clock chip's reading comes a second after its
-        // first edge, which comes within a second after the swap, and the
-        // core starts after it ([`READING_MOST_US`]).
+        // Measured, the clock chip's reading comes with its first edge
+        // after the swap, and the core starts after it
+        // ([`READING_MOST_US`]).
         let wait = match m.away.0 {
             AwayForm::Measured => {
                 let u = uniform_at(
@@ -458,9 +434,9 @@ impl Sim {
                     node as u64,
                     row as u64,
                 );
-                (u * SECOND_MOST_US as f64) as u64 + 1_000_000
+                (u * READING_MOST_US as f64) as u64
             }
-            _ => 0,
+            AwayForm::Unknown => 0,
         };
         self.power_off(node, "rebooting into the staged image");
         self.push(
@@ -534,23 +510,22 @@ impl Sim {
                 let measured = truly + ((2.0 * u - 1.0) * e as f64) as i64;
                 Some(Away {
                     shorter: Duration::from_micros((measured - e).max(0) as u64),
-                    longer: Some(Duration::from_micros((measured + e) as u64)),
+                    longer: Duration::from_micros((measured + e) as u64),
                 })
             }
-            AwayForm::Bounded => bounded(&m.tables[i]),
             AwayForm::Unknown => None,
         };
-        let tags_kept = away.is_some();
-        let away = away.unwrap_or(Away {
-            shorter: Duration::ZERO,
-            longer: None,
-        });
-        r.rebooted(away, slot.filter(|_| tags_kept), local);
+        r.rebooted(away, slot, local);
         let written = core::mem::take(&mut m.tables[i]);
-        let back = if tags_kept {
-            take_back(r, &written, local)
-        } else {
-            [0; 2]
+        // The tags need no time: they are kept whenever the tables are
+        // whole. The entries are given back only with the time away.
+        let whole = whole(&written);
+        let tags_kept = whole.is_some();
+        let back = match whole {
+            Some(h) if away.is_some() => {
+                tables::give_back(r, &h, reader(&written), local).map(usize::from)
+            }
+            _ => [0; 2],
         };
         let row = m.rows.iter().rposition(|w| w.node == node).expect("a row");
         m.rows[row].tables[2..].copy_from_slice(&back);
@@ -837,7 +812,7 @@ mod tests {
                 .point("B", RoleSpec::Relay, 100.0, 0.0)
                 .link("A", "B", -80.0);
             let mut sim = Sim::new(&sc).unwrap();
-            sim.install = Some(InstallModel::new(2, (AwayForm::Bounded, Duration::ZERO)));
+            sim.install = Some(InstallModel::new(2, (AwayForm::Measured, Duration::ZERO)));
             // Past its first rotation, with a way on, its core takes it.
             sim.run_until(Instant::ZERO + secs(300.0));
             sim.app.nodes[0].keep(slot, false);
@@ -863,7 +838,7 @@ mod tests {
     fn the_reboot_s_ask_is_recorded_as_made() {
         let sc = Scenario::new("ask", 1, 60.0).point("A", RoleSpec::Relay, 0.0, 0.0);
         let mut sim = Sim::new(&sc).unwrap();
-        sim.install = Some(InstallModel::new(1, (AwayForm::Bounded, Duration::ZERO)));
+        sim.install = Some(InstallModel::new(1, (AwayForm::Measured, Duration::ZERO)));
         sim.nodes[0].alive = true;
         let before = sim.relays[0].reboot();
         sim.stage(0, None);
@@ -880,7 +855,7 @@ mod tests {
     fn the_bucket_is_kept_across_the_reboot() {
         let sc = Scenario::new("bucket", 1, 600.0).point("A", RoleSpec::Relay, 0.0, 0.0);
         let mut sim = Sim::new(&sc).unwrap();
-        sim.install = Some(InstallModel::new(1, (AwayForm::Bounded, Duration::ZERO)));
+        sim.install = Some(InstallModel::new(1, (AwayForm::Measured, Duration::ZERO)));
         // Switched on, as at its first event.
         sim.nodes[0].alive = true;
         sim.stage(0, None);

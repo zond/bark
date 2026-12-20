@@ -5308,9 +5308,9 @@ fn a_held_return_is_kept_across_a_reboot() {
     let away = Duration::from_secs(60);
     let exactly = crate::Away {
         shorter: away,
-        longer: Some(away),
+        longer: away,
     };
-    back.rebooted(exactly, None, later);
+    back.rebooted(Some(exactly), None, later);
     assert!(back.put_back(&held[0], later));
     let p = back
         .delivery

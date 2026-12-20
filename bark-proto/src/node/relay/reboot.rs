@@ -424,9 +424,9 @@ mod tests {
         let away = Duration::from_secs(59);
         let exactly = crate::Away {
             shorter: away,
-            longer: Some(away),
+            longer: away,
         };
-        back.rebooted(exactly, None, at(5_000));
+        back.rebooted(Some(exactly), None, at(5_000));
         assert!(back.put_back(&held[0], at(5_000)));
         let expires = at(5_000) + ttl - Duration::from_secs(159);
         assert_eq!(back.delivery.expires_at(None), Some(expires));
@@ -474,9 +474,9 @@ mod tests {
                 let away = Duration::from_secs(10);
                 let exactly = crate::Away {
                     shorter: away,
-                    longer: Some(away),
+                    longer: away,
                 };
-                back.rebooted(exactly, None, at(5_000));
+                back.rebooted(Some(exactly), None, at(5_000));
                 assert!(back.put_back(&m, at(5_000)), "{at_:?}");
                 let q = back.delivery.iter().find(|q| q.msg_id == m.msg_id());
                 assert_eq!(q.map(Queued::notify), Some(notify), "{at_:?}");
@@ -516,9 +516,9 @@ mod tests {
             let later = at(5_000);
             let exactly = crate::Away {
                 shorter: away,
-                longer: Some(away),
+                longer: away,
             };
-            back.rebooted(exactly, None, later);
+            back.rebooted(Some(exactly), None, later);
             let restored = kept.iter().filter(|k| back.remember(k, later)).count();
             assert!(back.put_back(&held[0], later));
             let mut traces = std::vec::Vec::new();

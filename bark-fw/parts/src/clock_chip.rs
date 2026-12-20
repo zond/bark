@@ -53,12 +53,13 @@ pub enum Error {
     NoAnswer,
     /// No acknowledge of a byte written.
     Refused,
-    /// The seconds did not change where the edge was due: the clock is
-    /// stopped, or both attempts came too late to see it.
+    /// The seconds did not change within the longest second: the clock
+    /// is stopped.
     NoEdge,
-    /// The registers read after the edge hold no time, VL is set, differ
-    /// between two reads, or their seconds are not those the poll saw
-    /// arrive as the next, twice.
+    /// The edge failed its checks: the registers read after it hold no
+    /// time, VL is set, they differ between two reads, their seconds are
+    /// not those the search saw arrive as the next, or they were read too
+    /// late.
     NoTime,
 }
 
@@ -274,11 +275,11 @@ pub struct Polled {
 /// An edge the search found ([`ClockChip::edge`]), with what the
 /// console's probe logs of it: the start of the last read of the old
 /// second, the start and end of the first of the new, on the clock the
-/// search was given, in µs; the registers read right after; and the reads
-/// of the seconds in the search's seldom and close parts, each of which
-/// moves the chip's count (`docs/node.md`, "The board's clock chip").
-/// `counted` is the edge with the bus's count of bytes at the end of the
-/// read that saw its new second.
+/// search was given, in µs; the registers read right after; and the
+/// search's reads of the seconds, each of which moves the chip's count
+/// (`docs/node.md`, "The board's clock chip"). `counted` is the edge with
+/// the bus's count of bytes at the end of the read that saw its new
+/// second.
 #[derive(Clone, Copy, Debug)]
 pub struct Found {
     pub counted: Counted,
@@ -286,8 +287,7 @@ pub struct Found {
     pub new_us: u64,
     pub end_us: u64,
     pub registers: Registers,
-    pub seldom: u32,
-    pub close: u32,
+    pub reads: u32,
 }
 
 /// The clock chip on the board's I2C pins.
@@ -373,7 +373,7 @@ impl ClockChip {
 
     /// Poll the seconds until they change, at most `limit_us` on `now`,
     /// each read after the last; then read every register. The console's
-    /// probe's, for edges a second apart; a search reads far less
+    /// probe's, for edges placed to a read; a search reads far less
     /// ([`ClockChip::edge`]).
     pub async fn poll(&mut self, now: impl Fn() -> u64, limit_us: u64) -> Result<Polled, Error> {
         let begun = now();
@@ -403,8 +403,8 @@ impl ClockChip {
         }
     }
 
-    /// The next edge on `now` found with few reads, the seldom part a read
-    /// once a `step_us` ([`Search`]), sleeping between as it tells.
+    /// The next edge on `now`, the seconds read once a `step_us`
+    /// ([`Search`]), sleeping between as it tells.
     pub async fn edge(&mut self, now: impl Fn() -> u64, step_us: u64) -> Result<Found, Error> {
         let (mut search, mut next) = Search::new(step_us);
         let mut last = None;
@@ -446,8 +446,7 @@ impl ClockChip {
                         new_us: new.start_us,
                         end_us: new.end_us,
                         registers,
-                        seldom: search.seldom,
-                        close: search.close,
+                        reads: search.reads,
                     });
                 }
                 Next::Failed(Failed::NoEdge) => return Err(Error::NoEdge),
