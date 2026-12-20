@@ -35,11 +35,6 @@ static TRIAL: Trial = Trial {
 /// What [`started`] found.
 #[derive(Clone, Copy)]
 pub struct Boot {
-    /// The length of the image a swap has just put in place, at its first
-    /// boot, for the time the swap took (`tables.rs`).
-    pub swapped: Option<u32>,
-    /// A swap back has just put this image in place again.
-    pub back: bool,
     /// A deaf bench image (`base::DEAF`) on the boot that swapped it in:
     /// the node drops every frame it receives.
     pub deaf: bool,
@@ -63,11 +58,7 @@ pub fn started(flash: &Flash, loader: bool) -> Boot {
     if deaf {
         log::warn!("bench image: deaf to every frame until the next reset");
     }
-    Boot {
-        swapped: boot.swapped,
-        back: boot.back,
-        deaf,
-    }
+    Boot { deaf }
 }
 
 /// The image is kept: the watchdog is fed from now on, and the update over
@@ -136,16 +127,6 @@ pub async fn trial(internal: &'static crate::store::SharedFlash) {
 /// host.
 pub async fn reboot() -> ! {
     base::reboot(&crate::LOGGER).await
-}
-
-/// [`reboot`] into a new image, what it keeps taken at `taken`: the mark
-/// and the time since, left last before the reset (`bark_fw_logic::kept`).
-pub async fn reboot_marked(taken: embassy_time::Instant) -> ! {
-    base::reboot_then(&crate::LOGGER, || {
-        let us = taken.elapsed().as_micros().min(u64::from(u32::MAX)) as u32;
-        bark_parts::kept::write(bark_fw_logic::kept::Word::Mark, us);
-    })
-    .await
 }
 
 pub use phone::{

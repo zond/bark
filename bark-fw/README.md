@@ -307,7 +307,7 @@ Unverified, in the order they will fail if wrong:
 - The board's bootloader's longest from a reset to the loader, taken
   at 1 s (`bark-image`, `boot::time`): a reset by `reboot` and by the
   watchdog, timed from the last log line to the loader's first, so that
-  a time away taken at its longest is not shorter than true.
+  the app's wait for a node that swaps is not shorter than true.
 - That the board's bootloader, waiting for a UF2, feeds a running
   watchdog, as its source does, so that a board kept there stays there.
 - That a clock the watchdog holds on the RC oscillator moves to the
@@ -1118,26 +1118,20 @@ confirmed itself.
   and its message records go last
   into the tables region, `tables: N neighbours, M records kept`, and at the first boot of the new image back to the
   core, aged by the time away, `tables: N of N neighbours and M of M
-  records back, T ms away at most`, then the region is erased
+  records back, away S to L ms`, then the region is erased
   (`src/tables.rs`, roadmap D180). The tables' header also keeps each
   paired phone's tag and what it was given back and has not read
-  (roadmap D293). The board has no driver for its real-time clock, so
-  the time away is taken at its longest (`bark_image::boot::time`): the
-  time from the taking to the reset, which the node leaves in RAM with a
-  mark as it resets (`bark_fw_logic::kept`), else, `tables: no mark of
-  the reset`, the watchdog's 600 s; the swap at the external flash's
-  maxima for the image's length; and the board's bootloader; with the
-  boot, which the clock measures. After a swap back the mark bounds
-  nothing, as the loader may have swapped the new image in and back in
-  one boot, its copy found wrong (Updates, the loader), and the node
-  does not use it. Nor does anything bound it after the loader reset, as
-  it does on a flash fault in a swap or a swap back, waited for the
-  watchdog between its tries, or kept the new image after a swap back:
-  each adds a bootloader, copies, waits or hashes, and the loader counts
-  them in the same RAM, `boot: the loader passed N more times`. A boot by power-on or brown-out, which may have cut
-  the swap, knows no time away: the tables are erased
-  unused, `tables: kept, but the time away is not known`, and the
-  messages come back aged by the delivery TTL. The core's clock counts
+  (roadmap D293). The time away is measured on the board's clock chip,
+  a PCF8563 (`src/clock_chip.rs`; `docs/node.md`, "The board's clock
+  chip"): an edge of its seconds found as the node closes, kept in the
+  tables' header, and one found at the next boot, `away S to L ms`.
+  Without a reading, as after a power-on or a brown-out, which may also
+  have cut the swap, the time away is not known: the tables are erased
+  unused, `tables: kept, but the time away is not known`, the messages
+  come back aged by the delivery TTL, and what the phones were given back
+  is kept, a busy wait started again at the boot. The loader counts its
+  own resets and refusals in RAM, `boot: the loader passed N more
+  times` (`bark_image::kept`). The core's clock counts
   from 1 200.9 s before the boot, the longest a kept entry counts for, so
   that every entry still alive has an instant on it (`src/clock.rs`).
   The duty bucket's level is kept in the same RAM across every reset

@@ -355,7 +355,6 @@ fn start_node(
             core,
             config,
             reset: reset.cause,
-            mark: reset.kept.mark,
             bucket: reset.kept.bucket,
             loader: reset.kept.loader,
         })
@@ -513,9 +512,6 @@ struct NodeRadio {
     config: bark_proto::Config,
     /// The causes of the reset that began this boot.
     reset: bark_fw_logic::reset::Cause,
-    /// The µs from taking what a reboot keeps to the reset, if this boot
-    /// follows the reset the node asked for.
-    mark: Option<u32>,
     /// The duty bucket's level kept, µs, negative for a debt, if the
     /// reset kept it.
     bucket: Option<i32>,
@@ -563,19 +559,10 @@ async fn node_radio(n: NodeRadio) {
                 n.core.set_bucket(i64::from(us), clock::core_now());
                 log::info!("radio: the duty bucket holds {} ms, as kept", us / 1000);
             }
-            // After a swap back the mark bounds nothing: the loader may
-            // have swapped the new image in and back in one boot, a copy
-            // gone wrong (`bark_image::boot::Boot::BadCopy`), the new
-            // image never started to take the mark. The time away is then
-            // known only from the clock chip.
-            let mark = n.mark.filter(|_| !boot.back);
             if let Some(passes) = n.loader {
-                log::warn!(
-                    "boot: the loader passed {} more times; the time away is known only from the clock chip",
-                    passes
-                );
+                log::warn!("boot: the loader passed {} more times", passes);
             }
-            let back = tables::Back::read(n.reset, boot.swapped, mark, n.loader).await;
+            let back = tables::Back::read(n.reset).await;
             let awaits = back.as_ref().is_some_and(tables::Back::awaits);
             clock_chip::start(clock_chip::Start { awaits });
             // A reboot the node closed for is measured on the clock chip

@@ -1073,9 +1073,8 @@ async fn reboot_into(
         .map(|_| slot);
     carry.hold(own, core.held(now), "across the reboot").await;
     crate::ble::close_all().await;
-    // Last, so that the time it took is known after the reset.
     crate::tables::keep(core, taken).await;
-    crate::update::reboot_marked(taken).await
+    crate::update::reboot().await
 }
 
 /// The periodic report: the driver's counters every [`REPORT_EVERY`], the

@@ -655,10 +655,10 @@ mod tests {
         let away = Duration::from_secs(30);
         let exactly = crate::Away {
             shorter: away,
-            longer: Some(away),
+            longer: away,
         };
         let later = Instant::ZERO + Duration::from_secs(5_000);
-        back.rebooted(exactly, None, later);
+        back.rebooted(Some(exactly), None, later);
         for k in &kept {
             back.remember(k, later);
         }

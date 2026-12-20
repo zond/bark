@@ -1357,17 +1357,17 @@ fn a_heartbeat_from_another_channel_changes_nothing() {
 /// within the allowance and its anchor's slots in the kept table, keeps
 /// its watches, the first widened as after a miss and the next as after
 /// two, and listens for the anchor at the second miss since the boot; with the ends wider apart,
-/// the time away bounded only or not known, it listens at once (spec
-/// "Relay choice", After a reboot).
+/// or the time away not known, it listens at once (spec "Relay choice",
+/// After a reboot).
 #[test]
 fn a_reboot_with_the_time_away_measured_keeps_the_watches() {
     let away = secs(60);
-    let ends = |shorter: Duration, longer: Option<Duration>| crate::Away { shorter, longer };
+    let ends = |shorter: Duration, longer: Duration| Some(crate::Away { shorter, longer });
     for (given, keeps) in [
-        (ends(away, Some(away + Duration::from_millis(250))), true),
-        (ends(away, Some(away + secs(2))), false),
-        (ends(Duration::ZERO, Some(away)), false),
-        (ends(Duration::ZERO, None), false),
+        (ends(away, away + Duration::from_millis(250)), true),
+        (ends(away, away + secs(2)), false),
+        (ends(Duration::ZERO, away), false),
+        (None, false),
     ] {
         let (r, heard) = watching(109);
         let kept: Vec<_> = r.remembered(heard).collect();
@@ -1399,7 +1399,7 @@ fn a_reboot_with_the_time_away_measured_keeps_the_watches() {
     // Measured within the allowance, but no table kept: it listens.
     let mut b = stored(true, 109);
     b.rebooted(
-        ends(away, Some(away + Duration::from_millis(250))),
+        ends(away, away + Duration::from_millis(250)),
         None,
         Instant::ZERO,
     );
@@ -1419,9 +1419,9 @@ fn kept_watch_reboot(seed: u64) -> (Node, Instant, Vec<Action>) {
     let mut b = stored_on(true, seed, r.home);
     let given = crate::Away {
         shorter: away,
-        longer: Some(away + Duration::from_millis(250)),
+        longer: away + Duration::from_millis(250),
     };
-    b.rebooted(given, None, t0);
+    b.rebooted(Some(given), None, t0);
     for k in &kept {
         b.remember(k, t0);
     }
@@ -1611,7 +1611,8 @@ fn a_working_anchor_whose_heartbeats_are_lost_is_kept() {
 }
 
 /// [`watching`], rebooted into a new image 10 s later, its time away
-/// bounded only, which keeps its neighbour table with the anchor's entry:
+/// measured with an error beyond the slots' allowance, which keeps its
+/// neighbour table with the anchor's entry:
 /// the node, when it booted, and the actions to drive. It listens for the
 /// anchor.
 fn rebooted_with_its_table(seed: u64) -> (Node, Instant, Vec<Action>) {
@@ -1620,11 +1621,11 @@ fn rebooted_with_its_table(seed: u64) -> (Node, Instant, Vec<Action>) {
     let mut r = stored(true, seed);
     let away = secs(10);
     let at = heard + away;
-    let bounded = crate::Away {
+    let wide = crate::Away {
         shorter: Duration::ZERO,
-        longer: Some(away),
+        longer: away,
     };
-    r.rebooted(bounded, None, at);
+    r.rebooted(Some(wide), None, at);
     for k in &kept {
         r.remember(k, at);
     }
@@ -1822,9 +1823,9 @@ fn the_anchor_s_entry_outlasts_a_reboot_however_old() {
     let mut b = stored(true, 131);
     let given = crate::Away {
         shorter: away,
-        longer: Some(away + Duration::from_millis(100)),
+        longer: away + Duration::from_millis(100),
     };
-    b.rebooted(given, None, t0);
+    b.rebooted(Some(given), None, t0);
     for k in &kept {
         b.remember(k, t0);
     }

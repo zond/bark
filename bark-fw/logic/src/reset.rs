@@ -31,15 +31,6 @@ const CAUSES: [(u32, &str); 9] = [
 ];
 
 impl Cause {
-    /// Nothing bounds the time before this boot: a power-on or a
-    /// brown-out, which leave no bit, may have cut a swap or a reboot and
-    /// counts no time without power; and the reset button, the pin, may
-    /// have held the board's bootloader, which a second press keeps
-    /// waiting for a UF2 for as long as it is left.
-    pub const fn untimed(self) -> bool {
-        self.0 == 0 || self.0 & PIN != 0
-    }
-
     /// A power-on or a brown-out, which leave no bit: the board's supply
     /// fell, and the clock chip's with it, which may then have counted
     /// slowly with VL clear (`docs/node.md`, "The board's clock chip").

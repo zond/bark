@@ -884,9 +884,9 @@ pub fn swap(
     let now = h.now;
     let exactly = bark_proto::Away {
         shorter: away,
-        longer: Some(away),
+        longer: away,
     };
-    fresh.rebooted(exactly, None, now);
+    fresh.rebooted(Some(exactly), None, now);
     for k in &tables {
         fresh.remember(k, now);
     }

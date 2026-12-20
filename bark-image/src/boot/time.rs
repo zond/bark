@@ -1,6 +1,7 @@
 //! How long the loader's swap of a staged image keeps a node off the air:
-//! the simulator's swap, and the longest time a node back from it tells
-//! its core it was away (spec "Updates over the mesh", the install).
+//! the simulator's swap, the longest swap the specification states
+//! (`docs/node.md`, "The board's clock chip"), and how long the app waits
+//! for a node that swaps (spec "Updates over the mesh", the install).
 
 use super::cut::{INTERNAL_ERASE_US, INTERNAL_WORD_US};
 use crate::ext_flash::{ERASE_MAX_US, ERASE_TYP_US, PROGRAM_MAX_US, PROGRAM_PAGE, PROGRAM_TYP_US};
@@ -79,8 +80,7 @@ const _: () = assert!(CLOCK_START_US == crate::lfclk::START_MS as u64 * 1000);
 /// 3. the new image in the slot, after the swap;
 /// 4. after a swap back, the image back in the slot, against the header
 ///    kept for it. Where that fails, the slot against the new image's
-///    header; the loader counts that pass, which bounds no time away
-///    (`crate::kept::Word::Loader`).
+///    header; the loader counts that pass (`crate::kept::Word::Loader`).
 ///
 /// A swap, the first three: 61.5 s to 73.8 s, 69.4 s for a node image
 /// of 599 888 bytes, which took 65.1 s from the reboot to the port back
@@ -122,33 +122,11 @@ pub const fn swap_max_us(length: u32) -> u64 {
 /// until the bench measures it.
 pub const BOOTLOADER_MAX_US: u64 = 1_000_000;
 
-/// The longest time from the reset to the image's clock, µs: with a swap
-/// of an image of `length` bytes, or with none, the board's bootloader
-/// and the clock's start alone.
-pub const fn reset_to_clock_max_us(swapped: Option<u32>) -> u64 {
-    BOOTLOADER_MAX_US
-        + match swapped {
-            Some(length) => swap_max_us(length),
-            None => CLOCK_START_US,
-        }
-}
-
-/// The longest time from taking what a reboot into a new image keeps to
-/// the reset that began the boot, µs: the mark the node left; or without
-/// it, as when the watchdog or a fault reset the node after it wrote its
-/// tables, `written_us` and the watchdog's period, which ends any wait
-/// (`crate::TRIAL_SECONDS`); and as the new image may have taken the
-/// mark, never confirmed and been swapped back, a swap at the slot's
-/// longest and the trial's period, which the watchdog ends too.
-pub const fn to_reset_max_us(mark: Option<u32>, written_us: u32) -> u64 {
-    match mark {
-        Some(us) => us as u64,
-        None => {
-            written_us as u64
-                + 2 * crate::TRIAL_SECONDS as u64 * 1_000_000
-                + reset_to_clock_max_us(Some(ACTIVE.len))
-        }
-    }
+/// The longest time from the reset to the image's clock with a swap of an
+/// image of `length` bytes, µs: the board's bootloader and the swap at the
+/// flash's maxima, the clock's start in it.
+pub const fn reset_to_clock_max_us(length: u32) -> u64 {
+    BOOTLOADER_MAX_US + swap_max_us(length)
 }
 
 #[cfg(test)]
@@ -176,19 +154,16 @@ mod tests {
         assert_eq!(swap_max_us(ACTIVE.len) / 100_000, 803);
     }
 
-    /// The bounds the spec states, rounded up to a tenth of a second: a
-    /// swap at the slot's longest with the bootloader, 81.4 s; without the
-    /// mark, two of them and two watchdog periods, 1 362.8 s (spec "Updates
-    /// over the mesh", the install).
+    /// The figures `docs/node.md` states, rounded up to a tenth of a
+    /// second: the swap at the flash's maxima, 68.2 s to 80.4 s by the
+    /// image's length; with the bootloader, for an image that fills the
+    /// slot, 81.4 s, which the app waits.
     #[test]
-    fn the_specs_bounds() {
+    fn the_spec_s_figures() {
         let tenths = |us: u64| us.div_ceil(100_000);
         assert_eq!(tenths(swap_max_us(0)), 682);
         assert_eq!(tenths(swap_max_us(ACTIVE.len)), 804);
-        let swap = reset_to_clock_max_us(Some(ACTIVE.len));
-        assert_eq!(tenths(swap), 814);
-        assert_eq!(tenths(to_reset_max_us(None, 0) + swap), 13_628);
-        assert_eq!(reset_to_clock_max_us(None), 2_000_000);
+        assert_eq!(tenths(reset_to_clock_max_us(ACTIVE.len)), 814);
     }
 
     /// The app waits `swapAway` for a node that reboots into a new image
@@ -207,25 +182,7 @@ mod tests {
         let seconds: u64 = rest.split_once(')').unwrap().0.parse().unwrap();
         assert_eq!(
             seconds,
-            reset_to_clock_max_us(Some(ACTIVE.len)).div_ceil(1_000_000)
-        );
-    }
-
-    #[test]
-    fn without_a_swap_the_bootloader_and_the_clock_alone() {
-        assert_eq!(reset_to_clock_max_us(None), 2_000_000);
-        assert_eq!(
-            reset_to_clock_max_us(Some(0)),
-            BOOTLOADER_MAX_US + swap_max_us(0)
-        );
-    }
-
-    #[test]
-    fn without_the_mark_a_swap_and_the_watchdogs_period_are_added() {
-        assert_eq!(to_reset_max_us(Some(700_000), 500_000), 700_000);
-        assert_eq!(
-            to_reset_max_us(None, 500_000),
-            500_000 + 2 * 600_000_000 + BOOTLOADER_MAX_US + swap_max_us(ACTIVE.len)
+            reset_to_clock_max_us(ACTIVE.len).div_ceil(1_000_000)
         );
     }
 }
