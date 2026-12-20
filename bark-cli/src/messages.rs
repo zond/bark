@@ -163,45 +163,50 @@ fn told(state: &State, id: WireId, o: &Opened) -> String {
 /// (spec "Receiving", "Public nodes"). A line for each, one for a message
 /// the node gave back, and one for each entry of Notices of a message
 /// sent, newest first: as a guest, of those this tool sent there, as
-/// another guest's message may be the one given back or told of.
+/// another guest's message may be the one given back or told of. Each
+/// line goes to `say` as it is made, a message's before the message is
+/// confirmed: the node then gives it no more, and the tool keeps no text.
 pub fn inbox<T: Transport>(
     t: &mut T,
     state: &mut State,
     sel: &Select,
     time: Duration,
     clock: Clock,
-) -> Result<Vec<String>> {
+    say: &mut dyn FnMut(String),
+) -> Result<()> {
     let owned = state.pick(sel).is_ok();
     let (n, mut l) = phone::connect(t, state, sel, time, clock)?;
     let mine = |id| owned || state.sent_here(n.id, id);
-    let mut lines = Vec::new();
+    let said = std::cell::Cell::new(false);
+    let mut say = |l: String| {
+        said.set(true);
+        say(l)
+    };
     if let Some(g) = phone::given_back(&mut l)?.filter(|g| mine(g.msg_id)) {
-        lines.push(given_back(&g));
+        say(given_back(&g));
     }
     // A guest reads the guests' list, and keeps to its own messages.
     let notices = phone::notices(&mut l)?;
-    let mine = notices.iter().filter(|e| mine(e.msg_id));
-    lines.extend(mine.map(|e| notice(&e)));
-    let mut keep = |state: &mut State, id: WireId, payload: &[u8]| -> Result<()> {
-        let State { me, contacts, .. } = &mut *state;
-        let me = me.as_ref().expect("made as the link came up");
-        let o = person::open(me, contacts, payload);
-        lines.push(told(state, id, &o));
-        state.save()
-    };
+    for e in notices.iter().filter(|e| mine(e.msg_id)) {
+        say(notice(&e));
+    }
     // A guest's place is kept for its link alone: the next link reads on
     // from the last it kept. A paired phone's the node keeps.
     let last = (!owned).then(|| state.ring(n.id)).flatten();
     phone::inbox(&mut l, last, &mut |id, p| {
+        let State { me, contacts, .. } = &mut *state;
+        let me = me.as_ref().expect("made as the link came up");
+        let o = person::open(me, contacts, p);
+        say(told(state, id, &o));
         if !owned {
             state.set_ring(n.id, id);
         }
-        keep(state, id, p)
+        state.save()
     })?;
-    if lines.is_empty() {
-        lines.push("inbox empty".into());
+    if !said.get() {
+        say("inbox empty".into());
     }
-    Ok(lines)
+    Ok(())
 }
 
 /// The person: their identity, name, home and card, which another person
@@ -373,6 +378,15 @@ mod tests {
         Ok(lines)
     }
 
+    /// [`inbox`] at node 01, its lines gathered.
+    fn inbox_lines(radio: &mut FakeRadio, state: &mut State) -> Result<Vec<String>> {
+        let mut lines = Vec::new();
+        inbox(radio, state, &sel("01"), SCAN_TIME, CLOCK, &mut |l| {
+            lines.push(l)
+        })?;
+        Ok(lines)
+    }
+
     fn at_node() -> (FakeRadio, State) {
         let node = FakeNode::new(NodeId::from_u64(0xfa4e_0000_0001));
         let radio = FakeRadio::new(vec![node]);
@@ -509,7 +523,7 @@ mod tests {
             (1, WireId(0x11), vec![0x20, 0x00, 1, 2]),
             (2, WireId(0x22), p),
         ];
-        let lines = inbox(&mut radio, &mut state, &sel("01"), SCAN_TIME, CLOCK).unwrap();
+        let lines = inbox_lines(&mut radio, &mut state).unwrap();
         assert_eq!(lines.len(), 1, "{lines:?}");
         assert!(
             lines[0].contains("from \"Friend\"") && lines[0].contains("\"hello\""),
@@ -517,7 +531,7 @@ mod tests {
         );
         assert_eq!(state.ring(node), Some(WireId(0x22)));
         assert!(state.contacts[0].has_mine);
-        let lines = inbox(&mut radio, &mut state, &sel("01"), SCAN_TIME, CLOCK).unwrap();
+        let lines = inbox_lines(&mut radio, &mut state).unwrap();
         assert_eq!(lines, ["inbox empty"]);
     }
 
@@ -534,14 +548,14 @@ mod tests {
         radio.nodes[0].borrow_mut().ring =
             vec![(1, WireId(0x11), first), (2, WireId(0x22), second)];
         state.set_ring(node, WireId(0x11));
-        let lines = inbox(&mut radio, &mut state, &sel("01"), SCAN_TIME, CLOCK).unwrap();
+        let lines = inbox_lines(&mut radio, &mut state).unwrap();
         assert_eq!(lines.len(), 1, "{lines:?}");
         assert!(lines[0].contains("\"two\""), "{lines:?}");
         assert_eq!(state.ring(node), Some(WireId(0x22)));
         // Nothing of this computer's confirmed in the node's records.
         assert_eq!(radio.nodes[0].borrow().confirmed, 0);
         state.set_ring(node, WireId(0x99));
-        let lines = inbox(&mut radio, &mut state, &sel("01"), SCAN_TIME, CLOCK).unwrap();
+        let lines = inbox_lines(&mut radio, &mut state).unwrap();
         assert_eq!(lines.len(), 2, "{lines:?}");
         assert_eq!(state.ring(node), Some(WireId(0x22)));
     }
@@ -560,7 +574,7 @@ mod tests {
             n.ring = vec![(1, WireId(0x11), first), (2, WireId(0x22), second)];
             n.wraps = 1;
         }
-        let lines = inbox(&mut radio, &mut state, &sel("01"), SCAN_TIME, CLOCK).unwrap();
+        let lines = inbox_lines(&mut radio, &mut state).unwrap();
         assert_eq!(lines.len(), 2, "{lines:?}");
         assert!(lines[1].contains("\"two\""), "{lines:?}");
         assert_eq!(state.ring(node), Some(WireId(0x22)));
@@ -579,11 +593,36 @@ mod tests {
             n.ring = vec![(1, WireId(0x11), first), (2, WireId(0x22), second)];
             n.late = 2;
         }
-        let lines = inbox(&mut radio, &mut state, &sel("01"), SCAN_TIME, CLOCK).unwrap();
+        let lines = inbox_lines(&mut radio, &mut state).unwrap();
         assert_eq!(lines.len(), 2, "{lines:?}");
         radio.nodes[0].borrow_mut().late = 3;
         state.set_ring(node, WireId(0x99));
-        assert!(inbox(&mut radio, &mut state, &sel("01"), SCAN_TIME, CLOCK).is_err());
+        assert!(inbox_lines(&mut radio, &mut state).is_err());
+    }
+
+    /// A message is told before it is confirmed, so that one the node
+    /// took as confirmed is shown though a later step fails.
+    #[test]
+    fn a_message_is_told_though_the_command_then_fails() {
+        let (mut radio, mut state) = at_node();
+        let node = NodeId::from_u64(0xfa4e_0000_0001);
+        let first = from_friend(&mut state, node, "one");
+        {
+            let mut n = radio.nodes[0].borrow_mut();
+            n.ring = vec![(1, WireId(0x11), first)];
+            n.late = 3;
+        }
+        let mut lines = Vec::new();
+        let r = inbox(
+            &mut radio,
+            &mut state,
+            &sel("01"),
+            SCAN_TIME,
+            CLOCK,
+            &mut |l| lines.push(l),
+        );
+        assert!(r.is_err());
+        assert!(lines[0].contains("\"one\""), "{lines:?}");
     }
 
     #[test]
@@ -611,7 +650,7 @@ mod tests {
                 wait_s,
                 why,
             });
-            let lines = inbox(&mut radio, &mut state, &sel("01"), SCAN_TIME, CLOCK).unwrap();
+            let lines = inbox_lines(&mut radio, &mut state).unwrap();
             assert_eq!(lines, [text]);
             // Nothing is sent again by itself.
             assert!(radio.nodes[0].borrow().sent.is_empty());
@@ -627,7 +666,7 @@ mod tests {
             CLOCK,
         )
         .unwrap();
-        let lines = inbox(&mut radio, &mut state, &sel("01"), SCAN_TIME, CLOCK).unwrap();
+        let lines = inbox_lines(&mut radio, &mut state).unwrap();
         assert_eq!(lines, ["inbox empty"]);
     }
 
@@ -663,7 +702,7 @@ mod tests {
                 });
             }
         }
-        let lines = inbox(&mut radio, &mut state, &sel("01"), SCAN_TIME, CLOCK).unwrap();
+        let lines = inbox_lines(&mut radio, &mut state).unwrap();
         assert_eq!(
             lines,
             [
@@ -699,7 +738,7 @@ mod tests {
             wait_s: 0,
             why: Why::NoNeighbour,
         });
-        let lines = inbox(&mut radio, &mut state, &sel("01"), SCAN_TIME, CLOCK).unwrap();
+        let lines = inbox_lines(&mut radio, &mut state).unwrap();
         assert_eq!(lines, ["inbox empty"]);
         {
             let mut n = radio.nodes[0].borrow_mut();
@@ -716,7 +755,7 @@ mod tests {
                 n.notices.told(bark_link::Notice { msg_id: id, kind });
             }
         }
-        let lines = inbox(&mut radio, &mut state, &sel("01"), SCAN_TIME, CLOCK).unwrap();
+        let lines = inbox_lines(&mut radio, &mut state).unwrap();
         assert_eq!(
             lines,
             [
@@ -742,7 +781,7 @@ mod tests {
         let node = NodeId::from_u64(0xfa4e_0000_0001);
         let p = from_friend(&mut state, node, "hello");
         radio.nodes[0].borrow_mut().ring = vec![(7, WireId(0x77), p)];
-        let lines = inbox(&mut radio, &mut state, &sel("01"), SCAN_TIME, CLOCK).unwrap();
+        let lines = inbox_lines(&mut radio, &mut state).unwrap();
         assert!(lines[0].starts_with("message 00000077"), "{lines:?}");
         assert_eq!(radio.nodes[0].borrow().confirmed, 7);
         // The friend's message showed they hold the person's card.

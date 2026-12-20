@@ -1,7 +1,7 @@
 # bark-cli
 
 `bark` is a phone for a bark node on the command line. It speaks the phone
-link (`docs/protocol.md`, "Phone link") as the app does, over a Linux
+link (`docs/phone-link.md`, "Phone link") as the app does, over a Linux
 computer's Bluetooth, so that a person or a script can use a node without
 a phone. The node needs no other firmware.
 
@@ -32,7 +32,7 @@ program helps.
 ## A guest's commands
 
 Until it pairs, the tool is a guest, and a guest uses only a public node
-(protocol.md, "Public nodes"): it refuses a private one before it
+(phone-link.md, "Public nodes"): it refuses a private one before it
 connects. A command on a paired node uses a paired phone's link instead. As
 the app does, every link writes this person's recipient tag at the node
 first, and a paired one their name too, so the node hands them their mail.
@@ -51,7 +51,7 @@ first, and a paired one their name too, so the node hands them their mail.
   its first rotation, the image it installs, the messages waiting for
   this phone, and `phones_mark`, which is no count: a number that moves,
   wrapping, whenever the node's list of phones changes, so that a phone
-  knows to read it again (protocol.md, "The service"), `gps_cn0`,
+  knows to read it again (phone-link.md, "The service"), `gps_cn0`,
   the mean C/N0 in dB-Hz of the satellites its GPS used last, 0 for
   none, and `gps_age_min`, how many minutes ago that reading was, its
   lower bound as the node's coarse code tells it, or `gps_age none` when
@@ -67,7 +67,7 @@ first, and a paired one their name too, so the node hands them their mail.
   the node.
 - `neighbours <id>`: the node's noise floor, its own position, and a line
   for each neighbour: ID, position, averaged RSSI in dBm, the link's
-  quality (protocol.md, "The neighbour map"), seconds since it was heard,
+  quality (phone-link.md, "The neighbour map"), seconds since it was heard,
   and its flags.
 - `ask <id> <neighbour>`: asks the neighbour for its status through the
   node, three times at most, as the app does, and prints its answer,
@@ -110,7 +110,7 @@ it needs one, from a random seed kept in `--dir`.
   last known at.
 - `send <id> <contact> <text>`: sends the text through the node, to where
   the app sends one nobody placed: where the contact was last known while
-  that is a minute old at most, else their home, as protocol.md, "The
+  that is a minute old at most, else their home, as phone-link.md, "The
   payload", says. The first message to a contact carries this person's
   card; once one of theirs has opened here, messages go boxed. A text too
   long for one message goes in parts, each asking to be told what became
@@ -144,7 +144,7 @@ it needs one, from a random seed kept in `--dir`.
 
 - `update <id> <image>`: updates the paired node's firmware from an image
   file, a release's `bark-fw-<version>.img` or one built and signed here
-  (`bark-fw/README.md`, "Updates"), as the app does (protocol.md,
+  (`bark-fw/README.md`, "Updates"), as the app does (phone-link.md,
   "Updates from the phone"): the header to begin, the image in pieces,
   seven between reads of what the node holds, so that a lost piece or
   link goes on from there, then the commit and the reboot. An image not
