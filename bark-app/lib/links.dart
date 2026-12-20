@@ -310,7 +310,6 @@ class Links extends ChangeNotifier {
     final r = nodes.of(n.name);
     if (r.unseen && !await seen(n.deviceId)) throw NotSeen(shownName(n.name));
     r.unseen = false;
-    _guestLink = (node: n.name, at: mono());
     await _open(n.deviceId, n.name, () async {
       await _searchStopped();
       await stopScan();
@@ -791,6 +790,7 @@ class Links extends ChangeNotifier {
             await _connectFound(node);
           case Errand(:final node):
             final bySignal = s.signalled == node.name;
+            if (bySignal) _signalErrand = (node: node.name, at: mono());
             // A signal's errand the node turns away, as it does while
             // another guest's link is up, says nothing of whether the
             // node is still of use: only an errand owed anyway counts.
@@ -1016,32 +1016,32 @@ class Links extends ChangeNotifier {
     return d == null ? null : (name: g!, device: d);
   }
 
-  /// How long after a guest's link to a node began that node's signal
-  /// is passed over, whatever came of the link: the 30 s a guest's link
+  /// How long after an errand a signal started a public node's signal
+  /// is passed over, whatever came of the errand: the 30 s a guest's link
   /// lasts (spec "Phone link", Public nodes, The guests' bits). A bit
   /// stays up 60 s after what raised it, and Android reports it about
   /// once a second: without the pause the phone would link again at once
-  /// for what it has just read, a give-back told on the link included,
-  /// or again and again to a node that turns it away.
+  /// for what it has just read, or again and again to a node that turns
+  /// it away.
   static const signalQuiet = Duration(seconds: 30);
 
   /// The node signalled while its errand is due for it.
   String? _signalled;
 
-  /// The node of the last guest's link begun, an errand's or a tap's, and
-  /// when it began, on the boot clock.
-  ({String node, Duration at})? _guestLink;
+  /// The node of the last errand a signal started, and when it began, on
+  /// the boot clock.
+  ({String node, Duration at})? _signalErrand;
 
   /// The phone heard `device`, the node it uses as a guest, say that
-  /// something came for the person: an errand there at once, unless a
-  /// guest's link there began within [signalQuiet], or a link is up or
-  /// being made, whose read is yet to come. Completes once the errand is
-  /// done, which the caller holds the phone awake for.
+  /// something came for the person: an errand there at once, unless one
+  /// a signal started there began within [signalQuiet], or a link is up
+  /// or being made, whose read is yet to come. Completes once the errand
+  /// is done, which the caller holds the phone awake for.
   Future<void> signalled(String device) async {
     final w = watched;
     if (w == null || w.device != device || _signalled != null) return;
     if (session.connected || connecting) return;
-    final last = _guestLink;
+    final last = _signalErrand;
     if (last != null && last.node == w.name && mono() - last.at < signalQuiet) {
       return;
     }
