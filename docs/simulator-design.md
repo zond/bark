@@ -290,9 +290,9 @@ and is told the true time away with an error drawn uniformly within
 board's clock chip"). With `away = "unknown"` it is not known, as after
 a boot whose chip gave no reading. The new core takes the tables back,
 where the time away is known, and then the kept messages, each where
-it was (`Node::put_back`);
-the application's own message, if it held one, is offered again ahead
-of what is new. The summary gives,
+it was (`Node::put_back`), the application's own message as its own,
+whose give-back reaches the traffic model or the mailbox as at any
+time. The summary gives,
 per node, the time from staging to reboot, the most from a close to
 its reboot against the radio's wait, and what it kept, and the
 fate of every kept message (`--installs FILE` writes the rows).

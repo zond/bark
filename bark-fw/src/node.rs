@@ -114,35 +114,21 @@ pub struct LinkApp<'a> {
     scanning: bool,
     /// The power last told the driver.
     power: Option<bool>,
-    kept: &'a mut Kept,
+    /// The application's step: what it places and confirms (`bark_node::app`).
+    app: bark_node::app::App,
     /// The internal flash, memory-mapped, for the update's policy.
     flash: &'static crate::update::Flash,
 }
 
-/// What the node's loop keeps beside the core: what it held across the
-/// reboot into a gathered image (`carry.rs`), and the application's step,
-/// which offers its own kept message again
-/// (`bark_node::app`).
-pub struct Kept {
-    pub carry: crate::carry::Carry,
-    pub app: bark_node::app::App<usize>,
-}
-
-/// The board's parts of the application's step: the kept slots on the
-/// external flash, the phones' messages, and the mailbox's ring, which
-/// takes every node's messages (spec "Mailbox"; "Phone link", Receiving),
-/// a paired phone's and a guest's alike.
+/// The board's parts of the application's step: the phones' messages,
+/// and the mailbox's ring, which takes every node's messages (spec
+/// "Mailbox"; "Phone link", Receiving), a paired phone's and a guest's
+/// alike.
 struct OnBoard {
     now: Instant,
 }
 
 impl Parts for OnBoard {
-    type Slot = usize;
-
-    fn kept(&mut self, slot: usize, out: &mut [u8; bark_node::carry::SLOT_LEN]) -> bool {
-        crate::carry::read(slot, out)
-    }
-
     /// The phone's message, if it wrote one (`ble/`, Send).
     fn person(&mut self, payload: &mut [u8; MAX_PAYLOAD]) -> Option<Outgoing> {
         crate::ble::take_send(|dst_pos, dst_id, p, notify, tag| {
@@ -191,19 +177,6 @@ impl Parts for OnBoard {
             notify: false,
             tag: Sender::Mailbox.tag(),
         })
-    }
-
-    fn kept_offered(&mut self, msg_id: MsgId) {
-        log::info!("carry: id={:08x} offered again", msg_id.wire().0);
-    }
-
-    fn kept_given_back(&mut self, msg_id: MsgId, why: Why, again: bool) {
-        log::info!(
-            "carry: id={:08x} given back why={} again={}",
-            msg_id.wire().0,
-            why_text(why),
-            again
-        );
     }
 
     fn reply_given_back(&mut self, msg_id: MsgId, why: Why, again: bool) {
@@ -383,7 +356,7 @@ impl App for LinkApp<'_> {
     fn request(&mut self) -> Option<Request> {
         use crate::ble::Request as Link;
         if self.takes_none() {
-            self.kept.app.none_told();
+            self.app.none_told();
             log::warn!("core: told the application takes no messages this boot");
             return Some(Request::TakesMessages(false));
         }
@@ -391,11 +364,11 @@ impl App for LinkApp<'_> {
         if let Some(id) = self.placed() {
             // Written: its recipient tag's guests' bit goes up, whoever's
             // the tag is (spec "Phone link", The guests' bits).
-            let tag = self.kept.app.placed_item();
+            let tag = self.app.placed_item();
             if let Some(tag) = tag.and_then(|n| crate::mailbox::with(|m| m.tag_of(n)).flatten()) {
                 crate::ble::raise(bark_link::GuestBits::bit(tag));
             }
-            self.kept.app.confirmed();
+            self.app.confirmed();
             return Some(Request::Confirm(id));
         }
         // The rest is the application's own (`serve_own`).
@@ -421,7 +394,7 @@ impl App for LinkApp<'_> {
 
     fn take(&mut self, payload: &mut [u8; MAX_PAYLOAD]) -> Option<Outgoing> {
         let now = bark_driver::Clock::now(&self.clock);
-        self.kept.app.take(&mut OnBoard { now }, payload)
+        self.app.take(&mut OnBoard { now }, payload)
     }
 
     fn message(&mut self, event: &AppEvent) {
@@ -434,7 +407,6 @@ impl App for LinkApp<'_> {
                 why,
                 tag,
             } => self
-                .kept
                 .app
                 .given_back(&mut OnBoard { now }, *msg_id, *retry_at, *why, *tag),
             AppEvent::Boot { relays, ends } => {
@@ -567,20 +539,20 @@ impl LinkApp<'_> {
     /// no messages.
     fn takes_none(&mut self) -> bool {
         let now = bark_driver::Clock::now(&self.clock);
-        self.kept.app.takes_none(&mut OnBoard { now })
+        self.app.takes_none(&mut OnBoard { now })
     }
 
     /// The message placed, once the ring has it written, to confirm to
     /// the core.
     fn placed(&mut self) -> Option<MsgId> {
         let now = bark_driver::Clock::now(&self.clock);
-        self.kept.app.placed(&mut OnBoard { now })
+        self.app.placed(&mut OnBoard { now })
     }
 
     /// Place the core's inbox's oldest message as it arrives.
     fn place(&mut self, oldest: Option<(MsgId, &[u8])>) {
         let now = bark_driver::Clock::now(&self.clock);
-        self.kept.app.place(&mut OnBoard { now }, oldest);
+        self.app.place(&mut OnBoard { now }, oldest);
     }
 }
 
@@ -876,13 +848,12 @@ const _: () =
 /// Run the core forever: after each step of the driver, the node's loop
 /// feeds the watchdog, places the core's inbox's head in the ring,
 /// publishes what the phones and the screen show, serves the phone's
-/// read, reboots into an image gathered over the mesh, keeps its flash
-/// tidy and logs its counters every [`REPORT_EVERY`].
+/// read, reboots into an image gathered over the mesh, and logs its
+/// counters every [`REPORT_EVERY`].
 pub async fn run<'a>(
     node: Static,
     radio: Radio<'a>,
     battery: Battery<'a>,
-    kept: &'a mut Kept,
     config: &Config,
     clock: &'a Clock,
     flash: &'static crate::update::Flash,
@@ -895,7 +866,7 @@ pub async fn run<'a>(
         serving: false,
         scanning: false,
         power: None,
-        kept,
+        app: bark_node::app::App::new(),
         flash,
     };
     let (app, radio) = crate::build::wrap(app, radio);
@@ -913,13 +884,8 @@ pub async fn run<'a>(
         let now = bark_driver::Clock::now(&clock);
         place_inbox_head(&mut driver);
         if let Some(version) = publish(&mut driver, &mut install, now) {
-            let kept = &mut *driver.app_mut().kept;
-            let own = kept.app.reboot();
-            let carry = core::mem::replace(&mut kept.carry, crate::carry::Carry::new());
-            reboot_into(driver.core().core, carry, own, version).await;
+            reboot_into(driver.core().core, version).await;
         }
-        let kept = &mut *driver.app_mut().kept;
-        kept.carry.tidy(&kept.app).await;
         report.log_if_due(&driver, now);
         if let Some(more) = crate::build::after_step(&mut driver) {
             more.await;
@@ -998,7 +964,7 @@ fn publish(
     // message the core does not take now.
     driver.app_mut().scanning = false;
     crate::ble::answer(core::mem::take(&mut driver.app_mut().serving));
-    let placing = driver.app().kept.app.placing();
+    let placing = driver.app().app.placing();
     let core = &driver.core().core;
     let seen = seen(core, placing, swap_allowed || !swaps);
     if bark_node::install::drops_ask(seen) {
@@ -1049,16 +1015,8 @@ fn serve_reads(core: &Node, now: Instant) {
 }
 
 /// Once the core has closed the node keeps what the core still holds and
-/// its tables, ends the phones' links, and reboots into `version`. Its
-/// own message kept at the reboot before, in the slot `own` if the core
-/// has not taken it since, is kept again; `carry` is left holding nothing
-/// else.
-async fn reboot_into(
-    core: &Node,
-    mut carry: crate::carry::Carry,
-    own: Option<usize>,
-    version: u32,
-) -> ! {
+/// its tables, ends the phones' links, and reboots into `version`.
+async fn reboot_into(core: &Node, version: u32) -> ! {
     log::info!(
         "update: rebooting into version {}: the core has closed",
         version
@@ -1067,11 +1025,7 @@ async fn reboot_into(
     // from.
     let taken = embassy_time::Instant::now();
     let now = crate::clock::core(taken);
-    let mut slot = [0; bark_node::carry::SLOT_LEN];
-    let own = own
-        .filter(|&s| crate::carry::read(s, &mut slot))
-        .map(|_| slot);
-    carry.hold(own, core.held(now), "across the reboot").await;
+    crate::carry::keep(core.held(now)).await;
     crate::ble::close_all().await;
     crate::tables::keep(core, taken).await;
     crate::update::reboot().await

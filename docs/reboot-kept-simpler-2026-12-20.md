@@ -295,3 +295,27 @@ Changes to the plan from these: `bark_image::boot::time` keeps
 bytes back whenever the header is whole; the boards' check measures the
 chip's rate against the node's clock, for `R`; the bench's logs are
 counted for boots with no reading.
+
+## A rule cleared while building
+
+Cleared by the owner 2026-12-20 ("Sure"). A message whose search starts
+at a node with neither a parent nor a sender, and which finds no
+neighbour at all, waits for one, routed again every 60 s, on any node.
+Before, only a sleepy node waited, and a relay dropped it at once. It
+reaches mail handed on at a turn to sleepy, a message released from a
+wait for a refuser, and a node's own put back after a reboot that kept
+no tables, which a relay would else have dropped at its first look
+(`waits_alone`, spec "Return to parent").
+
+## Built (step 5)
+
+2026-12-20, two builders, each in a checkout of its own, merged on
+`kept-simpler`. The time away: `bark-fw/logic/src/clock_chip.rs` 879
+lines to 585 without its tests; 789 lines in and 1 559 out over 31
+files; the loader's binary byte for byte the same. The own message:
+878 lines in and 1 021 out over 29 files, the image 3.4 kB smaller.
+Confirmed against the constants: 102 reads, the longest search
+1 013.64 ms, `e` 61.96 ms at 64 s, the allowance reached at 169 s.
+`Sender::Unknown` stays for a link that wrote no Recipient. The path
+by which a forward put back asked admission again was shown dead and
+removed.

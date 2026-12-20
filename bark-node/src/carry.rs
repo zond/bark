@@ -18,15 +18,10 @@ use bark_proto::{Channel, Duration, Held, HeldAt, Instant, MsgId, Node, NodeId, 
 /// datasheet, "Page Program"), so that each is one write.
 pub const SLOT_LEN: usize = 256;
 
-/// The most a node holds: its send queue's regular room and the hop
-/// places it may hold at once, its delivery queue and its inbox (spec
-/// "Send queue", "Delivery queue").
+/// The most a node holds, and so the most slots it writes: its send
+/// queue's regular room and the hop places it may hold at once, its
+/// delivery queue and its inbox (spec "Send queue", "Delivery queue").
 pub const HELD_MAX: usize = SEND_QUEUE + HOP_SLOTS + DELIVERY_QUEUE + INBOX;
-
-/// The most slots a node writes: what its core holds and its
-/// application's own message, which the core does not hold once the
-/// application has it back.
-pub const SLOTS: usize = HELD_MAX + 1;
 
 const LEN: usize = 0;
 /// Where it was, in the low two bits, the flushed and return marks, and the
@@ -219,49 +214,12 @@ pub fn decode(s: &[u8; SLOT_LEN]) -> Option<Held<'_>> {
     (m.msg_id().wire() == WireId(u32::from_be_bytes(id_bytes))).then_some(m)
 }
 
-/// The slots a node writes at its reboot, in order, [`SLOTS`] at most:
-/// the application's own message kept at the reboot before and not taken
-/// since, `own`, then what the core holds.
+/// The slots a node writes at its reboot, in order, [`HELD_MAX`] at most:
+/// what the core holds.
 pub fn slots<'a>(
-    own: Option<[u8; SLOT_LEN]>,
     held: impl Iterator<Item = Held<'a>> + 'a,
 ) -> impl Iterator<Item = [u8; SLOT_LEN]> + 'a {
-    own.into_iter()
-        .chain(held.filter_map(|m| encode(&m)).take(HELD_MAX))
-}
-
-/// What a node does to its region of slots, so that it holds what a reset
-/// would put back and nothing else: the slots for what the core holds at a
-/// reboot into a new image, and after the boot the application's own
-/// message alone, until the core takes it. A slot left from an earlier
-/// reboot would put back again what was sent, delivered or placed since.
-pub enum Tidy<I> {
-    /// It holds them already: nothing, or the own message alone, in its
-    /// first slot.
-    Leave,
-    /// It holds slots and none is wanted: erase those.
-    Erase,
-    /// Erase the whole region, then write these, the own message first.
-    Write(I),
-}
-
-/// The step that leaves the region holding the slots for `own`, the
-/// application's own message, and `held`, what the core holds, and no
-/// other, from the `written` slots it holds from its start. An own
-/// message wanted is always one the region holds, so a region of one slot
-/// and nothing else wanted holds it.
-pub fn tidy<'a>(
-    written: usize,
-    own: Option<[u8; SLOT_LEN]>,
-    held: impl Iterator<Item = Held<'a>> + 'a,
-) -> Tidy<impl Iterator<Item = [u8; SLOT_LEN]> + 'a> {
-    let mut held = slots(None, held).peekable();
-    let more = held.peek().is_some();
-    match (own.is_some(), more, written) {
-        (false, false, 0) | (true, false, 1) => Tidy::Leave,
-        (false, false, _) => Tidy::Erase,
-        _ => Tidy::Write(own.into_iter().chain(held)),
-    }
+    held.filter_map(|m| encode(&m)).take(HELD_MAX)
 }
 
 /// The slot the message after one written to `slot` takes: the next,
@@ -280,9 +238,6 @@ pub fn after(slot: usize, wrote: bool, read: impl FnOnce() -> Option<[u8; SLOT_L
 /// What became of a kept slot at the boot after the swap.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Back {
-    /// The application's own message, with its sender's tag: its to offer
-    /// again, as the core keeps no message it did not take.
-    Own(u8),
     /// Back in the core, where it was.
     Core,
     /// The core had no room for it.
@@ -292,16 +247,24 @@ pub enum Back {
 }
 
 /// Put the message kept in slot `s` back into `core`, new after the swap
-/// and told the time away ([`Node::rebooted`]), at `now`.
-pub fn put_back(core: &mut Node, s: &[u8; SLOT_LEN], now: Instant) -> Back {
-    match decode(s) {
-        None => Back::Torn,
-        Some(Held {
-            at: HeldAt::Own { tag },
-            ..
-        }) => Back::Own(tag),
-        Some(m) if core.put_back(&m, now) => Back::Core,
-        Some(m) => Back::NoRoom(m.msg_id()),
+/// and told the time away ([`Node::rebooted`]), at `now`. Where the
+/// pairings' tags were not kept, `tags_kept` false, no tag names the
+/// sender of the application's own message: it goes back as a search
+/// that started here with neither a parent nor a sender (spec "Updates
+/// over the mesh", the install).
+pub fn put_back(core: &mut Node, s: &[u8; SLOT_LEN], tags_kept: bool, now: Instant) -> Back {
+    let Some(mut m) = decode(s) else {
+        return Back::Torn;
+    };
+    if matches!(m.at, HeldAt::Own { .. }) && !tags_kept {
+        m.at = HeldAt::Forward {
+            parent: None,
+            place: 0,
+        };
+    }
+    match core.put_back(&m, now) {
+        true => Back::Core,
+        false => Back::NoRoom(m.msg_id()),
     }
 }
 
@@ -477,8 +440,7 @@ mod tests {
     }
 
     #[test]
-    fn the_own_message_kept_before_is_written_first_and_the_slots_are_bounded() {
-        let own = encode(&held(b"own", HeldAt::Own { tag: 3 })).unwrap();
+    fn the_slots_are_bounded() {
         let more = (0..HELD_MAX + 3).map(|_| {
             held(
                 b"held",
@@ -487,54 +449,47 @@ mod tests {
                 },
             )
         });
-        let written: std::vec::Vec<_> = slots(Some(own), more.clone()).collect();
-        assert_eq!(
-            written.len(),
-            SLOTS,
-            "every place the core has, and the own"
-        );
-        assert_eq!(written[0], own);
-        assert_eq!(slots(None, more).count(), HELD_MAX);
-        assert_eq!(decode(&written[1]).unwrap().payload, b"held");
-        assert_eq!(slots(None, core::iter::empty()).count(), 0);
+        let written: std::vec::Vec<_> = slots(more).collect();
+        assert_eq!(written.len(), HELD_MAX, "every place the core has");
+        assert_eq!(decode(&written[0]).unwrap().payload, b"held");
+        assert_eq!(slots(core::iter::empty()).count(), 0);
     }
 
-    fn step(written: usize, own: bool, held: &[Held<'_>]) -> &'static str {
-        let own = own.then(|| encode(&held_own()).unwrap());
-        match tidy(written, own, held.iter().copied()) {
-            Tidy::Leave => "leave",
-            Tidy::Erase => "erase",
-            Tidy::Write(s) => match s.count() {
-                1 => "write one",
-                _ => "write more",
-            },
-        }
-    }
-
-    fn held_own() -> Held<'static> {
-        held(b"own", HeldAt::Own { tag: 3 })
-    }
-
-    /// The region is erased whenever it holds slots and nothing is
-    /// wanted, and written again whenever it would hold another slot than
-    /// the one own message wanted.
+    /// The application's own message goes back into the core as its own
+    /// under its sender's tag where the tags were kept, and else as a
+    /// search that started here with neither a parent nor a sender (spec
+    /// "Updates over the mesh", the install).
     #[test]
-    fn the_region_holds_what_is_wanted_and_nothing_else() {
-        let forward = held(
-            b"on",
-            HeldAt::Forward {
-                parent: None,
-                place: 0,
-            },
-        );
-        assert_eq!(step(0, false, &[]), "leave");
-        assert_eq!(step(3, false, &[]), "erase");
-        // The own message alone, which a region of one slot holds.
-        assert_eq!(step(1, true, &[]), "leave");
-        assert_eq!(step(4, true, &[]), "write one");
-        assert_eq!(step(0, false, &[forward]), "write one");
-        assert_eq!(step(1, true, &[forward]), "write more");
-        assert_eq!(step(5, false, &[forward, forward]), "write more");
+    fn the_own_message_goes_back_as_its_own_where_its_tag_was_kept() {
+        use bark_proto::Config;
+        let own = Held {
+            hops: 0,
+            wrong: 0,
+            ..held(b"own", HeldAt::Own { tag: 40 })
+        };
+        let s = encode(&own).unwrap();
+        for (tags_kept, at) in [
+            (true, HeldAt::Own { tag: 40 }),
+            (
+                false,
+                HeldAt::Forward {
+                    parent: None,
+                    place: 0,
+                },
+            ),
+        ] {
+            let mut core = Node::new(Config::default(), 1);
+            assert_eq!(
+                put_back(&mut core, &s, tags_kept, Instant::ZERO),
+                Back::Core
+            );
+            let back: std::vec::Vec<_> = core.held(Instant::ZERO).map(|m| m.at).collect();
+            assert_eq!(back, [at], "tags kept: {tags_kept}");
+        }
+        let mut torn = s;
+        torn[PAYLOAD] ^= 1;
+        let mut core = Node::new(Config::default(), 1);
+        assert_eq!(put_back(&mut core, &torn, true, Instant::ZERO), Back::Torn);
     }
 
     /// A program that fails may write all, part or none of its slot; the

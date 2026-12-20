@@ -1062,8 +1062,9 @@ A message waiting in the delivery queue for a refuser about to turn
 sleepy ([delivery queue](#delivery-queue)) is not held: its record may go
 once 546 newer records have come during the wait, the most a full send
 queue's drain carries ([bounds](#bounds), Records). Released, it then
-starts with a record made afresh, with no parent and no tried set, and is
-dropped here, unknown to its origin, if its search runs out. A wait
+starts with a record made afresh, with no parent and no tried set, and
+its search ends here, unknown to its origin, if it runs out
+([return to parent](#return-to-parent)). A wait
 lasts the refuser's flush, at most a delivery TTL, 600 s, and until a
 heartbeat of it or the end of its entry, 390 s later, tells the waiter:
 990 s at most, so the record goes only where new records come faster
@@ -1411,6 +1412,15 @@ is new. A sleepy node with an anchor
 gives its own message back, no way, when it is returned to it, whatever
 other neighbours it hears.
 
+A search that starts at a node with neither a parent nor a sender has
+nobody to go back to: mail a node hands on as it turns sleepy
+([sleepy nodes](#sleepy-nodes), Turning sleepy), a message released from
+a wait for a refuser ([message records](#message-records)), and a node's
+own put back after a reboot that kept no tables
+([updates over the mesh](#updates-over-the-mesh), the install). With no
+neighbour at all it waits for one, routed again every 60 s; with no
+candidate left it is dropped, nobody told.
+
 A return whose hand-over fails is routed again as any message, and is
 dropped once the failure leaves its parent demoted or out of the table.
 
@@ -1615,10 +1625,10 @@ as any other, but that the node's anchor, while the node would hand its
 own message there, is its one candidate
 ([a sleepy node's own message](#a-sleepy-nodes-own-message)); one that
 finds no room waits in the delivery queue until a hand-over ends. Its
-search starts here, with no parent: with no neighbour at all it waits for
-one, routed again every 60 s, and with no candidate left, as when the
-anchor returns it, it is dropped
-([overload waits](#overload-waits); roadmap D31). A message from its own
+search starts here, with neither a parent nor a sender
+([return to parent](#return-to-parent)): it waits for a neighbour where
+there is none, and with no candidate left, as when the anchor returns
+it, it is dropped ([overload waits](#overload-waits); roadmap D31). A message from its own
 application set aside for a full delivery queue
 ([receiving DATA](#receiving-data)) goes back into its send queue in the
 place it kept, and is searched for from here as a sleepy node's own
@@ -2698,9 +2708,8 @@ again at the boot.
 Where the tables were not written whole, or are of another layout than
 the image's, nothing of them is kept, and no tag names the sender of the
 node's own message. It goes back as mail that a node hands on when it
-turns sleepy does ([sleepy nodes](#sleepy-nodes), Turning sleepy): its
-search starts here with neither a parent nor a sender, it waits for a
-neighbour, and if the search runs out it ends here, nobody told.
+turns sleepy does: its search starts here with neither a parent nor a
+sender ([return to parent](#return-to-parent)).
 
 **The slots' allowance** is an error of at most 125 ms, a quarter of the
 half second by which a sleepy node's first watch after the install is

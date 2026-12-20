@@ -1109,12 +1109,10 @@ confirmed itself.
   the external flash, `carry: id=... kept across the reboot` for each,
   and after the reboot, once the tables are back, into the core where it
   was, with its count, its parent and its age, `carry: N messages put
-  back`; the application's own message, if the node held one, is offered
-  again ahead of the phone's message and the mailbox's replies, `carry:
-  id=... offered again`. The region then holds that message alone until
-  the core takes it, `carry: id=... kept alone until the core takes it`,
-  and is erased once it has, or at once with no such message, so that a later reset puts back that
-  message at most (`src/carry.rs`, roadmap D201). Its neighbour table
+  back, M not`; the application's own message, if the node held one,
+  goes back into the core as the application's own, and a give-back of
+  it reaches its phone or the mailbox as at any time. The region is then erased, so that a later reset puts back
+  nothing twice (`src/carry.rs`, roadmap D201). Its neighbour table
   and its message records go last
   into the tables region, `tables: N neighbours, M records kept`, and at the first boot of the new image back to the
   core, aged by the time away, `tables: N of N neighbours and M of M
@@ -2078,7 +2076,7 @@ loader that finds it running takes it as its own: embassy-boot's
 |---|---|
 | timeout | 600 s, `bark_image::TRIAL_SECONDS`, which a trial needs: an image gathered over the mesh waits up to 585.9 s to hear a node (Updates), and the loader's watchdog is what ends a trial whose image hangs. Every boot after an update runs with it in any case, as nothing changes a running watchdog |
 | counting | on while the processor sleeps, so that the timeout is real time; paused while a debugger halts the processor |
-| fed | by the node's loop after each step of the driver (`node::run`), so that the feed says the loop runs. A step waits at most a minute for something to do, `bark_driver::MAX_WAIT`, so two feeds are at most that and the loop's longest stretch apart, its reboot into a new image: what the core holds and its tables written at the external flash's maximum times, 9.3 s and 5.5 s, and the phones' links ended within their 32 s supervision timeout, 46.7 s (`bark_fw_logic::watchdog::reboot_us`). The wait for the clock chip's search before the tables' write ends 1.02 s after the stretch began, within what the links alone may take, and the core's close before the stretch, at most 498.5 ms, runs in steps each followed by a feed. 107 s in all is within half the timeout, so a gap as long again still holds; `node.rs` checks it at build time. A wait of up to 253 s would hold too: the minute is the period at which the driver reads the battery |
+| fed | by the node's loop after each step of the driver (`node::run`), so that the feed says the loop runs. A step waits at most a minute for something to do, `bark_driver::MAX_WAIT`, so two feeds are at most that and the loop's longest stretch apart, its reboot into a new image: what the core holds and its tables written at the external flash's maximum times, 9.2 s and 6.3 s, and the phones' links ended within their 32 s supervision timeout, 47.6 s (`bark_fw_logic::watchdog::reboot_us`). The wait for the clock chip's search before the tables' write ends 1.02 s after the stretch began, within what the links alone may take, and the core's close before the stretch, at most 498.5 ms, runs in steps each followed by a feed. 108 s in all is within half the timeout, so a gap as long again still holds; `node.rs` checks it at build time. A wait of up to 253 s would hold too: the minute is the period at which the driver reads the battery |
 | from | at once, if this boot started it; else once the image is kept, as before, so that a trial still ends 600 s after the loader's last feed |
 | cost | on battery the driver reads the cell every minute (`bark_driver::BATTERY_EVERY`), so the minute's wait wakes it no more often; on USB it adds a step a minute, paid by USB. Were it paid on battery, a step that finds nothing to do, under a millisecond at the 6.3 mA the processor draws running from flash on the LDO (Product Specification, CPU, I<sub>CPU1</sub>), is 6.3 µC a minute, 0.1 µA, a 5 600th of a sleepy node's 0.59 mA (spec "Sleepy nodes"). The feed is a register written within the step. The watchdog counts the 32.768 kHz clock the embassy clock runs on anyway; the Product Specification gives it no current of its own |
 

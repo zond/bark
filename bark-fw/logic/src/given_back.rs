@@ -63,10 +63,6 @@ pub struct GivenBacks<const N: usize> {
     guests: [Option<Given>; N],
     /// The tag drawn next, if no pairing holds it.
     next: u8,
-    /// The tag of the message of its own the node kept across a reboot,
-    /// which no pairing draws until the next reboot: a give-back of it may
-    /// still come.
-    held: Option<u8>,
 }
 
 /// Bytes of one record's in what is kept: its tag, 0 for none; the
@@ -112,28 +108,18 @@ impl<const N: usize> GivenBacks<N> {
             }; RECORDS],
             guests: [None; N],
             next: Sender::FIRST_PHONE,
-            held: None,
         }
     }
 
-    /// No pairing draws `tag`, that of a message the node kept ([`GivenBacks::held`]).
-    pub fn hold(&mut self, tag: Option<u8>) {
-        self.held = tag;
-    }
-
-    /// The tag [`GivenBacks::hold`] keeps from the pairings.
-    pub fn held(&self) -> Option<u8> {
-        self.held
-    }
-
-    /// The next pairing's tag that no pairing and no kept message
-    /// ([`GivenBacks::hold`]) holds. Of the 189, at most `RECORDS + 1` are
-    /// held, so one is free.
+    /// The next pairing's tag that no pairing holds. Of the 189, at most
+    /// `RECORDS` are held, so one is free. The counter is kept across a
+    /// reboot, so that a message the node kept and gives back after it
+    /// reaches no pairing drawn since.
     fn draw(&mut self) -> u8 {
         loop {
             let tag = self.next;
             self.next = Sender::next_phone(tag);
-            if self.held != Some(tag) && !self.records.iter().any(|p| p.tag == Some(tag)) {
+            if !self.records.iter().any(|p| p.tag == Some(tag)) {
                 return tag;
             }
         }
@@ -460,23 +446,6 @@ mod tests {
         // 189 tags, less the other pairing's.
         assert_eq!(seen[0], seen[188]);
         assert_ne!(seen[0], seen[187]);
-    }
-
-    /// The tag of a message the node kept across a reboot, whose phone's
-    /// tag was not kept, is drawn by no pairing: a give-back of it reaches
-    /// none.
-    #[test]
-    fn a_kept_messages_tag_is_drawn_by_no_pairing() {
-        let mut g = GivenBacks::<LINKS>::new();
-        g.hold(Some(Sender::FIRST_PHONE + 2));
-        for i in 0..RECORDS {
-            assert_ne!(g.tag(Some(i), None), Sender::FIRST_PHONE + 2);
-        }
-        assert_eq!(
-            g.give_back(Sender::FIRST_PHONE + 2, given(1, Why::Busy), NO_GUESTS),
-            None
-        );
-        assert_eq!(g.list(Sender::FIRST_PHONE + 2), None);
     }
 
     #[test]

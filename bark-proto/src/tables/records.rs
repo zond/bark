@@ -441,22 +441,20 @@ const _: () = assert!(KEPT_LEN == 39);
 
 impl Records {
     /// Every record active within `ttl` of `now`, or of a message whose
-    /// notice waits here, `noticed`, as kept across a reset, but those
-    /// `left_out`, of a message offered again as new after it (spec
-    /// "Updates over the mesh"). After the delivery TTL no copy of a
+    /// notice waits here, `noticed`, as kept across a reset (spec "Updates
+    /// over the mesh"). After the delivery TTL no copy of a
     /// message is left to come back, so an older record serves nothing but
     /// the notice it routes, which waits by no age.
     pub fn kept<'a>(
         &'a self,
         ttl: Duration,
         noticed: impl Fn(MsgId) -> bool + 'a,
-        left_out: impl Fn(MsgId) -> bool + 'a,
         now: Instant,
     ) -> impl Iterator<Item = [u8; KEPT_LEN]> + 'a {
         use super::kept::{put, Round};
         self.entries[..self.len]
             .iter()
-            .filter(move |r| (now.since(r.last_active) < ttl || noticed(r.id)) && !left_out(r.id))
+            .filter(move |r| now.since(r.last_active) < ttl || noticed(r.id))
             .map(move |r| {
                 let mut b = [0u8; KEPT_LEN];
                 let mut set =
@@ -722,7 +720,7 @@ mod tests {
         let mut first = Record::new(a, Some((NodeId([5; 6]), ch(4))), (3, 1), at(1_000));
         first.set_done();
         t.put(0, first);
-        let mut kept = t.kept(ttl, |_| false, |_| false, at(2_000));
+        let mut kept = t.kept(ttl, |_| false, at(2_000));
         let k = kept.next().unwrap();
         assert!(kept.next().is_none());
         let mut back = Records::new();

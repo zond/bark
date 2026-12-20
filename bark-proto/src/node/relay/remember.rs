@@ -52,10 +52,8 @@ impl Node {
     /// What to keep across a reset at `now`: every neighbour entry, then
     /// every record within the delivery TTL of its last activity or of a
     /// message whose notice is queued or held here, which [`Node::held`]
-    /// keeps and its record routes, but the application's own message's,
-    /// which the application offers again.
+    /// keeps and its record routes.
     pub fn remembered(&self, now: Instant) -> impl Iterator<Item = Kept> + '_ {
-        let own = self.own.id;
         let noticed = move |id: MsgId| {
             let queued = self.queue.iter().map(|o| &o.message);
             let queued = queued
@@ -66,12 +64,7 @@ impl Node {
         };
         self.neighbours.kept(now).map(Kept::Neighbour).chain(
             self.records
-                .kept(
-                    self.config.numbers.delivery_ttl,
-                    noticed,
-                    move |id: MsgId| Some(id) == own,
-                    now,
-                )
+                .kept(self.config.numbers.delivery_ttl, noticed, now)
                 .map(Kept::Record),
         )
     }
