@@ -112,10 +112,12 @@ impl Back {
             return None;
         }
         let b = Back { header, cause };
-        if b.awaits()
-            && ext_flash::program(TABLES.start + USED_AT as u32, &[0])
-                .await
-                .is_err()
+        // Marked at every boot, one that will not read the chip too: a
+        // reset before the erase would else leave the next boot a
+        // reading across this one.
+        if ext_flash::program(TABLES.start + USED_AT as u32, &[0])
+            .await
+            .is_err()
         {
             log::error!("tables: the clock chip's reading not marked used");
         }
@@ -164,6 +166,11 @@ impl Back {
         // The phones' tags came back with the tables, so the carried
         // message's tag still names its phone.
         crate::carry::put_back(core, whole).await;
+        // After the messages: a reset before this gives them back again
+        // with their senders' tags, not without.
+        if whole {
+            erase().await;
+        }
         crate::ble::MAY_START.signal(());
     }
 
@@ -195,6 +202,5 @@ impl Back {
                 );
             }
         }
-        erase().await;
     }
 }

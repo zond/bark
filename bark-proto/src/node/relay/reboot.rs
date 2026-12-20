@@ -305,7 +305,18 @@ impl Node {
         );
         let id = m.msg_id();
         match m.at {
-            HeldAt::Own { tag } => self.queue_own(out, tag, now, &mut |_| {}),
+            HeldAt::Own { tag } => {
+                // One set aside to deliver here, its record done, is set
+                // aside again: it needs no neighbour.
+                let aside = self.records.get(id).is_some_and(Record::done);
+                let out = Outgoing {
+                    state: if aside { State::Held } else { out.state },
+                    ..out
+                };
+                let queued = self.queue_own(out, tag, now, &mut |_| {});
+                self.forwarding.feed_due |= queued;
+                queued
+            }
             HeldAt::Forward { parent, .. } => {
                 if self.records.get(id).is_none() {
                     // The table outnumbers what a node holds

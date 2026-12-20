@@ -480,8 +480,8 @@ fn parse(line: &str) -> Result<Command<'_>, &'static str> {
             Some("search") => {
                 let n = number(arg())?;
                 let step_ms = number(arg())?;
-                if !(1..=clock_chip::SEARCHES_MAX).contains(&n) {
-                    return Err("clock search: n must be 1..=1000");
+                if !(1..=EDGES_MAX).contains(&n) {
+                    return Err("clock search: n must be 1..=3600");
                 }
                 // Below a second, so that the window placing the edge,
                 // a step and a read, is too.

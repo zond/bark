@@ -17,7 +17,7 @@ pub enum Word {
     /// told (`bark_fw_logic::kept::handle`).
     Bucket,
     /// The loader's passes since an image last ran beyond the one swap or
-    /// swap back the firmware can bound: each that ended in a reset, its
+    /// swap back: each that ended in a reset, its
     /// own or the watchdog's it waited for ([`acts`]), and one that
     /// refused the staged image, started the new one again without the
     /// chip, or kept it after a swap back (`crate::boot::Boot`).

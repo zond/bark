@@ -3,13 +3,12 @@
 # reboots into it while it carries texts between B and C, which do not
 # hear each other; B is rebooted now and then.
 #
-# A's reset is the one it asked for, so it finds its mark and ages what it
-# kept by the time away at its longest; B's duty bucket comes back from
-# RAM after each soft reset rather than full. Once, B spends much of its
-# bucket on long texts just before a reboot: the level it comes back with
-# is below full.
+# A ages what it kept by the time away its clock chip measured; B's duty
+# bucket comes back from RAM after each soft reset rather than full. Once,
+# B spends much of its bucket on long texts just before a reboot: the level
+# it comes back with is below full.
 
-about = "the mark and the duty bucket kept across resets"
+about = "the tables and the duty bucket kept across resets"
 # As D286's install under traffic.
 duration_s = 18900.0
 
@@ -137,13 +136,7 @@ why = "installed and confirmed"
 
 [[pass]]
 board = "A"
-line = '^tables: no mark of the reset'
-absent = true
-why = "A's reset was the one it asked for, and left its mark"
-
-[[pass]]
-board = "A"
-line = '^tables: \d+ of \d+ neighbours and \d+ of \d+ records back, away \d+ to \d+ ms measured$'
+line = '^tables: \d+ of \d+ neighbours and \d+ of \d+ records back, away \d+ to \d+ ms$'
 why = "the tables come back aged by the time away the clock chip measured"
 
 [[pass]]

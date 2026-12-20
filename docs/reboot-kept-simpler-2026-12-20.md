@@ -319,3 +319,25 @@ Confirmed against the constants: 102 reads, the longest search
 `Sender::Unknown` stays for a link that wrote no Recipient. The path
 by which a forward put back asked admission again was shown dead and
 removed.
+
+## The code's reviews (step 5)
+
+Two reviewers, apart, each set to break one half of the merged code.
+
+| found | done |
+|---|---|
+| an own message set aside to be delivered here was put back queued, and with no neighbour was given back for none, which it does not need | put back set aside, as its done record says; a test |
+| `originate`, sharing the put-back's queueing, had the send queue fed at once, which it never did: a change outside reboots | the shared part queues without the feed |
+| the tables were erased before the messages were put back: a reset between them left messages with no senders' tags | the tables are erased after |
+| the mark that a reading is used was written only by a boot that waits for one; after a reset before the erase, a later boot could take a reading across a boot that had set or read the chip | written by every boot that finds a whole header |
+| two bench scenarios waited for a log line's old ending, and two checks could no longer fail | corrected, removed |
+| the console's fit of the searches' edges took the read's start for the edge and left the reads' advance in, some 1 000 ppm | the fit is the host's, from each search's line, its bytes and window |
+
+Left as they were, none new with this change: a message of the node's
+own that its first hop took and that came back to be searched on is
+held as a forward, and where the records are erased and the tags kept
+its sender is not told if its search runs out; a mailbox's reply given
+back after a reboot is not sent again, the rounds ending at a reboot
+(`floor-and-fetch-2026-12-14.md`), though the log line says it is; an
+image with a smaller send queue than the one before it would not take
+back all that was kept.

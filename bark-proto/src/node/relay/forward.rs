@@ -1825,8 +1825,22 @@ impl Node {
     }
 
     /// Queue the forward `out`, whose record is in the table, into
-    /// `place`, routed from the state as it is now: whether it was.
+    /// `place`, routed from the state as it is now, and have the send
+    /// queue fed: whether it was.
     pub(super) fn push_forward(
+        &mut self,
+        out: Outgoing,
+        place: u8,
+        now: Instant,
+        emit: &mut dyn FnMut(Action),
+    ) -> bool {
+        let pushed = self.queue_forward(out, place, now, emit);
+        self.forwarding.feed_due |= pushed;
+        pushed
+    }
+
+    /// [`Self::push_forward`] without the feed.
+    fn queue_forward(
         &mut self,
         out: Outgoing,
         place: u8,
@@ -1845,9 +1859,7 @@ impl Node {
             .heading(&self.ways(now), &out)
             .map_or(0, |(to, _, _)| self.toward(to));
         out.routed(toward, now);
-        let pushed = self.queue.push(out).is_ok();
-        self.forwarding.feed_due |= pushed;
-        pushed
+        self.queue.push(out).is_ok()
     }
 
     // --- The relay's own application (spec "Routing") ---
@@ -1901,7 +1913,8 @@ impl Node {
     /// When the application's message, which this node still holds, has
     /// no live way on left and goes back to it (spec "Receiving DATA"):
     /// the last way on's expiry, already past when none is left. Not one
-    /// set aside to deliver here, which needs no neighbour, nor one whose
+    /// set aside to deliver here, which needs no neighbour and is set
+    /// aside again when put back after a reboot, nor one whose
     /// receiver may have it: the hand-over's end decides that one.
     pub(super) fn own_alone_at(&self) -> Option<Instant> {
         let id = self.own.id?;
@@ -2165,7 +2178,9 @@ impl Node {
             }
         }
         let out = self.onward(Message::of(&d), (d.hops, d.wrong));
-        self.queue_own(out, tag, now, emit);
+        if !self.queue_own(out, tag, now, emit) {
+            self.drop_msg(id, DropReason::SendQueueFull, emit);
+        }
     }
 
     /// Queue `out`, the application's message sent with `tag`, in the
@@ -2189,7 +2204,7 @@ impl Node {
             };
             self.records.put(at, Record::own(id, tag, now));
         }
-        let queued = self.push_forward(out, 0, now, emit);
+        let queued = self.queue_forward(out, 0, now, emit);
         if queued {
             self.own.id = Some(id);
         }

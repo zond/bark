@@ -101,13 +101,7 @@ why = "what A held went back into its core"
 
 [[pass]]
 board = "A"
-line = '^tables: no mark of the reset'
-absent = true
-why = "A's reset was the one it asked for, and left its mark"
-
-[[pass]]
-board = "A"
-line = '^tables: \d+ of \d+ neighbours and \d+ of \d+ records back, away \d+ to \d+ ms measured$'
+line = '^tables: \d+ of \d+ neighbours and \d+ of \d+ records back, away \d+ to \d+ ms$'
 why = "the tables come back aged by the time away the clock chip measured"
 
 # The slot heartbeats A logs before and after its reboot

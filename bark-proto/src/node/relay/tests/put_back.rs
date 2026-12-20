@@ -197,6 +197,54 @@ fn the_own_message_set_aside_is_set_aside_again_and_delivered() {
     assert!(b.accepts_send(now), "its own message gone");
 }
 
+/// The same where no neighbour came back with the tables: set aside
+/// again, it is not given back for want of a neighbour, which it does not
+/// need (spec "Receiving DATA").
+#[test]
+fn the_own_message_set_aside_needs_no_neighbour_after_the_boot() {
+    let (mut r, now) = ready(11);
+    let me = r.id();
+    let here = r.config.node.position;
+    for i in 0..INBOX as u32 {
+        let p = i.to_be_bytes();
+        let q = Queued::new(MsgId::of(here, me, &p), here, me, &p, false, now).unwrap();
+        r.inbox.push(q);
+    }
+    let send = AppCommand::Send {
+        notify: false,
+        dst_pos: here,
+        dst_id: me,
+        payload: b"to myself",
+        tag: 9,
+    };
+    r.handle(Event::App(send), now, &mut |_| {});
+    let id = MsgId::of(here, me, b"to myself");
+    let kept: Vec<_> = r.remembered(now).collect();
+    let held: Vec<_> = r.held(now).collect();
+    let mut b = relay(11);
+    let away = s(60);
+    let mut now = now + away;
+    b.rebooted(exactly(away), None, now);
+    for k in kept.iter().filter(|k| matches!(k, Kept::Record(_))) {
+        b.remember(k, now);
+    }
+    assert!(held.iter().all(|m| b.put_back(m, now)));
+    let mut pending = Vec::new();
+    b.handle(Event::Wakeup, now, &mut |a| pending.push(a));
+    let until = now + s(10);
+    let (app, _) = run_app(&mut b, &mut now, until, pending);
+    assert!(b.queue.iter().any(|o| o.held() && o.msg_id() == id));
+    assert!(
+        !app.iter().any(|e| matches!(e, AppEvent::GivenBack { .. })),
+        "{app:?}"
+    );
+    let (oldest, _) = b.inbox().expect("the inbox put back");
+    assert!(b.confirm(oldest));
+    let until = now + s(1);
+    let (app, _) = run_app(&mut b, &mut now, until, Vec::new());
+    assert!(app.contains(&AppEvent::Message { msg_id: id }), "{app:?}");
+}
+
 /// A sleepy node's own message that waits for its silent anchor is put
 /// back as its own with its tag, and goes to the anchor it kept; that
 /// anchor still silent, it goes back to the application for no neighbour
