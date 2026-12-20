@@ -245,7 +245,12 @@ fn run(args: Args) -> Result<Vec<String>> {
             )?;
             Vec::new()
         }
-        Command::Inbox { node } => messages::inbox(&mut radio()?, state, &node, time, now())?,
+        Command::Inbox { node } => {
+            messages::inbox(&mut radio()?, state, &node, time, now(), &mut |l| {
+                println!("{l}")
+            })?;
+            Vec::new()
+        }
         Command::Update { node, image } => {
             let file = std::fs::read(&image)
                 .map_err(|e| Error::Other(format!("reading {}: {e}", image.display())))?;

@@ -397,12 +397,14 @@ pub fn paired_link<T: Transport>(
     attach_paired(t, &mut l, state, &n, p.id, clock)?;
     // The person's home tells whether it still keeps their mail; a phone
     // paired with it may have removed it (spec "Phones"), which the person
-    // is told rather than overruled, as the app does.
+    // is told rather than overruled, as the app does. A node whose flash
+    // fails is nobody's home as a read says, and of that nothing is said
+    // (spec "Settings", Home).
     let home = state
         .me
         .as_ref()
         .and_then(|m| m.home)
-        .filter(|h| h.node == n.id);
+        .filter(|h| h.node == n.id && !n.faults.flash_fails);
     if home.is_some() && !home_of(&mut l)?.mine {
         t.warn(&format!(
             "your home no longer keeps your mail: set it again (bark home {} on)",
@@ -820,11 +822,26 @@ pub fn given_back<L: Link>(l: &mut L) -> Result<Option<bark_link::GivenBack>> {
 }
 
 /// What the notices told of this phone's messages, newest first (spec
-/// "Sending", Notices).
+/// "Sending", Notices). A value longer than one read's part is read in
+/// several, between which a notice may be put in, so it is read until two
+/// reads agree, [`NOTICES_READS`] times at most.
 pub fn notices<L: Link>(l: &mut L) -> Result<bark_link::Notices> {
-    bark_link::Notices::decode(&l.read(Char::Notices)?)
-        .map_err(|_| Error::Other("the node's Notices value is malformed".into()))
+    let mut last = l.read(Char::Notices)?;
+    for _ in 1..NOTICES_READS {
+        let again = l.read(Char::Notices)?;
+        if again == last {
+            return bark_link::Notices::decode(&again)
+                .map_err(|_| Error::Other("the node's Notices value is malformed".into()));
+        }
+        last = again;
+    }
+    Err(Error::Other(
+        "the node's Notices changed at every read: try again".into(),
+    ))
 }
+
+/// Reads of Notices at most (spec "Sending", Notices).
+const NOTICES_READS: usize = 3;
 
 /// The ring's items, as many as it holds at most: a bound on a loop of
 /// reads that a node answering wrong would make endless.

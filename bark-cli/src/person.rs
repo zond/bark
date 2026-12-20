@@ -555,7 +555,11 @@ pub fn open(me: &Me, contacts: &mut Vec<Contact>, payload: &[u8]) -> Opened {
     let c = &mut contacts[i];
     c.has_mine = true;
     c.verified |= verified;
-    c.knows_mine = c.sent_mine.or(c.knows_mine);
+    // Only a box shows they hold the address last sent them: anyone with
+    // both cards can make an introduction.
+    if verified {
+        c.knows_mine = c.sent_mine.or(c.knows_mine);
+    }
     // An address only from their newest message: one sent again keeps
     // its old `sent` (spec "The payload", Sent again).
     if let Some(a) = header
@@ -805,6 +809,40 @@ mod tests {
         let c = boxed(6000, 0, 0xc);
         assert_eq!((c.place, c.heard), (Some((at(0xc), 6000)), Some(6000)));
         assert_eq!(Contact::load(&c.save()), Some(c));
+    }
+
+    /// Only a box shows the contact holds the address last sent them: an
+    /// introduction, which anyone with both cards can make, does not.
+    #[test]
+    fn an_address_is_known_only_once_a_box_answers_it() {
+        let me = person(1, "Me");
+        let friend = person(2, "Friend");
+        let mut contacts = vec![Contact::of_card("", &friend.card()).unwrap()];
+        let mine = me.linked.map(|l| l.0);
+        contacts[0].sent_mine = mine;
+        let card = friend.card();
+        let mut from_friend = |boxed, sent| {
+            let header = Header {
+                greater: plain::greater(&friend.keys().identity, &me.keys().identity),
+                sent,
+                attempt: 0,
+                address: None,
+            };
+            let text = Record::Text {
+                encoding: Encoding::Utf8,
+                part: None,
+                bytes: b"hi",
+            };
+            let records = match boxed {
+                true => vec![text],
+                false => vec![Record::Card(Card::decode(&card).unwrap()), text],
+            };
+            let p = sealed(&friend, &me, boxed, &header, &records);
+            assert!(matches!(open(&me, &mut contacts, &p), Opened::Text { .. }));
+            contacts[0].knows_mine
+        };
+        assert_eq!(from_friend(false, 50), None);
+        assert_eq!(from_friend(true, 51), mine);
     }
 
     /// A message the direction check drops keeps nothing: not a card it
