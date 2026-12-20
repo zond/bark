@@ -1484,7 +1484,7 @@ fn a_kept_watch_reckons_its_first_miss_from_the_boot() {
 
 /// [`stored`], its own reboot, booted at `at` on its battery: the
 /// actions to drive.
-fn boot_at(r: &mut Node, at: Instant) -> Vec<Action> {
+pub(super) fn boot_at(r: &mut Node, at: Instant) -> Vec<Action> {
     let mut pending = Vec::new();
     let mut keep = |a: Action| {
         if matches!(a, Action::Lbt(_) | Action::Rssi(_) | Action::Transmit(_)) {

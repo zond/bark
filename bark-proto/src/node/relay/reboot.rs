@@ -3,7 +3,6 @@
 //! ([`Node::closed`]), what the driver keeps across the reboot
 //! ([`Node::held`]) and puts back ([`Node::put_back`]).
 
-use super::forward::Taking;
 use super::Node;
 use crate::event::Reboot;
 use crate::ids::{MsgId, NodeId};
@@ -42,9 +41,9 @@ pub struct Held<'a> {
 /// Where a held message was, and so where it goes back.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum HeldAt {
-    /// The application's own message, not yet taken by a first hop: the
-    /// driver offers it again as the application's, with the tag of the
-    /// sender it came from.
+    /// The application's own message, not yet taken by a first hop, in
+    /// the regular room: it goes back as the application's own, given
+    /// back to the sender its tag names as at any time.
     Own {
         /// Its sender's tag (`docs/core-interface.md`, "Application").
         tag: u8,
@@ -225,8 +224,7 @@ impl Node {
     /// Put back a message [`Node::held`] gave, after [`Node::rebooted`]
     /// and [`Node::remember`], aged by the time away's longer end, or by
     /// the delivery TTL where it is not known, so that none is taken as
-    /// fresher than it is. Returns whether it was put back; the
-    /// application's own never is, as the driver offers it again.
+    /// fresher than it is. Returns whether it was put back.
     pub fn put_back(&mut self, m: &Held<'_>, now: Instant) -> bool {
         let ago = self
             .away_longer()
@@ -259,49 +257,7 @@ impl Node {
             return self.put_back_notice((of, kind), m.at, ago, now);
         }
         match m.at {
-            HeldAt::Own { .. } => false,
-            HeldAt::Forward { parent, place } => {
-                if m.payload.len() > MAX_PAYLOAD {
-                    return false;
-                }
-                let out = self.onward(
-                    Message::new(m.dst_pos, m.dst_id, m.payload, m.notify),
-                    (m.hops, m.wrong),
-                );
-                let free = match place {
-                    0 => self.queue.regular() < SEND_QUEUE,
-                    k => self.queue.iter().all(|o| o.place != k),
-                };
-                let place = match free {
-                    true => place,
-                    false => {
-                        match self.admit(
-                            out.airtime(),
-                            Taking::Offered(Duration::ZERO),
-                            m.hops,
-                            false,
-                            now,
-                        ) {
-                            Ok(k) => k,
-                            Err(_) => return false,
-                        }
-                    }
-                };
-                // What it held fitted: a notice gives no place to it.
-                if place == 0 && self.queue.regular() >= SEND_QUEUE {
-                    return false;
-                }
-                if self.records.get(id).is_none() {
-                    // The table outnumbers what a node holds
-                    // (`tables/records.rs`).
-                    let Some(at) = self.record_place() else {
-                        return false;
-                    };
-                    self.records
-                        .put(at, Record::new(id, parent, (m.hops, m.wrong), now));
-                }
-                self.push_forward(out, place, now, &mut |_| {})
-            }
+            HeldAt::Own { .. } | HeldAt::Forward { .. } => self.put_back_to_send(m, now),
             HeldAt::Delivery { age, flushed } => {
                 self.put_back_delivery(queued(age, m.dst_id, here(flushed)))
             }
@@ -320,6 +276,49 @@ impl Node {
                 self.delivered.insert(id, q.enqueued);
                 self.inbox.push(q) == Pushed::Queued
             }
+        }
+    }
+
+    /// Put back at `now` a message that was in the send queue, the
+    /// application's own or one to send on, into the place it held: whether
+    /// it was. The queue is empty at the boot, and what was kept held each
+    /// place once, so that place is free. The application's own goes back
+    /// as its own under its kept record or one made afresh with its
+    /// sender's tag ([`Node::queue_own`]), taken already, so that nothing
+    /// gates it; one to send on under its kept record or one made afresh
+    /// with its parent.
+    fn put_back_to_send(&mut self, m: &Held<'_>, now: Instant) -> bool {
+        let place = match m.at {
+            HeldAt::Forward { place, .. } => place,
+            _ => 0,
+        };
+        let free = match place {
+            0 => self.queue.regular() < SEND_QUEUE,
+            k => self.queue.iter().all(|o| o.place != k),
+        };
+        if m.payload.len() > MAX_PAYLOAD || !free {
+            return false;
+        }
+        let out = self.onward(
+            Message::new(m.dst_pos, m.dst_id, m.payload, m.notify),
+            (m.hops, m.wrong),
+        );
+        let id = m.msg_id();
+        match m.at {
+            HeldAt::Own { tag } => self.queue_own(out, tag, now, &mut |_| {}),
+            HeldAt::Forward { parent, .. } => {
+                if self.records.get(id).is_none() {
+                    // The table outnumbers what a node holds
+                    // (`tables/records.rs`).
+                    let Some(at) = self.record_place() else {
+                        return false;
+                    };
+                    self.records
+                        .put(at, Record::new(id, parent, (m.hops, m.wrong), now));
+                }
+                self.push_forward(out, place, now, &mut |_| {})
+            }
+            _ => false,
         }
     }
 

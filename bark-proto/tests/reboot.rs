@@ -203,8 +203,8 @@ fn a_relay_about_to_reboot_goes_on_then_closes_within_the_radio_s_wait() {
     assert!(!held.is_empty(), "nothing held: the test shows no carry");
     // The reboot, M the same node with the same ID, its tables and what it
     // held put back; then the load ends and the network settles.
-    let own = swap(&mut h, m, relay(300.0, 150.0, 5), secs(59));
-    assert!(own.is_empty(), "a relay's own message");
+    let left = swap(&mut h, m, relay(300.0, 150.0, 5), secs(59));
+    assert!(left.is_empty(), "all put back");
     h.run_until(h.now + secs(300), |_| false);
     let got: HashSet<MsgId> = delivered(&h, d).into_iter().collect();
     for id in &sent {
@@ -270,8 +270,8 @@ fn a_message_held_for_a_dark_node_is_put_back_after_the_reboot() {
         .collect();
     assert_eq!(held, vec![(id, dst_pos, dark, payload.to_vec())]);
     // The same node, so the same ID.
-    let own = swap(&mut h, m, relay(300.0, 0.0, 2), secs(59));
-    assert!(own.is_empty());
+    let left = swap(&mut h, m, relay(300.0, 0.0, 2), secs(59));
+    assert!(left.is_empty(), "all put back");
     assert!(queued(&h), "not back in the delivery queue");
     let age = h.nodes[m].core.held(h.now).next().map(|x| x.at);
     let HeldAt::Delivery { age, .. } = age.expect("held") else {

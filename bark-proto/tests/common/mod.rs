@@ -867,8 +867,7 @@ impl Kept {
 /// (spec "Updates over the mesh", the install): it keeps its tables and
 /// what it holds now, is off the air for `away`, and gives `fresh` the
 /// tables back and puts back what it held before its first event. Returns
-/// what was not put back, its application's own message, for the test to
-/// offer again.
+/// what was not put back.
 pub fn swap(
     h: &mut Harness<bark_proto::Node>,
     m: usize,
@@ -890,10 +889,10 @@ pub fn swap(
     for k in &tables {
         fresh.remember(k, now);
     }
-    let own = held
+    let left = held
         .into_iter()
         .filter(|k| !fresh.put_back(&k.held(), now))
         .collect();
     h.reboot(m, fresh);
-    own
+    left
 }

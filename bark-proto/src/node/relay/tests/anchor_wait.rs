@@ -16,7 +16,7 @@ const B: u32 = 62;
 /// A sleepy node anchored at A, past its choice. Its worst-case rotation
 /// is then an hour, so that it does not listen for a silent anchor, and
 /// leave it, within a test.
-fn anchored(seed: u64) -> (Node, Instant) {
+pub(super) fn anchored(seed: u64) -> (Node, Instant) {
     let config = Config {
         numbers: Numbers {
             boot_listen: secs(1),
@@ -37,7 +37,7 @@ fn anchored(seed: u64) -> (Node, Instant) {
 }
 
 /// The queued entry of `id`.
-fn entry(r: &Node, id: MsgId) -> Outgoing {
+pub(super) fn entry(r: &Node, id: MsgId) -> Outgoing {
     *r.queue.iter().find(|o| o.msg_id() == id).expect("queued")
 }
 
@@ -63,7 +63,7 @@ fn send_own(r: &mut Node, now: Instant) -> (MsgId, Vec<Action>) {
 
 /// The node's own message, handed to A, which does not answer, until it
 /// waits for A; its ID.
-fn silenced(r: &mut Node, now: &mut Instant) -> MsgId {
+pub(super) fn silenced(r: &mut Node, now: &mut Instant) -> MsgId {
     let (id, pending) = send_own(r, *now);
     let start = *now;
     let mut sent = drive_from(r, now, start, pending);

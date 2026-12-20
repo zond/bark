@@ -217,11 +217,12 @@ fn a_sleepy_node_owns_no_other_node_s_message() {
     assert_eq!(r.load(now).delivery_queue, 0);
 }
 
-/// The record of a message the node holds is not kept across a reboot:
-/// the node offers the message again as new, which the record would
-/// make a repeat.
+/// The record of the application's own message the node holds is kept
+/// across a reboot with the others, with its sender's tag: the message
+/// goes back as the application's own (spec "Updates over the mesh", the
+/// install).
 #[test]
-fn the_record_of_a_message_held_is_not_remembered() {
+fn the_record_of_the_applications_own_message_is_remembered() {
     let config = Config {
         numbers: Numbers {
             boot_listen: Duration::from_secs(1),
@@ -249,12 +250,27 @@ fn the_record_of_a_message_held_is_not_remembered() {
         dst_pos: config.node.position,
         dst_id: name(78),
         payload: b"held over the reboot",
-        tag: 0,
+        tag: 7,
     };
     r.handle(Event::App(send), now, &mut |_| {});
     let id = r.holding().next().expect("held");
     assert!(r.knows(id));
-    assert!(!r.remembered(now).any(|k| matches!(k, Kept::Record(_))));
+    let kept: Vec<_> = r.remembered(now).collect();
+    let mut b = Node::new(config, 7);
+    let away = Duration::from_secs(60);
+    let exactly = crate::Away {
+        shorter: away,
+        longer: Some(away),
+    };
+    b.rebooted(exactly, None, now + away);
+    for k in kept.iter().filter(|k| matches!(k, Kept::Record(_))) {
+        assert!(b.remember(k, now + away));
+    }
+    let tag = b
+        .records
+        .get(id)
+        .and_then(crate::tables::records::Record::tag);
+    assert_eq!(tag, Some(7));
 }
 
 /// Boot `r` on battery, as its driver reports at boot: sleepy. Returns
@@ -6444,6 +6460,7 @@ mod anchor_wait;
 mod formats;
 mod gave_way;
 mod notices;
+mod put_back;
 mod queue;
 mod reach;
 mod timing;

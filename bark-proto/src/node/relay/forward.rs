@@ -2099,11 +2099,6 @@ impl Node {
             self.give_back(id, tag, Why::NoWay, now, emit);
             return;
         }
-        // The table outnumbers what a relay holds (`tables/records.rs`).
-        let Some(at) = self.record_place() else {
-            return;
-        };
-        self.own.id = Some(id);
         let d = Data {
             sender_home: self.home,
             notify,
@@ -2116,6 +2111,11 @@ impl Node {
             payload,
         };
         if self.ends_here(&self.ways(now), (dst_id, dst_pos), None, 0, None) {
+            // The table outnumbers what a relay holds (`tables/records.rs`).
+            let Some(at) = self.record_place() else {
+                return;
+            };
+            self.own.id = Some(id);
             let mut record = Record::own(id, tag, now);
             record.set_done();
             self.records.put(at, record);
@@ -2164,12 +2164,36 @@ impl Node {
                 return;
             }
         }
-        self.records.put(at, record);
-        let room = Room {
-            toward: heads.map_or(0, |(to, _)| self.toward(to)),
-            ..Room::default()
-        };
-        self.send_on(&d, room, now, emit);
+        let out = self.onward(Message::of(&d), (d.hops, d.wrong));
+        self.queue_own(out, tag, now, emit);
+    }
+
+    /// Queue `out`, the application's message sent with `tag`, in the
+    /// regular room as its own: the node holds it until its first hop
+    /// takes it ([`OwnMessage`]), under its record, the one kept across a
+    /// reboot or one made now. Whether it was. After [`Self::originate`]'s
+    /// gates, and for the own message put back after a reboot, which the
+    /// node had taken already ([`Node::put_back`]).
+    pub(super) fn queue_own(
+        &mut self,
+        out: Outgoing,
+        tag: u8,
+        now: Instant,
+        emit: &mut dyn FnMut(Action),
+    ) -> bool {
+        let id = out.msg_id();
+        if self.records.get(id).is_none() {
+            // The table outnumbers what a relay holds (`tables/records.rs`).
+            let Some(at) = self.record_place() else {
+                return false;
+            };
+            self.records.put(at, Record::own(id, tag, now));
+        }
+        let queued = self.push_forward(out, 0, now, emit);
+        if queued {
+            self.own.id = Some(id);
+        }
+        queued
     }
 
     // --- The hand-over (spec "Hand-over") ---
@@ -2397,13 +2421,16 @@ impl Node {
         }
     }
 
-    /// Until when a message with no application to go back to, handed on
-    /// when this node turned sleepy, waits with no way on at all rather
-    /// than end its search (spec "Sleepy nodes").
+    /// Until when a message whose search starts here with neither a
+    /// parent nor an application to go back to waits with no way on at all
+    /// rather than end its search: one handed on when this node turned
+    /// sleepy, or its own put back after a reboot that kept no tables
+    /// (spec "Sleepy nodes", Turning sleepy; "Updates over the mesh", the
+    /// install).
     fn waits_alone(&self, record: &Record, now: Instant) -> Option<Instant> {
         let mail = record.parent().is_none() && record.tag().is_none();
         let alone = self.neighbours.ways_on(now).next().is_none();
-        (self.sleepy() && mail && alone).then(|| now + FADE_RETRY)
+        (mail && alone).then(|| now + FADE_RETRY)
     }
 
     /// Why an origin's search that has no candidate left gives the message
