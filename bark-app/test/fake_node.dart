@@ -710,8 +710,32 @@ class FakeNode implements NodeLink {
       : (d.inMicroseconds + Duration.microsecondsPerSecond - 1) ~/
             Duration.microsecondsPerSecond;
 
-  GivenBack? _givenBackNow([_Phone? p]) {
-    final g = (p ?? _pairedPhone).givenBack;
+  /// What was last given back with each sender tag, until a message with
+  /// that tag is taken (spec "Phone link", Sending, Given back): the paired
+  /// phone's, and the guests' by their recipient tags' bits, kept whatever
+  /// links come and go.
+  (int, DateTime, Why)? _pairedGiven;
+  final _guestsGiven = <int, (int, DateTime, Why)>{};
+
+  /// The bit of the guests' 64 that `g`'s messages go with, none until
+  /// it writes Recipient.
+  static int? _bitOf(FakeGuest g) => g.tag == null ? null : g.tag! % 64;
+
+  /// The value of the sender tag of `p`, this fake for the paired phone
+  /// or a guest.
+  (int, DateTime, Why)? _givenOf(Object p) =>
+      p is FakeGuest ? _guestsGiven[_bitOf(p)] : _pairedGiven;
+
+  void _setGiven(Object p, (int, DateTime, Why)? v) {
+    if (p is! FakeGuest) {
+      _pairedGiven = v;
+    } else if (_bitOf(p) case final bit?) {
+      v == null ? _guestsGiven.remove(bit) : _guestsGiven[bit] = v;
+    }
+  }
+
+  GivenBack? _givenBackNow([Object? p]) {
+    final g = _givenOf(p ?? this);
     if (g == null) return null;
     final (id, until, why) = g;
     final wait = why == Why.busy ? _ceilS(until.difference(now())) : 0;
@@ -933,7 +957,7 @@ class FakeNode implements NodeLink {
     _ready = false;
     _since = null;
     // Emptied without a notification, as the firmware does.
-    phone.givenBack = null;
+    _setGiven(p, null);
     _passTurn();
     _notify();
     if (_searched.contains(id)) {
@@ -943,7 +967,7 @@ class FakeNode implements NodeLink {
       final list = p == this ? phone : null;
       _after(handOver, () => _noWay(list, id));
     } else if (busyEvery > 0 && _taken % busyEvery == 0) {
-      _after(handOver, () => _giveBack(phone, id, givenBackWait, Why.busy));
+      _after(handOver, () => _giveBack(p, id, givenBackWait, Why.busy));
       _freeAfter(handOver + givenBackWait);
     } else {
       _freeAfter(handOver);
@@ -952,7 +976,7 @@ class FakeNode implements NodeLink {
       // Once its first hop has it, unless it was given back meanwhile
       // ([loseNeighbours]).
       _after(handOver, () {
-        if (phone.givenBack?.$1 == id) return;
+        if (_pairedGiven?.$1 == id) return;
         final got = _textTo(payload);
         final text = got == null ? null : _whole(got.$1, got.$2);
         if (text != null) _echo('Echo: $text');
@@ -963,20 +987,28 @@ class FakeNode implements NodeLink {
 
   _Phone _phoneOf(Object p) => p is FakeGuest ? p._phone : _pairedPhone;
 
-  void _giveBack(_Phone phone, int id, Duration wait, Why why) {
-    phone.givenBack = (id, now().add(wait), why);
-    if (phone.connected) phone.given.add(_givenBackNow(phone));
+  /// Gives back the message `id` of `p`, this fake for the paired phone
+  /// or a guest, and notifies each link of its sender tag: a guest's,
+  /// that of any guest whose recipient tag has the bit.
+  void _giveBack(Object p, int id, Duration wait, Why why) {
+    _setGiven(p, (id, now().add(wait), why));
+    final links = p is FakeGuest
+        ? [
+            for (final g in guests)
+              if (_bitOf(g) != null && _bitOf(g) == _bitOf(p)) g,
+          ]
+        : [this];
+    for (final l in links) {
+      final phone = _phoneOf(l);
+      if (phone.connected) phone.given.add(_givenBackNow(l));
+    }
   }
 
   /// Gives the paired phone's message `id` back for `why`, whenever it
   /// was taken, as a search that comes back minutes later does; busy with
   /// [givenBackWait]. The value stays until the next message is taken.
-  void giveBack(int id, Why why) => _giveBack(
-    _pairedPhone,
-    id,
-    why == Why.busy ? givenBackWait : Duration.zero,
-    why,
-  );
+  void giveBack(int id, Why why) =>
+      _giveBack(this, id, why == Why.busy ? givenBackWait : Duration.zero, why);
 
   /// Its last live neighbour is gone: it gives back the message `held`,
   /// if one, for no neighbour, and takes none until [hearNeighbour].
@@ -988,14 +1020,10 @@ class FakeNode implements NodeLink {
     if (held != null) giveBack(held, Why.noNeighbour);
   }
 
-  /// Gives the guest `g` its message `id` back for `why`, while its link
-  /// is up.
-  void giveBackTo(FakeGuest g, int id, Why why) => _giveBack(
-    g._phone,
-    id,
-    why == Why.busy ? givenBackWait : Duration.zero,
-    why,
-  );
+  /// Gives the guest `g` its message `id` back for `why`, whether or not
+  /// its link is up.
+  void giveBackTo(FakeGuest g, int id, Why why) =>
+      _giveBack(g, id, why == Why.busy ? givenBackWait : Duration.zero, why);
 
   /// It gives back the message `held` for no neighbour though it still
   /// hears some, none of which took it, and takes nothing for `wait`.
@@ -1974,7 +2002,6 @@ class FakeHomeRecord {
 /// back to it.
 class _Phone {
   bool connected = false;
-  (int, DateTime, Why)? givenBack;
   final status = StreamController<Status>.broadcast();
   final given = StreamController<GivenBack?>.broadcast();
   final answer = StreamController<Answer?>.broadcast();
@@ -2027,7 +2054,7 @@ class FakeGuest implements NodeLink {
   Future<Status> readStatus() => _open(() => node._statusOf(this));
 
   @override
-  Future<GivenBack?> readGivenBack() => _open(() => node._givenBackNow(_phone));
+  Future<GivenBack?> readGivenBack() => _open(() => node._givenBackNow(this));
 
   @override
   Future<List<Notice>> readNotices() => _open(() => [...node.guestNotices]);

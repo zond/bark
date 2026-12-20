@@ -70,8 +70,6 @@ mod tests {
     use bark_node::sender::Sender;
     use bark_proto::WireId;
 
-    const LINKS: usize = RECORDS + 1;
-
     fn entry(id: u32, kind: Kind) -> Notice {
         Notice {
             msg_id: WireId(id),
@@ -106,10 +104,9 @@ mod tests {
     /// a record that changes hands is emptied.
     #[test]
     fn a_pairings_are_kept_across_its_links_until_its_record_changes_hands() {
-        let mut g = GivenBacks::<LINKS>::new();
+        let mut g = GivenBacks::new();
         let mut t = Notices::new();
         let tag = g.tag(Some(4), None);
-        g.ended(0);
         t.told(g.list(tag).unwrap(), arrived(7));
         t.told(g.list(tag).unwrap(), entry(8, Kind::NoWay));
         assert_eq!(ids(t.read(Some(4))), [8, 7]);
@@ -123,12 +120,10 @@ mod tests {
     /// and no paired phone's link does.
     #[test]
     fn the_guests_have_one_list_that_outlasts_their_links() {
-        let mut g = GivenBacks::<LINKS>::new();
+        let mut g = GivenBacks::new();
         let mut t = Notices::new();
         let one = g.tag(None, Some(0x25));
-        g.ended(8);
         let other = g.tag(None, Some(0x30));
-        g.ended(8);
         t.told(g.list(one).unwrap(), arrived(1));
         t.told(g.list(other).unwrap(), entry(2, Kind::NoWay));
         t.told(g.list(one).unwrap(), entry(3, Kind::NotThere));
@@ -143,7 +138,7 @@ mod tests {
     /// sender kept and an ended pairing's reach no list.
     #[test]
     fn the_nodes_own_reach_no_list() {
-        let mut g = GivenBacks::<LINKS>::new();
+        let mut g = GivenBacks::new();
         let tag = g.tag(Some(0), None);
         for s in [Sender::Mailbox, Sender::Unknown, Sender::Bench] {
             assert_eq!(g.list(s.tag()), None);

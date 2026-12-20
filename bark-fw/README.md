@@ -1709,9 +1709,10 @@ of each link and each Send out of turn, an ask (spec "Phone link",
 Sending). Each message the node hands the core carries a tag naming its
 sender, a record's phone, a guests' bit, the mailbox, the message
 carried across a reboot or the bench (`bark_fw_logic::given_back`), and
-a message given back busy or with no neighbour goes by its tag: kept
-with its phone's record, in RAM until a reboot, a guest's on a guest's
-link of its bit and dropped with it. What became of a message, a notice
+a message given back busy or with no neighbour is the value of its tag
+until the node takes another message with that tag: a record's kept
+with the record, a guests' bit's in RAM until a reboot, 1 KB of static
+RAM for the 64, and every link of the tag is notified. What became of a message, a notice
 or a no way, goes by the same tag, first into its phone's Notices, the
 newest 48 for each record and 48 for the guests together, in RAM alone
 (`bark_fw_logic::notices`): 2.2 KB of static RAM, and 0.4 KB more for
@@ -1721,8 +1722,9 @@ mailbox's reply and the carried message go again unless given back for
 no way.
 
 A public node raises a guests' bit, recipient tag modulo 64, for 60 s
-once its ring has written an item with that tag, and once the guests'
-list takes an entry for a guest of that bit
+once its ring has written an item with that tag, once the guests'
+list takes an entry for a guest of that bit, and once a guest's message
+of that bit is given back busy or with no neighbour
 (`bark_fw_logic::guest_bits`, 512 B of static RAM, `src/ble/state.rs`;
 spec "Phone link", The guests' bits). While one is up the slot that
 advertises sends a second advertising set beside the first, legacy and

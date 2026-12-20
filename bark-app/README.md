@@ -716,7 +716,8 @@ writes the person's recipient tag
 at that node to Recipient. A node keeps every message in its ring, with
 the tag it carries, whether or not its phone is there, until the ring
 wraps; it keeps nothing for a guest
-beyond its link but what became of the messages guests sent. A guest reads and confirms its messages through Inbox
+beyond its link but what became of the messages guests sent and the
+last one given back for each bit of their tags. A guest reads and confirms its messages through Inbox
 as a paired phone does, but the node keeps its place for that link
 alone, so the app keeps, for each public node, the ID of the last
 message it kept from it, saved as it keeps it, and writes that ID to
@@ -1143,8 +1144,8 @@ nothing, and the mail waits at the home until the app next starts,
 which fetches when the latest fetch is ten minutes old or more.
 
 A public node also tells a guest's phone, between its errands, that
-something came for it: for 60 s after an item or an entry of Notices
-for a recipient tag, it sends a second advertisement whose Service Data
+something came for it: for 60 s after an item, an entry of Notices or
+a message given back for a recipient tag, it sends a second advertisement whose Service Data
 under the public node's UUID sets that tag's bit of 64 (spec "Phone
 link", Public nodes, The guests' bits). While the search keeps a public
 node as the guest's and the service runs, the app has Android run one
@@ -1230,9 +1231,12 @@ Notices, the paired phone's or the guests' one list, and lose
 its last neighbour, giving back the message it holds and taking none
 until it hears one again, or give one back for no neighbour while it
 still hears some; it may take a message and end the link before the
-phone hears the answer, or tell a no way before it. Its Given back stays across the phone's links
-until it takes another message, which empties it without a
-notification, as a node's does; and the same ID again after a no way
+phone hears the answer, or tell a no way before it. Its Given back values, the paired phone's
+and the guests' one for each bit of their tags, stay across the links
+until it takes another message of that phone or bit, which empties it
+without a notification, as a node's does; a guest's is notified to a
+guest's link of its bit, as on a node, but no bit goes up, as the fake
+sends no second advertisement; and the same ID again after a no way
 is taken and goes nowhere, as the relays that searched have it. A test
 may take its fix away (`fixed`): with no place and no anchor it has no
 address, says not ready, takes no message and refuses a burst with

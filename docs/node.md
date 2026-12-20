@@ -134,7 +134,10 @@ guests ([sending](phone-link.md#sending), Notices), 240 bytes each:
 attributes (`bark-fw/logic/src/notices.rs`, `bark-fw/src/ble/`); the
 guests' bits, each bit's end in 8 bytes, 512 bytes
 ([public nodes](phone-link.md#public-nodes), The guests' bits;
-`bark-fw/logic/src/guest_bits.rs`); and the BLE controller's memory for
+`bark-fw/logic/src/guest_bits.rs`); the guests' Given back values, one
+for each bit, 16 bytes each, 1 024 bytes
+([sending](phone-link.md#sending), Given back;
+`bark-fw/logic/src/given_back.rs`); and the BLE controller's memory for
 nine links and the two advertising sets, 23 148 bytes by the formulas of
 its `sdc.h`, 574 of them the second set's (`bark-fw/src/ble/controller.rs`;
 release build, `llvm-nm`, 2026-12-19).

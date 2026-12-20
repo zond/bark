@@ -146,13 +146,12 @@ pub(super) struct Told {
 
 /// What the links keep of their phones. The links' tasks write it; the
 /// node's loop does at two moments, as it takes a phone's message
-/// ([`take_request`]) and as it gives one back ([`given_back`]): the core
+/// ([`take_send`]) and as it gives one back ([`given_back`]): the core
 /// may give a message back in the step that takes it, and the two are
 /// kept in their order by being written as they happen.
 pub(super) struct State {
-    /// What each phone was last given back, a paired phone's kept across
-    /// its links.
-    pub(super) given_back: GivenBacks<LINKS>,
+    /// What was last given back with each sender tag.
+    pub(super) given_back: GivenBacks,
     /// The records' numbers as last followed ([`records_changed`]).
     pub(super) numbers: [Option<u16>; RECORDS],
     /// What else of the records was last followed.
@@ -198,12 +197,13 @@ impl State {
         (0..LINKS).filter(move |&s| self.phones[s].live && self.phones[s].record == Some(i))
     }
 
-    /// The recipient tag each live link that is no paired phone's last
-    /// wrote, by its slot: the guests' links a guest's give-back may go to
-    /// (`GivenBacks::give_back`).
-    pub(super) fn guests(&self) -> [Option<u8>; LINKS] {
-        self.phones
-            .map(|p| p.tag.filter(|_| p.live && p.record.is_none()))
+    /// The sender tag of the live link in `slot`, whose Given back it
+    /// reads (`GivenBacks::sender`).
+    pub(super) fn sender(&self, slot: usize) -> Option<u8> {
+        let p = &self.phones[slot];
+        p.live
+            .then(|| self.given_back.sender(p.record, p.tag))
+            .flatten()
     }
 
     /// A bit for each record whose phone is linked now.

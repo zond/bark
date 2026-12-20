@@ -237,6 +237,38 @@ void main() {
     });
   });
 
+  test('a guest\'s message given back after its link ended is read at its '
+      'next link', () {
+    run((async, p, node, now) {
+      final guest = Phone(sodium, now);
+      async.flushMicrotasks();
+      final first = node.connectGuest();
+      guest.session.attach(first, guest: true);
+      async.flushMicrotasks();
+      final o = OutText(
+        theirHome,
+        Uint8List.fromList([0x20, 1, 2, 3]),
+        at: now(),
+        sent: 1,
+        to: 'ab',
+        toward: Toward.there,
+        body: 'hi',
+      );
+      guest.session.sending.queue(o);
+      async.elapse(const Duration(seconds: 5));
+      expect(o.state, OutState.taken);
+      first.close();
+      async.flushMicrotasks();
+      node.giveBackTo(first, o.id, Why.busy);
+      async.flushMicrotasks();
+      expect(o.state, OutState.taken);
+      guest.session.attach(node.connectGuest(), guest: true);
+      async.elapse(const Duration(seconds: 1));
+      expect((o.state, o.why), (OutState.givenBack, Why.busy));
+      guest.session.dispose();
+    });
+  });
+
   test('a give-back notified before its write\'s answer is acted on once '
       'the answer comes', () {
     run((async, p, node, now) {
