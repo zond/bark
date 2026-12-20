@@ -368,3 +368,52 @@ of 26 837 after, 97.8 %; no message lost at a reboot or unaccounted in
 either. Of all texts 96.4 % before and 95.5 % after: the difference is
 texts still under way at the end, 498 and 739, a count that runs from
 26 to 177 between seeds of one code.
+
+## The boards and a phone (step 6)
+
+2026-12-20, bench builds of the merged code.
+
+The search, 600 on each of boards 3112 and f4f5, a read every 10 ms,
+each begun at another phase of the second: every one found its edge;
+51.6 reads and 230 bytes a search on average, 101 and 428 at most; the
+windows 9.98 to 10.07 ms; the edges at most 6.5 ms from their line, a
+window's half and what `W` allows. Four searches five minutes apart on
+f4f5, 1 028 bytes in all: its clock 190 ppm from its chip's, give or
+take 12, of the 600 `R` allows. With that rate the 600 searches' bytes
+advanced the chip 4.6 µs each, of the 20 `B` allows.
+
+Installs, each a newer image sent over the phone link from a computer:
+
+| board | measured, s | by the host's clock, s | the middle less the host's |
+|---|---|---|---|
+| 3112 | 65.037 to 65.155 | 65.101 | −5 ms |
+| | 66.703 to 66.828 | 66.765 | 0 ms |
+| | 66.313 to 66.438 | 66.371 | +4 ms |
+| | 66.194 to 66.318 | 66.254 | +2 ms |
+| | 66.533 to 66.658 | 66.588 | +7 ms |
+| | 66.653 to 66.778 | 66.716 | −1 ms |
+| f4f5 | 65.906 to 66.026 | 65.969 | −3 ms |
+| | 66.834 to 66.957 | 66.889 | +7 ms |
+| | 66.654 to 66.777 | 66.713 | +2 ms |
+| | 66.414 to 66.537 | 66.470 | +5 ms |
+
+The host's figure is from its stamps on the log's lines within 40 s of
+the reset, good to a few ms. Every boot had a reading, and every
+neighbour entry kept came back.
+
+A text held at the install: 3112's one live neighbour silenced, a text
+typed on its console 3 s before the reboot. Kept, put back, its
+hand-over to the silent neighbour failed, and it was given back to its
+sender 4.4 s after the boot. The same from a phone, a guest at 3112:
+taken with the guest's tag 2.7 s before the reboot, kept with its record,
+put back, and given back for no neighbour under that tag 11.2 s after
+the boot.
+
+The guest's phone was not told. Its visit after the boot had ended a
+second before the give-back, and a guest's give-back goes to no one
+once its link has ended ([sending](phone-link.md#sending), Given back);
+the app goes on showing the text as sent. That is so of any guest's
+text given back after its visit, with or without a reboot.
+
+Not run: the scenarios `d293-kept` and `d306-held`, five hours each,
+whose installs are over the mesh.
