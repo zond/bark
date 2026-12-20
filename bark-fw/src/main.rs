@@ -566,8 +566,8 @@ async fn node_radio(n: NodeRadio) {
             let awaits = back.as_ref().is_some_and(tables::Back::awaits);
             clock_chip::start(clock_chip::Start { awaits });
             // A reboot the node closed for is measured on the clock chip
-            // before the core's first event: about a second and a half,
-            // at most 3.03 s (`docs/node.md`, "Where it runs"). The time
+            // before the core's first event: about half a second, at most
+            // 1.02 s (`docs/node.md`, "Where it runs"). The time
             // away is measured to after the wait, and a relay's kept slot
             // that fell within it is skipped, never sent early or late
             // (`bark-proto`, `relay/back.rs`, `Node::first_slot_kept`).

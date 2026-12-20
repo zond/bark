@@ -871,7 +871,7 @@ const _: () = assert!(bark_fw_logic::watchdog::fed_in_time(
     )
 ));
 const _: () =
-    assert!(bark_fw_logic::clock_chip::ATTEMPT_US <= crate::ble::SUPERVISION_MAX.as_micros());
+    assert!(bark_fw_logic::clock_chip::SEARCH_US <= crate::ble::SUPERVISION_MAX.as_micros());
 
 /// Run the core forever: after each step of the driver, the node's loop
 /// feeds the watchdog, places the core's inbox's head in the ring,

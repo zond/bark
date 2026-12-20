@@ -115,12 +115,8 @@ mod tests {
     fn a_reading_is_awaited_once_and_not_after_a_power_loss() {
         let taken = Taken {
             c1: 100,
-            e1_us: -3,
+            t1_us: -3,
             h1_us: 260,
-            rate: crate::clock_chip::Rate {
-                k_ns: 996_800_000,
-                dk_ns: 300,
-            },
         }
         .encode();
         assert!(awaits_reading(&taken, false, SOFTWARE));
@@ -274,15 +270,10 @@ mod tests {
     /// before `c1`, the time away is not known.
     #[test]
     fn the_time_away_from_the_reading_or_none() {
-        use crate::clock_chip::Rate;
         let taken = Taken {
             c1: 100,
-            e1_us: 0,
+            t1_us: 0,
             h1_us: 0,
-            rate: Rate {
-                k_ns: 1_000_000_000,
-                dk_ns: 0,
-            },
         };
         let c2 = Counted {
             edge: crate::clock_chip::Edge {

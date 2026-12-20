@@ -45,7 +45,7 @@ const PHONES: usize = CHECK_AT + CHECK_LEN;
 
 /// Bytes of the clock chip's reading at the taking, which the firmware
 /// encodes (`bark_fw_logic::clock_chip::Taken`).
-pub const CLOCK_LEN: usize = 18;
+pub const CLOCK_LEN: usize = 10;
 
 /// The relay's next slot, µs after the taking, all ones for none, and its
 /// channel; then the clock chip's reading.
