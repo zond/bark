@@ -2169,7 +2169,7 @@ the notice follows from its record of the message
 |---|---|
 | is gone, or the notice would not move it forward (The record) | takes the notice, which ends here, nobody told |
 | names a sender of its application: this is the origin | takes it, and tells its application |
-| holds a parent that is a sleepy node this node does not hear beat or holds no mail for ([return to parent](#return-to-parent), A sleepy parent) | takes it, and it ends here, nobody told |
+| holds a sleepy parent, the message that node's own, which this node does not hear beat or holds no mail for ([return to parent](#return-to-parent), A sleepy parent) | takes it, and it ends here, nobody told |
 | holds a parent | passes it on: takes it only for a place, and without one refuses for want of room ([bans](#bans)) |
 | holds neither a parent nor a sender, as for a message handed on after a flush ([sleepy nodes](#sleepy-nodes), Turning sleepy) or released from a wait for a refuser | takes it, and it ends here, nobody told |
 
