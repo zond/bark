@@ -262,3 +262,36 @@ message (B). They meet in `bark-fw/src/tables.rs` (`Back::give`) and
 - `bark-sim`: the application's parts and the install's counters
   follow; a kept own message given back is a text or a reply given
   back as any other.
+
+## The reviews (step 3)
+
+Two reviews of the specification's change, apart, 2026-12-20.
+
+**The editing review** was taken nearly whole: the install's long table
+cells became paragraphs ("What it keeps", "The time away", "The slots'
+allowance") above a table of figures; `e1`, `e2` are `t1`, `t2`;
+repeated reasons were left in `node.md` alone.
+
+**The breaking review**, what it found and what was done:
+
+| found | done |
+|---|---|
+| With the tables erased, the own message put back with no parent has no neighbour and was said to be dropped at once | It goes back as mail handed on at a turn to sleepy does, which waits for a neighbour (`Routed::WaitsUntil`); the text cites that rule |
+| C empties a phone's Given back value, and loses the tags, at every boot without a reading: a phone keeps showing a message as taken | The phones' tags and give-backs need no time: they are kept whenever the tables were written whole, a busy wait starting again at the boot. The own message then has its sender in every case but tables torn or of another layout |
+| C also drops the delivery queue's mail for sleepy nodes and queued notices at such a boot, which the plan did not say | True, and C's cost: said in the text. How often a chip gives no reading is to be counted on the bench (below) |
+| The own message's record may be older than the delivery TTL and not kept | `put_back` makes it afresh from the page, which holds the tag, as it does a forward's |
+| A no-neighbour give-back after the boot may follow a frame that went out before it | Weighed and left: the phone offers the same message again under the same ID, which the network knows, as the driver did by itself before |
+| A guest's message given back after the boot reaches no one, the link having ended | Left, as at any time a guest's link has ended; put back, the message meets no gate, so only a lost way on, a sleepy node's first hop or no way gives it back |
+| The step's reason, 1.13 s, 23.5 ms | Corrected: the windows and the advance are equal near 9 ms; 1.12 s; 23.6 ms |
+| No figure showed the longest install within the allowance | Added: 84 s and 74 ms with every flash time at its maximum; 116 s and 93 ms for a phone's reboot that waits for another link |
+| `R` stated as firm; its temperature reason not true of two crystals on one board | `R` is provisional with `B` and `W`; the 100 ppm are called a margin |
+| `Away` with an optional longer end is left from the bounded case | `rebooted` takes an optional `Away` of two ends |
+
+The check that the registers' reads ended before the next edge could
+come stays in the text and the code.
+
+Changes to the plan from these: `bark_image::boot::time` keeps
+`swap_max_us`, which `node.md` cites; the firmware gives the phones'
+bytes back whenever the header is whole; the boards' check measures the
+chip's rate against the node's clock, for `R`; the bench's logs are
+counted for boots with no reading.

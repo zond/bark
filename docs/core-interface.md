@@ -517,13 +517,12 @@ the pieces carry no bytes and a block decodes when its count of distinct pieces 
   After the reboot, before the first event, the driver gives the time away once,
   `rebooted(away, slot, now)`, then
   each entry with `remember(&kept, now)` and each message with `put_back(&held, now)`,
-  which age them by it (roadmap D180, D201). `Away { shorter, longer }` is the time from
-  the taking to `now` at its two ends, `longer` an `Option`: measured, `m − e` and
-  `m + e` with the time since the clock's start added; not known, `shorter` the time since the clock's start
-  and `longer` none: the driver then erases the tables and gives back only the messages,
-  which the core ages by the delivery TTL, so that none is taken as fresher than it is, and
-  gives the application's own as a forward with no parent, as no kept tag then names its
-  sender (spec "Updates over the mesh", the install, the time away). The
+  which age them by it (roadmap D180, D201). `away` is an `Option`. Measured, `Away { shorter, longer }` is the time from
+  the taking to `now` at its two ends, `m − e` and `m + e` with the time since the clock's
+  start added. Not known, it is none: the driver then erases the tables and gives back only
+  the messages, which the core ages by the delivery TTL, so that none is taken as fresher
+  than it is. A driver that kept no tag for the application's own message gives it as a
+  forward with no parent (spec "Updates over the mesh", the install, the time away). The
   shorter end is rounded down and the longer up. The core never learns where the
   driver's clock started. Every age takes the longer end. With the two ends no more than
   twice the slots' allowance apart, a relay puts the taking at `now` less the shorter end

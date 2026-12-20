@@ -198,9 +198,9 @@ as one.
 |---|---|
 | `B` | 20 µs, the most a byte's advance is taken to be: twice the most measured, 9.9 µs |
 | `W` | 4 ms, the most two edges are taken to stray from one straight line between them: twice 1.86 ms, how far the edges of board 9654 lay from the line through them, the bytes' advance taken out, over the second half of 600 searches in 20 minutes (2026-12-15, room temperature) |
-| `R` | 600 ppm, the most a second of the chip is taken to differ from a second of the node's clock: each crystal's 250 ppm, and 100 ppm for their temperatures (below) |
+| `R` | 600 ppm, the most a second of the chip is taken to differ from a second of the node's clock: each crystal's 250 ppm, and 100 ppm more for temperature (below) |
 
-`B` and `W` are provisional until boards are measured cold and warm.
+All three are provisional until boards are measured cold and warm.
 
 The node's 250 ppm is the most the nRF52840 Product Specification lets
 the crystal of a BLE stack be (fTOL,LFXO,BLE), as no note on the board
@@ -213,18 +213,20 @@ board 9654's chip, left alone for 3.7 h, counted 13 208 s as an NTP-kept
 host did, to whole seconds, some 100 ppm. Both are 32.768 kHz tuning
 forks, slowing by at most 0.04 ppm/°C² from a turnover of 20 to 30 °C
 (NX2012SE datasheet, MU01260; the boards' own parts are not named), so
-from 30 °C to −20 °C one slows by up to 0.04 × 50² = 100 ppm while the
-other may not.
+from 30 °C to −20 °C one slows by up to 0.04 × 50² = 100 ppm. The two
+share the board's temperature and so differ by less; the 100 ppm are a
+margin, as the 250 ppm may or may not include temperature.
 
 *The search.* On the node's clock one edge follows another after at
 most 1 004.6 ms, the longest second: a second, `R` and `W`. The node
 reads the seconds once every step, 10 ms, until they change: at most 102
 reads, the first and one a step until one starts more than the longest
 second after it. A read takes 0.52 ms, so the edge's window is a step
-and a read, 10.52 ms, and `h` 5.3 ms. Both `h` and the reads' advance
-enter the error (*The time away*, below), and their sum is least near
-where they are equal; at 10 ms, 101 reads of four bytes at `B` are
-8.1 ms.
+and a read, 10.52 ms, and `h` 5.3 ms. The two edges' windows and the reads' advance enter
+the error (*The time away*, below): a step and a read for the windows,
+and `B` for each of up to 102 reads of four bytes, 8.2 ms at a step of
+10 ms. Their sum is least where they are equal, near 9 ms, and 10 ms is
+that rounded up.
 
 The node then reads Control_status_1 to Years in one transfer, twice,
 and takes the edge only if the new second is the old one's next, the two
@@ -271,8 +273,14 @@ oscillator: `W`, 4 ms; `a` for at most some 450 bytes,
 9 ms; the half-windows, 10.5 ms; and `R × H`, 38.4 ms. Of the slots'
 allowance, 125 ms ([updates over the
 mesh](protocol.md#updates-over-the-mesh), the install), the first three
-take 23.5 ms, leaving 101.5 ms for `R × H`: the slots stop being kept
-after about 170 s away, 135 s with the RC oscillator's 20 ms.
+take 23.6 ms, leaving 101.4 ms for `R × H`: the slots stop being kept
+after about 170 s away, 135 s with the RC oscillator's 20 ms. Longer
+reboots stay within it: a swap with every flash time at its datasheet's
+maximum, up to 80.4 s (`bark-image/src/boot/time.rs`), has about 84 s
+and `e` about 74 ms; a reboot a phone asks for, which may wait 32 s to
+end another phone's link
+([updates from the phone](phone-link.md#updates-from-the-phone)), about
+116 s and 93 ms.
 
 *No reading.* There is none, and the time away is not known ([updates
 over the mesh](protocol.md#updates-over-the-mesh), the install), when:
@@ -288,7 +296,8 @@ over the mesh](protocol.md#updates-over-the-mesh), the install), when:
   datasheet leaves unused are masked, or a year past 2099;
 - the header holds no `c1`, `c1` is marked used already, or `c2` is
   before `c1`;
-- the node's clock ran on its RC oscillator on either side.
+- the node's clock was running on its RC oscillator when `c1` or `c2`
+  was found, as when its crystal does not start.
 
 Otherwise it is a reading, whatever the reset between, the reset
 button's included, and whatever its error.

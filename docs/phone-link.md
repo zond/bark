@@ -306,18 +306,19 @@ sender ([message records](protocol.md#message-records)):
 - A message from a link that is no paired phone's and has written no
   Recipient is told to no one.
 
-*Across a reboot.* A reboot keeps the value only when the node measured
-how long it was away
-([updates over the mesh](protocol.md#updates-over-the-mesh), the install,
-the time away); any other reboot empties it. A busy wait is kept as its
-whole seconds left, rounded up, and runs on by the shorter end of the
-time away, so that the phone waits at least what it was told and at most
-1 s and twice the error more, about 1.13 s after an install.
+*Across a reboot.* A reboot the node closes for keeps the value and the
+pairings' tags with its tables
+([updates over the mesh](protocol.md#updates-over-the-mesh), the
+install); any other reboot empties the value. A busy wait is kept as its
+whole seconds left, rounded up. Where the node measured the time away,
+the wait runs on by its shorter end, so that the phone waits at least
+what it was told and at most 1 s and twice the error more, about 1.12 s
+after an install; where it did not, the wait starts again at the boot.
 
 A message from the phone that the node has not yet handed on when it
-reboots for an install stays the phone's: given back after the reboot,
-it comes here as at any time. Where the time away was not known, the
-tags were not kept, and it is told to no one.
+reboots stays the phone's: given back after the reboot, it comes here as
+at any time. Where the tables were not kept, no tag is, and it is told
+to no one.
 
 The app finds the message by its ID among those it sent, computing each
 one's as the node does, tells the person why, and offers the message again by itself, asking for the turn as for any

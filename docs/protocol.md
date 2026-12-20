@@ -1716,8 +1716,8 @@ heartbeat interval. Then one of two things:
   watches in the listen below, which then decides in place of that
   rule.
 
-  Where the anchor is gone at the boot, a message of the node's own
-  written then waits for it at most about 430 s, as no burst asks for
+  Where the anchor is gone at the boot, a message of the node's own,
+  put back or written then, waits for it at most about 430 s, as no burst asks for
   another relay before a watch misses
   ([a sleepy node's own message](#a-sleepy-nodes-own-message); roadmap
   D297).
@@ -2171,7 +2171,7 @@ the notice follows from its record of the message
 | names a sender of its application: this is the origin | takes it, and tells its application |
 | holds a sleepy parent, the message that node's own, which this node does not hear beat or holds no mail for ([return to parent](#return-to-parent), A sleepy parent) | takes it, and it ends here, nobody told |
 | holds a parent | passes it on: takes it only for a place, and without one refuses for want of room ([bans](#bans)) |
-| holds neither a parent nor a sender, as for a message handed on after a flush ([sleepy nodes](#sleepy-nodes), Turning sleepy), released from a wait for a refuser, or the node's own put back after a reboot whose time away was not known ([updates over the mesh](#updates-over-the-mesh), the install) | takes it, and it ends here, nobody told |
+| holds neither a parent nor a sender, as for a message handed on after a flush ([sleepy nodes](#sleepy-nodes), Turning sleepy), released from a wait for a refuser, or the node's own put back after a reboot that kept no tables ([updates over the mesh](#updates-over-the-mesh), the install) | takes it, and it ends here, nobody told |
 
 The place of one to pass on is in the regular room, with the bucket
 holding the reply reserve, the frame, its ACK and everything queued, as
@@ -2648,9 +2648,9 @@ logging each message's ID, and puts back after the reboot where it was:
 
 - a message to send on, into the send queue with its count and parent
   ([return to parent](#return-to-parent)); its application's own not yet
-  handed on ([receiving DATA](#receiving-data)) as its application's
-  own, given back to its sender as at any time
-  ([sending](phone-link.md#sending), Given back);
+  handed on ([receiving DATA](#receiving-data)) where it was, as its
+  application's own under its sender's tag, given back to that sender as
+  at any time ([sending](phone-link.md#sending), Given back);
 - one in the delivery queue, with its counts, its age and the time away
   (roadmap D201); one in the inbox, with its age and the time away,
   which the node takes as when it delivered the message among its
@@ -2688,12 +2688,19 @@ the end that errs safe:
 The bucket is filled for no time ([duty cycle cap](#duty-cycle-cap)).
 
 Where the chip gave no reading, as after any power-on or brown-out, the
-time away is not known. The tables are erased unused and the messages
-put back aged by the delivery TTL, so that the delivery queue's messages
-for nodes are dropped. The node's own message, its sender's tag gone
-with the tables, goes back as one to send on with neither a parent nor a
-sender: its search starts here, and if it runs out the message ends
-here, nobody told ([message records](#message-records)).
+time away is not known. The neighbour table, the records and a relay's
+slots are then erased unused, and the messages put back aged by the
+delivery TTL, so that the delivery queue's messages for nodes are
+dropped and a notice queued is lost. The phones' tags and what each was
+given back need no time and are kept; a busy wait given back starts
+again at the boot.
+
+Where the tables were not written whole, or are of another layout than
+the image's, nothing of them is kept, and no tag names the sender of the
+node's own message. It goes back as mail that a node hands on when it
+turns sleepy does ([sleepy nodes](#sleepy-nodes), Turning sleepy): its
+search starts here with neither a parent nor a sender, it waits for a
+neighbour, and if the search runs out it ends here, nobody told.
 
 **The slots' allowance** is an error of at most 125 ms, a quarter of the
 half second by which a sleepy node's first watch after the install is
