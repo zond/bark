@@ -256,9 +256,6 @@ pub struct Hardware<T> {
     temp: T,
     /// The sync word, in the two-byte form the chip is written.
     sync_word: u16,
-    // Dropping an Output disconnects the pin, which would cut the rail.
-    _radio_en: Output<'static>,
-    _rail_on: Output<'static>,
 }
 
 /// The processor's die temperature, for the oscillator's schedule: the
@@ -312,6 +309,10 @@ pub async fn boot<T: Thermometer, K: bark_driver::Clock>(
     let reset = Output::new(pins.reset, Level::Low, OutputDrive::Standard);
     let radio_en = Output::new(power.radio_en, Level::High, OutputDrive::Standard);
     let rail_on = Output::new(power.rail_on, Level::High, OutputDrive::Standard);
+    // Dropping an Output disconnects its pin, which would cut the rail the
+    // screen, the GPS and the flash share: it stays up for good, also when
+    // the radio fails to start.
+    core::mem::forget((radio_en, rail_on));
     Timer::after(RAIL_SETTLE).await;
 
     let nss = Output::new(pins.nss, Level::High, OutputDrive::Standard);
@@ -329,8 +330,6 @@ pub async fn boot<T: Thermometer, K: bark_driver::Clock>(
         hold: false,
         temp,
         sync_word,
-        _radio_en: radio_en,
-        _rail_on: rail_on,
     };
     Sx1262::boot(hardware, clock, channel).await
 }
