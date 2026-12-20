@@ -281,9 +281,11 @@ macro_rules! take_board {
 /// The CPU's clock (nRF52840 Product Specification, CLOCK).
 pub const CPU_HZ: u64 = 64_000_000;
 
-/// A wait counted in the CPU's cycles: embassy-time's ticks of 30.5 µs
-/// are too coarse for the external flash's 8 µs, and the loader has no
-/// other clock.
+/// A wait of at least the time asked, counted by the CPU: embassy-time's
+/// ticks of 30.5 µs are too coarse for the external flash's 8 µs, and the
+/// loader has no other clock. `cortex_m::asm::delay` is given the time's
+/// cycles and counts turns of a loop that takes three cycles each on this
+/// processor, so the wait is three times the time asked.
 pub struct Cycles;
 
 impl DelayNs for Cycles {
