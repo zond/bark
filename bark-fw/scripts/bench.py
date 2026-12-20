@@ -531,8 +531,8 @@ def node_hex(s: str) -> str:
 
 
 def msg_hex(s: str) -> str | None:
-    m = re.search(r"MsgId\((\d+)\)", s)
-    return f"{int(m.group(1)):08x}" if m else None
+    m = re.search(r"MsgId\(([0-9a-f]{8}):[0-9a-f]{4}\)", s)
+    return m.group(1) if m else None
 
 
 def name_of(names: dict[str, str], node: str) -> str:

@@ -196,7 +196,7 @@ within_s = 6.3
         with tempfile.TemporaryDirectory() as d:
             p = self.run_dir(Path(d), 13.0)
             log = p / f"{A}.log"
-            log.write_text(line(950.0, 3.0, "Dropped { msg_id: MsgId(1), reason: Full }") + log.read_text())
+            log.write_text(line(950.0, 3.0, "Dropped { msg_id: MsgId(00000001:0000), reason: NoRoute }") + log.read_text())
             events = (p / "actions.jsonl").read_text()
             forgot = {"t": 940.0, "board": "A", "do": "on", "resets": True}
             (p / "actions.jsonl").write_text(json.dumps(forgot) + "\n" + events)
