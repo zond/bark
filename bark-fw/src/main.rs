@@ -588,22 +588,13 @@ async fn node_radio(n: NodeRadio) {
                 true => clock_chip::reading().await,
                 false => None,
             };
-            // The loop's, held here so that one copy lies in this task's
-            // future, not one in each of the two futures.
-            let mut kept = node::Kept {
-                carry: carry::Carry::new(),
-                app: bark_node::app::App::new(),
-            };
-            tables::Back::give(back, n.core, c2, &mut kept).await;
+            tables::Back::give(back, n.core, c2).await;
             let node = node::Static {
                 core: n.core,
                 cell: n.cell,
                 deaf: boot.deaf,
             };
-            node::run(
-                node, radio, n.battery, &mut kept, &n.config, &clock, n.shared,
-            )
-            .await;
+            node::run(node, radio, n.battery, &n.config, &clock, n.shared).await;
         }
         // Without a radio USB and the log keep running so the error can be
         // read, and the phone link still comes up, so the node can be found,

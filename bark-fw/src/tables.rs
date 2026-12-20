@@ -31,7 +31,7 @@ async fn erase() {
 }
 
 /// Keep `core`'s tables as they were at `taken`, when what it holds was
-/// kept too (`carry::Carry::hold`), just before the reset: the entries a
+/// kept too (`carry::keep`), just before the reset: the entries a
 /// page at a time, then the header, with the time since `taken`, the
 /// relay's next slot and the clock chip's reading.
 pub async fn keep(core: &Node, taken: embassy_time::Instant) {
@@ -182,19 +182,14 @@ impl Back {
     /// phones were given back; then erase the tables and let the phone
     /// link start. With no tables, or the time away not known, only the
     /// messages go back, which the core ages by the delivery TTL.
-    pub async fn give(
-        back: Option<Back>,
-        core: &mut Node,
-        c2: Option<Counted>,
-        kept: &mut crate::node::Kept,
-    ) {
+    pub async fn give(back: Option<Back>, core: &mut Node, c2: Option<Counted>) {
         let known = match back {
             Some(b) => b.give_tables(core, c2).await,
             None => false,
         };
         // The phones' tags came back with the tables, so the carried
         // message's tag still names its phone.
-        kept.carry.put_back(core, known, &mut kept.app).await;
+        crate::carry::put_back(core, known).await;
         crate::ble::MAY_START.signal(());
     }
 
