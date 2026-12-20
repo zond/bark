@@ -258,6 +258,7 @@
   "sendNoReturnAddress": "ingen svarsadress än",
   "sendNoAddress": "{name} har ingen adress än",
   "sendTheirAppOld": "deras app är för gammal för att läsa det",
+  "sendAgainCardGrown": "ditt kort har ändrats sedan du skrev det här, och texten får inte längre plats ihop med det. Skriv den igen",
   "sendTooLong": "{count, plural, one{för långt: {count} del, högst {max}} other{för långt: {count} delar, högst {max}}}",
   "sendCharTooLong": "ett tecken är för långt för att skickas",
   "sendTextNoPath": "Ditt meddelande till {name} hittade ingen väg.",

@@ -949,6 +949,10 @@ class AppLocalizationsUk extends AppLocalizations {
       'їхній застосунок надто старий, щоб його прочитати';
 
   @override
+  String get sendAgainCardGrown =>
+      'ваша картка змінилася, відколи ви це написали, і текст більше не вміщується разом із нею. Напишіть його знову';
+
+  @override
   String sendTooLong(int count, int max) {
     String _temp0 = intl.Intl.pluralLogic(
       count,
