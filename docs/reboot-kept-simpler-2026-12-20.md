@@ -341,3 +341,30 @@ back after a reboot is not sent again, the rounds ending at a reboot
 (`floor-and-fetch-2026-12-14.md`), though the log line says it is; an
 image with a smaller send queue than the one before it would not take
 back all that was kept.
+
+## The simulations (step 6)
+
+2026-12-20, the code before the change against the code after it, the
+same scenarios and seeds.
+
+`district`, seed 1, no installs: the same output line for line, so
+nothing moved outside a reboot.
+
+Every node installing, the error of the time away 62 ms where it was
+17 ms:
+
+| scenario, seed | delivered, before / after | a sleepy node's radio, mA | anchor changes per 1 000 sleepy node-hours | first slots early or late |
+|---|---|---|---|---|
+| `district-install` 1 | 92.4 / 93.0 % | 0.354 / 0.354 | 884 / 889 | 0 / 0 |
+| 2 | 92.2 / 91.6 % | 0.358 / 0.353 | 828 / 874 | 0 / 0 |
+| 3 | 91.9 / 92.4 % | 0.359 / 0.364 | 830 / 833 | 0 / 0 |
+| `district-x64-install` 1 | 51.2 / 50.0 % | 0.543 / 0.543 | 1 112 / 1 115 | 0 / 0 |
+| 2 | 49.2 / 50.6 % | 0.553 / 0.548 | 1 037 / 1 037 | 0 / 0 |
+| 3 | 51.0 / 54.5 % | 0.588 / 0.539 | 1 053 / 1 019 | 0 / 0 |
+
+`ring-install`, six seeds summed: of the texts sent a delivery TTL
+before the end, 25 786 of 26 347 delivered before, 97.9 %, and 26 253
+of 26 837 after, 97.8 %; no message lost at a reboot or unaccounted in
+either. Of all texts 96.4 % before and 95.5 % after: the difference is
+texts still under way at the end, 498 and 739, a count that runs from
+26 to 177 between seeds of one code.
