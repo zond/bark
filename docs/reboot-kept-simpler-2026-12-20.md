@@ -1,6 +1,7 @@
 # What a node keeps across a reboot, kept more simply (2026-12-20)
 
-A proposal, not yet cleared by the owner. Nothing here is built. It
+Cleared by the owner 2026-12-20, all three parts ("Yeah do it all
+please"). It
 changes nothing on the air. It changes the specification's text on the
 install, `node.md`, `core-interface.md`, one stored layout, and the
 code behind them, so it follows "Changing the protocol" in `AGENTS.md`.
@@ -105,7 +106,7 @@ any other time, where today the node keeps trying by itself.
 
 ### C. The time away is measured or not known
 
-For the owner to choose; A and B do not depend on it.
+A and B do not depend on it.
 
 | | how it is | how it will be |
 |---|---|---|
@@ -185,3 +186,18 @@ eight bytes). Nothing else is renumbered.
 5. Build, A and B apart, each in its own checkout; review; adversarial
    review.
 6. The simulations, then the boards and a phone, as above.
+
+## Done
+
+- Step 1, 2026-12-20: cleared, A, B and C.
+- Step 2, 2026-12-20: the specification rewritten on the branch
+  `kept-simpler`: `protocol.md` ("Channel at boot", "Relay choice",
+  "Notices", "Updates over the mesh"), `phone-link.md` ("Sending",
+  Given back), `node.md` ("Across a reset", "The board's clock chip",
+  the pages), `core-interface.md`. Figures to confirm against the
+  code's constants in step 5: the search's longest, 1 013.7 ms; 102
+  reads; `e` 62 ms.
+- B, settled while writing: the pairing's tag is no longer held back
+  from other pairings after the boot; the message is then any message
+  of that pairing's. Where the tags were not kept the driver gives the
+  own message to the core as one to send on with no parent.
