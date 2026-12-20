@@ -212,7 +212,7 @@ person's recipient tag at this node ([the payload](#the-payload)); the
 app's link version and the oldest node version it serves
 ([versions](#versions)); on a paired phone's link the person's name as
 their card has it ([pairing](#pairing)). A guest writes no name, and the
-node keeps a guest's tag only for its link
+node keeps a guest's recipient tag only for its link
 ([public nodes](#public-nodes)).
 
 **Status.** Notified at every change except the countdown of
@@ -279,42 +279,48 @@ rounded up, and why, and notifies it:
 
 | why | | wait |
 |---|---|---|
-| 0 | busy | what the refusal asked, counting down to 0; the node takes no message from the phone until it is over |
+| 0 | busy | what the refusal asked, counting down to 0; the node takes no message from any phone until it is over |
 | 1 | no neighbour | 0; ready is set again once the node has a live neighbour |
 
 The third, no way, says what became of the message, and is told with the
 notices (Notices, below).
 
-The node keeps one value for each tag that names a sender (Whose it
-is, below), which holds the last message with that tag given back. It
-stays until the node takes another message with that tag; an earlier one
-it replaces unread stays, to its app, taken, as does any message whose
-give-back its app never reads. A link reads its tag's value, and is
-notified of it while linked; a phone that was away reads it when it
-next links.
+*Whose it is.* The node's record of a message keeps a sender tag, which
+names its sender ([message records](protocol.md#message-records)):
 
-*Whose it is.* The node's record of a message keeps a tag that names its
-sender ([message records](protocol.md#message-records)):
-
-- Each pairing has a tag of its own, drawn from 3 to 191, which lasts
-  until its record changes hands. A message whose pairing has ended since
-  it was taken is given back to no one.
-- A guest's message has one of the 64 tags from 192: 192 and the bit of
-  the guest's recipient tag ([public nodes](#public-nodes), The guests'
-  bits), as the link last wrote it to Recipient. The node keeps nothing
-  of a guest, so the guests whose tags share a bit share that tag and its
-  value: a guest that reads a value another guest's message left does
-  not know its ID and ignores it, and a message the node takes from
-  either ends the value for both. A value set raises the tag's bit, so
-  that a guest whose link has ended comes back for it.
+- Each pairing has a sender tag of its own, drawn from 3 to 191, which
+  lasts until its record changes hands. A message whose pairing has ended
+  since it was taken is given back to no one.
+- A guest's message has one of the 64 sender tags from 192: 192 and the
+  bit of the guest's recipient tag ([public nodes](#public-nodes), The
+  guests' bits), as the link last wrote it to Recipient. The node knows
+  a guest only by this tag, so every guest whose recipient tag has that
+  bit shares the tag and its value.
 - A message from a link that is no paired phone's and has written no
   Recipient is told to no one.
 
+*The value.* The node keeps one value for each pairing's sender tag and
+each of the guests' 64: the last message of that tag given back busy or
+for no neighbour. It stays until the node takes another message with
+that tag. A link reads the value of its sender tag, a guest's link once
+it has written Recipient, and each link of that tag is notified as the
+value is set. A phone not linked then reads it at its next link; a
+guest's phone is brought back by its bit, which the value raises
+([public nodes](#public-nodes), The guests' bits).
+
+A message stays, to its app, taken, when its app never reads its value,
+and when another replaces the value unread: a later message of the same
+phone, or, between guests that share a tag, a message of another's that
+is given back or that the node takes. A guest ignores a value whose ID
+is none of its messages'. A value no phone comes back for stays until
+the node takes a message with its tag, or reboots.
+
 *Across a reboot.* A reboot the node closes for keeps the pairings'
-tags and their values with its tables
+sender tags and their values with its tables
 ([updates over the mesh](protocol.md#updates-over-the-mesh), the
-install); any other reboot empties them, and any reboot the guests'
-values, which are in RAM as the guests' list is (Notices, below). A busy wait is kept as its
+install); any other reboot empties both. The guests' values are in RAM
+([implementation notes](node.md#implementation-notes), RAM), and any
+reboot empties them. A busy wait is kept as its
 whole seconds left, rounded up. Where the node measured the time away,
 the wait runs on by its shorter end, so that the phone waits at least
 what it was told and at most 1 s and twice the error more, about 1.12 s
@@ -340,8 +346,8 @@ node puts a message's ID and a kind first in it, and notifies it:
 | 14 | not there | a not-there notice names it; the same |
 | 0, which no notice on the air has | no way | the message is given back to the application, no way ([addresses](protocol.md#addresses)), whether or not its notify bit is set |
 
-Each pairing has a list of its own, by the tag that names a message's
-sender (Given back, above), and the guests have one between them, for
+Each pairing has a list of its own, by a message's sender tag
+(Given back, above), and the guests have one between them, for
 the messages with a guest's tag. What became of any other message, an
 ended pairing's or one with no sender kept, is told to no one. A link reads its pairing's list; a link that is no paired
 phone's reads the guests', whole, and its app knows its own messages by
@@ -356,7 +362,8 @@ A list keeps as many entries as one notification carries at an MTU of
 bytes, 240 bytes; a notification carries the newest whole entries that
 fit ([the service](#the-service)). The lists are in RAM
 ([implementation notes](node.md#implementation-notes), RAM): any reboot
-empties them, an install's too, which keeps Given back (above), and a
+empties them, an install's too, which keeps the pairings' Given back
+values (above), and a
 phone away while more than 48 entries come to its list misses the older
 ones. A message whose entry is lost stays, to its app, sent.
 
@@ -676,8 +683,8 @@ On a public node:
   back and Notices. Map point, Clock, Home, Neighbours, Update, Image, Public, Ask and
   Phones stay the paired phones'.
 - *Its one link more is a guest's* ([pairing](#pairing)); the node keeps
-  nothing of a guest beyond its link but what became of the messages
-  guests sent ([sending](#sending), Notices). A guest connects, writes its
+  nothing of a guest beyond its link but the guests' Given back values
+  and their list of notices ([sending](#sending), Given back, Notices). A guest connects, writes its
   recipient tag at the node to Recipient, sends what it has, reads what
   waits for it, and leaves. Its link ends 30 s after it began, as any
   link not paired ([pairing](#pairing), Links); a phone that is not
@@ -696,12 +703,17 @@ On a public node:
 **The guests' bits.** A guest's phone is seldom linked, and learns that
 something came for it from the node's second advertisement. A public
 node keeps 64 bits, one for each recipient tag modulo 64. A bit goes
-up once the ring has written an item with a tag of that bit
-([receiving](#receiving)), whoever's the tag is, as the guests' list
-takes an entry for a message a guest of that bit sent
-([sending](#sending), Notices), and as a message a guest of that bit
-sent is given back ([sending](#sending), Given back). It comes down 60 s after the last of
-these; nothing else lowers it, and a reboot clears all. While a bit
+up when:
+
+- the ring has written an item with a tag of that bit
+  ([receiving](#receiving)), whoever's the tag is;
+- the guests' list takes an entry for a message a guest of that bit sent
+  ([sending](#sending), Notices);
+- a message a guest of that bit sent is given back, busy or for no
+  neighbour ([sending](#sending), Given back).
+
+It comes down 60 s after the last of these; nothing else lowers it, and
+a reboot clears all. While a bit
 is up and the node, public, advertises
 ([finding the node](#finding-the-node)), it sends, at the same interval
 and from the same address, a second advertisement, a legacy one, not
@@ -719,10 +731,11 @@ Given back and Notices, unless it began a link there for a report within the las
 30 s, whatever came of that link; the phone matches the bit
 itself, so that the app runs only for its own bit. Two guests in 64
 share a bit, and a guest shares one with a paired person whose tag falls
-on it: such a guest links for what came for the other and finds nothing.
+on it: such a guest links for what came for the other and finds nothing
+of its own.
 60 s is a choice, to be longer than a sleeping phone's longest gap
 between two scans, as measured (`docs/guest-signal-2026-12-19.md`); a
-phone that misses the bit reads the item at its next link, which its
+phone that misses the bit reads what waits at its next link, which its
 app makes at least every ten minutes (`bark-app/README.md`). The bits tell anyone
 listening that something came just now for one of the tags that share a
 bit, and nothing of what or from whom (roadmap D318).
