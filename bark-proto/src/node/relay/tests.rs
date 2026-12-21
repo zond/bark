@@ -5067,12 +5067,12 @@ fn a_held_return_gives_its_place_to_a_message_for_a_node() {
     assert!(!r.delivery.iter().any(Queued::for_parent));
 }
 
-/// A held return at the head of its node's queue keeps no newer message
-/// for that node from going at once with the long preamble: the return
-/// waits for the window, the message goes (spec "Return to parent",
+/// Outside its node's window a held return goes at once with the long
+/// preamble as a message for that node does, the node's oldest first:
+/// the return goes ahead of a newer message (spec "Return to parent",
 /// "Delivery").
 #[test]
-fn a_held_return_keeps_no_newer_message_from_going_early() {
+fn a_held_return_goes_early_as_its_node_s_oldest() {
     use crate::ids::MsgId;
     use crate::tables::delivery::Queued;
     use crate::tables::send_queue::Kind;
@@ -5108,7 +5108,7 @@ fn a_held_return_keeps_no_newer_message_from_going_early() {
         .filter(|o| o.kind == Kind::Deliver)
         .map(|o| (o.msg_id(), o.preamble))
         .collect();
-    assert_eq!(early, [(mail_id, LONG_PREAMBLE_SYMBOLS)]);
+    assert_eq!(early, [(id, LONG_PREAMBLE_SYMBOLS)]);
 }
 
 /// A sleepy node with an anchor gives its own message back, no way, when

@@ -2488,10 +2488,9 @@ impl Node {
     }
 
     /// The return of `out` to the sleepy node `parent`, which this node
-    /// holds for, waits in the delivery queue as a message for that node
-    /// does, to go in its window. It takes only a free place, and gives it
-    /// up to a message for a node
-    /// (spec "Return to parent", "Delivery queue").
+    /// holds for, waits in the delivery queue and goes as a message for
+    /// that node does. It takes only a free place, and gives it up to a
+    /// message for a node (spec "Return to parent", "Delivery queue").
     fn return_held(
         &mut self,
         out: &Outgoing,

@@ -77,8 +77,8 @@ pub enum Kind {
     /// A forward whose hand-over goes back to the parent
     /// (spec "Return to parent").
     Return,
-    /// A DATA to a sleepy node in its window (spec "Delivery"); left in
-    /// the delivery queue if it fails.
+    /// A DATA to a sleepy node in its window, or outside it with the long
+    /// preamble (spec "Delivery"); left in the delivery queue if it fails.
     Deliver,
     /// A DATA from the delivery queue to its node whether or not it is in
     /// a window: with the long preamble, or to a node heard as not sleepy

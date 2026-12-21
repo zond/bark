@@ -1,10 +1,12 @@
 //! A sleepy node's own message taken by a relay that has not heard it
 //! beat: the node enters the relay's heard table, and a return of the
-//! message waits there for it (spec "Heard table", "Return to parent").
+//! message waits there for it and goes as a message for it does (spec
+//! "Heard table", "Return to parent", "Delivery").
 
 use super::*;
 use crate::event::DropReason;
 use crate::ids::MsgId;
+use crate::sniff::LONG_PREAMBLE_SYMBOLS;
 use crate::tables::heard::HEARD;
 use crate::wire::Data;
 
@@ -55,8 +57,8 @@ fn own_message(r: &Node, to: NodeId) -> Data<'static> {
     }
 }
 
-/// `r` hears `p` at `now` and runs two seconds on: what it did.
-fn hears(r: &mut Node, now: &mut Instant, p: &Packet<'_>) -> Vec<(Instant, Action)> {
+/// `r` hears `p` at `now` and runs `run` on: what it did.
+fn hears(r: &mut Node, now: &mut Instant, p: &Packet<'_>, run: Duration) -> Vec<(Instant, Action)> {
     let f = mac::frame(p, r.home, MIN_PREAMBLE_SYMBOLS).unwrap();
     let event = Event::Received {
         channel: r.home,
@@ -71,7 +73,7 @@ fn hears(r: &mut Node, now: &mut Instant, p: &Packet<'_>) -> Vec<(Instant, Actio
         Action::Lbt(_) | Action::Rssi(_) | Action::Transmit(_) => pending.push(a),
         a => seen.push((at, a)),
     });
-    let until = *now + Duration::from_secs(2);
+    let until = *now + run;
     drive_all(r, now, until, pending, &mut |t, a| seen.push((t, a)));
     seen
 }
@@ -103,13 +105,18 @@ fn traces(seen: &[(Instant, Action)]) -> Vec<Trace> {
 }
 
 /// R, which has never heard S beat, takes S's own message: S enters its
-/// heard table, not listening, and the return is held, not dropped. The
-/// message id and the actions.
-fn taken_unheard() -> (Node, Instant, MsgId, Vec<(Instant, Action)>) {
+/// heard table, not listening, and the return is held, not dropped.
+/// `spent`: R's bucket holds a short DATA but not a long one. What R did
+/// in the `run` after the DATA.
+fn taken_unheard(spent: bool, run: Duration) -> (Node, Instant, MsgId, Vec<(Instant, Action)>) {
     let (mut r, mut now) = lone_relay();
+    if spent {
+        let spend = r.radio.budget().available(now) - Duration::from_millis(1_000);
+        r.radio.budget_mut().record(spend, now);
+    }
     let d = own_message(&r, r.id());
     let id = d.msg_id();
-    let seen = hears(&mut r, &mut now, &Packet::Data(d));
+    let seen = hears(&mut r, &mut now, &Packet::Data(d), run);
     let t = traces(&seen);
     assert!(
         t.contains(&Trace::ReturnHeld {
@@ -129,29 +136,76 @@ fn taken_unheard() -> (Node, Instant, MsgId, Vec<(Instant, Action)>) {
     (r, now, id, seen)
 }
 
-/// The return waits for S's first beat, and goes in the window after it
-/// with the ordinary preamble; taken, it has returned (spec "Return to
-/// parent", "Delivery").
+/// S's beat heard at `now`: the DATA frames R sent until its first.
+fn beats(r: &mut Node, now: &mut Instant) -> Vec<(NodeId, u16)> {
+    let b = beat(r);
+    let sent = hear(r, now, &b);
+    let sent = match data_to(&sent).is_empty() {
+        true => until_sent(r, now, Vec::new()),
+        false => sent,
+    };
+    data_preambles(&sent)
+}
+
+/// Whether `actions` say the return of `id` reached S.
+fn returned(actions: &[Action], id: MsgId) -> bool {
+    actions.iter().any(|a| {
+        matches!(
+            a,
+            Action::Trace(Trace::ReturnedToParent { msg_id, to: S, sleepy: true, .. }) if *msg_id == id
+        )
+    })
+}
+
+/// While R's bucket spares the long frame, the return goes to S at once
+/// with the long preamble, as a message for S would; taken, it has
+/// returned (spec "Return to parent", "Delivery").
+#[test]
+fn a_return_to_a_sleepy_parent_goes_at_once_with_the_long_preamble() {
+    let (mut r, mut now, id, seen) = taken_unheard(false, Duration::from_millis(100));
+    assert_eq!(data_frames(&seen), [(S, NOBODY, LONG_PREAMBLE_SYMBOLS)]);
+    let actions = answered(&mut r, &mut now, id, S, false);
+    assert!(returned(&actions, id), "{actions:?}");
+    assert!(!r.delivery.iter().any(|q| q.msg_id == id));
+}
+
+/// With a bucket that does not spare the long frame, the return waits for
+/// S's first beat, and goes in the window after it with the ordinary
+/// preamble (spec "Return to parent", "Delivery").
 #[test]
 fn a_return_to_a_sleepy_parent_not_yet_heard_waits_for_its_beat() {
-    let (mut r, mut now, id, seen) = taken_unheard();
+    let (mut r, mut now, id, seen) = taken_unheard(true, Duration::from_secs(2));
     assert!(data_frames(&seen).is_empty(), "{:?}", data_frames(&seen));
     let later = now + Duration::from_secs(85);
     let quiet = drive_traces(&mut r, &mut now, later, Vec::new());
     assert!(!quiet.iter().any(|t| matches!(t, Trace::Dropped { .. })));
-    let b = beat(&r);
-    let sent = hear(&mut r, &mut now, &b);
-    let sent = match data_to(&sent).is_empty() {
-        true => until_sent(&mut r, &mut now, Vec::new()),
-        false => sent,
-    };
-    assert_eq!(data_preambles(&sent), [(S, MIN_PREAMBLE_SYMBOLS)]);
-    let returned = answered(&mut r, &mut now, id, S, false);
-    assert!(returned.iter().any(|a| matches!(
-        a,
-        Action::Trace(Trace::ReturnedToParent { msg_id, to: S, sleepy: true, .. }) if *msg_id == id
-    )));
+    assert_eq!(beats(&mut r, &mut now), [(S, MIN_PREAMBLE_SYMBOLS)]);
+    let actions = answered(&mut r, &mut now, id, S, false);
+    assert!(returned(&actions, id), "{actions:?}");
     assert!(!r.delivery.iter().any(|q| q.msg_id == id));
+}
+
+/// The return sent with the long preamble and unanswered marks S out of
+/// reach: nothing more goes to it until it beats, and then the return
+/// goes in its window (spec "Delivery").
+#[test]
+fn a_return_unanswered_with_the_long_preamble_waits_for_the_beat() {
+    let (mut r, mut now, id, seen) = taken_unheard(false, Duration::from_secs(10));
+    let attempts = usize::from(r.config.numbers.hop_attempts);
+    assert_eq!(
+        data_frames(&seen),
+        std::vec![(S, NOBODY, LONG_PREAMBLE_SYMBOLS); attempts]
+    );
+    assert!(r.heard.get(S).is_some_and(|n| n.missed()));
+    let later = now + Duration::from_secs(85);
+    let mut quiet = Vec::new();
+    drive_all(&mut r, &mut now, later, Vec::new(), &mut |t, a| {
+        quiet.push((t, a))
+    });
+    assert!(data_frames(&quiet).is_empty(), "{:?}", data_frames(&quiet));
+    assert_eq!(beats(&mut r, &mut now), [(S, MIN_PREAMBLE_SYMBOLS)]);
+    let actions = answered(&mut r, &mut now, id, S, false);
+    assert!(returned(&actions, id), "{actions:?}");
 }
 
 /// A node that never beats leaves the table two beat periods after its
@@ -159,7 +213,7 @@ fn a_return_to_a_sleepy_parent_not_yet_heard_waits_for_its_beat() {
 /// "Heard table", "Delivery queue").
 #[test]
 fn a_return_to_a_sleepy_parent_that_never_beats_is_dropped_with_its_entry() {
-    let (mut r, mut now, id, _) = taken_unheard();
+    let (mut r, mut now, id, _) = taken_unheard(false, Duration::from_secs(2));
     let entered = r.heard.get(S).expect("entered").last_heard;
     let keep = r.heard.params().keep;
     let before = entered + keep - Duration::from_secs(1);
@@ -185,7 +239,7 @@ fn a_return_to_a_sleepy_parent_that_never_beats_is_dropped_with_its_entry() {
 fn an_own_message_overheard_makes_no_entry() {
     let (mut r, mut now) = lone_relay();
     let d = own_message(&r, name(60));
-    hears(&mut r, &mut now, &Packet::Data(d));
+    hears(&mut r, &mut now, &Packet::Data(d), Duration::from_secs(2));
     assert!(r.heard.get(S).is_none());
     assert!(r.heard.is_empty());
 }
@@ -202,7 +256,7 @@ fn an_own_message_taken_makes_way_in_a_full_heard_table() {
     }
     let d = own_message(&r, r.id());
     let id = d.msg_id();
-    let seen = hears(&mut r, &mut now, &Packet::Data(d));
+    let seen = hears(&mut r, &mut now, &Packet::Data(d), Duration::from_secs(2));
     assert!(r.heard.get(S).is_some());
     assert!(
         r.heard.get(name(1000)).is_none(),

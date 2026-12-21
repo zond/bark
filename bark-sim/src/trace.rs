@@ -240,7 +240,11 @@ impl Tracer {
                         "returned {} to {}{}, attempt {attempts}",
                         self.msg(msg_id, tags),
                         n.node(to),
-                        if sleepy { " in its window" } else { "" }
+                        if sleepy {
+                            " from the delivery queue"
+                        } else {
+                            ""
+                        }
                     ),
                     Trace::Seen { msg_id, by } => write!(
                         what,
@@ -284,7 +288,11 @@ impl Tracer {
                         "{kind:?} notice of {} passed to {}{}",
                         self.msg(of, tags),
                         n.node(to),
-                        if sleepy { " in its window" } else { "" }
+                        if sleepy {
+                            " from the delivery queue"
+                        } else {
+                            ""
+                        }
                     ),
                     Trace::Queued { msg_id, node } => {
                         write!(

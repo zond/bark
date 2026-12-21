@@ -70,8 +70,8 @@ impl Node {
         }
         let home = n.home;
         // Outside its window, and not known to be out of reach, its oldest
-        // but a return or a notice, which never goes so and keeps nothing
-        // newer waiting (spec "Return to parent").
+        // but a notice, which never goes so and keeps nothing newer
+        // waiting (spec "Delivery").
         let early = !listens && !self.config.switches.sleepy_listens && !n.missed();
         if !listens && !early {
             return Ok(());
@@ -79,7 +79,7 @@ impl Node {
         let Some(q) = self
             .delivery
             .iter()
-            .find(|q| q.node == node && !q.waits() && !(early && q.for_parent()))
+            .find(|q| q.node == node && !q.waits() && !(early && q.notice().is_some()))
         else {
             return Ok(());
         };
