@@ -185,6 +185,16 @@ within_s = 6.3
         self.assertTrue(ok, report)
         self.assertEqual(report[-1], "pass 1: C: 1 after 3.0 s")
 
+    def test_a_repeated_action_is_timed_from_its_first(self):
+        with tempfile.TemporaryDirectory() as d:
+            p = self.run_dir(Path(d), 13.0)
+            again = {"t": 1040.0, "board": "A", "do": "say", "name": "ac", "vars": {"id": "0a0b0c0d"}}
+            with open(p / "actions.jsonl", "a") as f:
+                f.write(json.dumps(again) + "\n")
+            ok, report = scenario.judge_dir(p, None, {}, None)
+        self.assertTrue(ok, report)
+        self.assertEqual(report[-1], "pass 1: C: 1 after 3.0 s")
+
     def test_late_or_never(self):
         for at in (17.0, None):
             with tempfile.TemporaryDirectory() as d:

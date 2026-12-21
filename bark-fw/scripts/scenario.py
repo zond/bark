@@ -662,7 +662,8 @@ def judge_dir(d: Path, scenario: str | None, given: dict[str, str], stack_room: 
                 if e["do"] == "on" and (setup is None or e["t"] >= setup):
                     flashed.setdefault(board, e["t"])
             if e.get("name") and "failed" not in e:
-                acted[e["name"]] = e["t"]
+                # A repeated action's time is its first.
+                acted.setdefault(e["name"], e["t"])
                 vars.update({f"{e['name']}.{k}": v for k, v in e.get("vars", {}).items()})
             if "failed" in e:
                 failed.append(f"{board or ''}: {e['failed']}")
