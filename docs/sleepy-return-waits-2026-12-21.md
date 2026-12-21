@@ -140,12 +140,14 @@ sender" (`aux` of a DATA). Each is read whole before the text changes.
    empties, and nothing drops it until some node beats; and the room
    for the long frame is checked for the frame's own length where the
    specification says a full one.
-4. The code: `tables/heard.rs` (an entry from an own message),
-   `node/relay.rs` (where a DATA is taken), the tests of both, and
-   `bench/d246-wake.toml` with a second case for a node whose anchor
-   is silent.
-5. Built in its own checkout, reviewed by me, then by a reviewer set
-   against it.
-6. The city simulation before and after, with the count of
-   `ReturnUnheard` and the deliveries; then the two boards, then a
-   phone.
+4. The code. Done 2026-12-21, in three commits so that each could be
+   measured apart: the entry (`Heard::own_taken`, made in `act_on`
+   where a DATA with count 0 is taken as work), returns outside the
+   window, notices outside the window (`delivery.rs`, `try_deliver`).
+5. Read by me; its tests in `relay/tests/sleepy_return.rs` and
+   `relay/tests/notices.rs`.
+6. The city simulation, `s4-capacity`, seeds 1 and 2, before and with
+   all three: the figures are in the roadmap's row D322. Both changes
+   stay. Left: the two boards (`bench/d246-wake.toml`) and a phone, in
+   the release's bench round; and to trace why some 100 returns a run
+   are still dropped for a node not in the table.
