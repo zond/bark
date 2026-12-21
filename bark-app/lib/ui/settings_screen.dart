@@ -266,7 +266,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
             trailing: app.mailbox.atHome
                 ? TextButton(
                     onPressed: () => trySay(context, () async {
-                      final r = await app.mailbox.becomeOwner();
+                      final r = await app.owner.becomeOwner();
                       if (mounted) say(context, r);
                     }, tr.failed),
                     child: Text(tr.settingsBecomeOwner),

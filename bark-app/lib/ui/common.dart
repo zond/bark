@@ -583,14 +583,14 @@ class GiftLines extends StatelessWidget {
                     children: [
                       HelpButton(tr.commonGiftTitle, tr.commonGiftHelp),
                       TextButton(
-                        onPressed: () => app.mailbox.declineGift(c),
+                        onPressed: () => app.home.declineGift(c),
                         child: Text(tr.notNow),
                       ),
                       OneAtATime(
                         (context, once, _) => TextButton(
                           onPressed: once(() async {
                             try {
-                              final r = await app.mailbox.useGift(c);
+                              final r = await app.home.useGift(c);
                               if (context.mounted) say(context, r);
                             } catch (e) {
                               if (context.mounted) {
@@ -620,7 +620,7 @@ class HomeOfferLine extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    if (!app.mailbox.offerHome) return const SizedBox.shrink();
+    if (!app.home.offerHome) return const SizedBox.shrink();
     return Card(
       child: Padding(
         padding: const EdgeInsets.fromLTRB(16, 12, 8, 4),
@@ -632,16 +632,13 @@ class HomeOfferLine extends StatelessWidget {
               mainAxisAlignment: MainAxisAlignment.end,
               children: [
                 HelpButton(tr.homeNode, tr.commonHomeOfferHelp),
-                TextButton(
-                  onPressed: app.mailbox.notHome,
-                  child: Text(tr.notNow),
-                ),
+                TextButton(onPressed: app.home.notHome, child: Text(tr.notNow)),
                 TextButton(
                   onPressed: app.links.connecting
                       ? null
                       : () async {
                           try {
-                            final r = await app.mailbox.homeHere();
+                            final r = await app.home.homeHere();
                             if (context.mounted) say(context, r);
                           } catch (e) {
                             if (context.mounted) say(context, notPairedLine(e));

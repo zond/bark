@@ -1544,7 +1544,7 @@ and its key (`me.json`, `left`), as it does one whose leave was given up
 for another, and when the phone is next on that node and the node, read
 afresh, says it still holds the key, it takes the leave up again by
 itself, once a connection; a node that holds the key no more is
-forgotten as left (`Mailbox._leftHere`). A node that says it holds this
+forgotten as left (`OldHome._leftHere`). A node that says it holds this
 phone's key and is neither the home nor one the app left gets no such
 leave: the key may be that of an identity that moved to another phone,
 whose home it still is. There Settings shows **Forget me here** with

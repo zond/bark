@@ -2,9 +2,10 @@
 // take what they use by their constructors: the person (`me.dart`), their
 // contacts, the session with the node, the messages sealed and opened
 // (`messenger.dart`), how the phone reaches a node over Bluetooth
-// (`links.dart`), the home and its owner (`mailbox.dart`), moving to a new
-// phone (`moving.dart`), a node's install (`installs.dart`), and the
-// updates of the node and the app. The model composes them, and says
+// (`links.dart`), the fetches from the home (`mailbox.dart`), the home
+// (`home.dart`), the leave of the one before (`old_home.dart`) and its
+// owner (`owner.dart`), moving to a new phone (`moving.dart`), a node's
+// install (`installs.dart`), and the updates of the node and the app. The model composes them, and says
 // what the link's notification and the first screen say of them.
 
 import 'dart:async';
@@ -24,10 +25,13 @@ import 'installs.dart';
 import 'l10n.dart';
 import 'links.dart';
 import 'link.dart';
+import 'home.dart';
 import 'mailbox.dart';
 import 'me.dart';
 import 'messenger.dart';
 import 'moving.dart';
+import 'old_home.dart';
+import 'owner.dart';
 import 'phone_notifier.dart';
 import 'phone_place.dart';
 import 'releases.dart';
@@ -55,8 +59,13 @@ class AppModel {
   /// The identity file and the 12 words: moving to another phone.
   late final Moving moving;
 
-  /// The person's home and its owner.
+  /// The fetches from the person's home.
   late final Mailbox mailbox;
+
+  /// The person's home, the one they leave, and its owner.
+  late final Home home;
+  late final OldHome oldHome;
+  late final Owner owner;
 
   /// A node's install, which the search waits for.
   late final Installs installs = Installs(
@@ -110,20 +119,59 @@ class AppModel {
     messenger = Messenger(sodium, me, contacts, session, now);
     // First of the session's listeners, so that the card's node is kept
     // before anything else hears of the link.
+    session.addListener(_nodeAddress);
+    // The parts of the home in this order, each the session's listener as
+    // it is made: the fetches see the link first, the owner what Phones
+    // says, and the leave of an old home last.
     mailbox = Mailbox(
-      sodium: sodium,
       session: session,
       me: me,
-      contacts: contacts,
       messenger: messenger,
       now: now,
       mono: this.mono,
       wakeIn: (after) => unawaited(notifier.wakeIn(after)),
       guestHere: () => links.guestHere,
-      connect: (n) => links.connect(n),
       roundNow: () => links.roundNow(),
-      looking: () => links.lookingNow && !session.connected,
+      lookAt: () => links.lookAt(),
     );
+    owner = Owner(
+      sodium: sodium,
+      session: session,
+      me: me,
+      contacts: contacts,
+      messenger: messenger,
+      mailbox: mailbox,
+    );
+    oldHome = OldHome(
+      sodium: sodium,
+      session: session,
+      me: me,
+      messenger: messenger,
+      now: now,
+    );
+    home = Home(
+      session: session,
+      me: me,
+      contacts: contacts,
+      messenger: messenger,
+      mailbox: mailbox,
+      owner: owner,
+      oldHome: oldHome,
+      guestHere: () => links.guestHere,
+      connect: (n) => links.connect(n),
+    );
+    // What a fetch brings: the rounds of an old home are its leave's; of
+    // the rest, the rules and Check now hear first, then the home, which
+    // hands a command's answer to the owner.
+    messenger
+      ..summarised = (round, s) async {
+        if (oldHome.answered(round, s) case final left?) return left;
+        mailbox.answered(round, s);
+        await home.answered(round, s);
+      }
+      ..itemCame = (round, place, fresh) {
+        if (!oldHome.itemCame(round)) mailbox.itemCame(round, place, fresh);
+      };
     notifier.onWake(mailbox.woken);
     // Made before the links, so that the node's reboot is waited for
     // before the search hears its link ended.
@@ -175,6 +223,38 @@ class AppModel {
     );
   }
 
+  /// Keeps the node's address for the card, and the home's: none while
+  /// the node's Status says it has none (spec "Phone link", The payload).
+  void _nodeAddress() {
+    if (!session.connected) {
+      // The link ended: the card says when it was last up.
+      if (me.linked) unawaited(me.unlinked());
+      return;
+    }
+    if (session.status == null) return;
+    final a = session.address;
+    if (a == null) {
+      if (!me.linked || me.nodeAddress != null) {
+        unawaited(me.setNodeAddress(null));
+      }
+      return;
+    }
+    if (!me.linked || a.toString() != me.nodeAddress?.toString()) {
+      unawaited(me.setNodeAddress(a));
+    }
+    // The home is the node, not the spot: a fixed, awake node's address is
+    // its stored place, which moves only at boot or when it turns fixed,
+    // and the card and texts to the old one would miss it. A carried
+    // node's address is its live fix, which moves every second, and would
+    // change the card as often; a sleepy node's is its anchor's, which
+    // changes as it picks anchors. The changed card waits for the person to
+    // send it.
+    final s = session.status, n = session.node;
+    if (s == null || s.carried || s.sleepy) return;
+    final atHome = n != null && messenger.isHome(n.id);
+    if (atHome && a.toString() != me.home.toString()) unawaited(me.setHome(a));
+  }
+
   /// The check for a release, due a day after the last.
   Timer? _releaseCheck;
 
@@ -200,6 +280,8 @@ class AppModel {
   Listenable get changes => Listenable.merge([
     links,
     mailbox,
+    home,
+    owner,
     installs,
     session,
     contacts,
@@ -433,11 +515,15 @@ class AppModel {
 
   void dispose() {
     _releaseCheck?.cancel();
+    session.removeListener(_nodeAddress);
     for (final n in [session, me, installs, links]) {
       n.removeListener(_link);
     }
     links.removeListener(mailbox.fetchWhenDue);
     links.dispose();
+    home.dispose();
+    oldHome.dispose();
+    owner.dispose();
     mailbox.dispose();
     installs.dispose();
     updater.dispose();

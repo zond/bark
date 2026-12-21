@@ -237,7 +237,7 @@ void main() {
         old.me.setName('Ann');
         old.connectFake();
         async.flushMicrotasks();
-        old.mailbox.makeHome(old.session.address!);
+        old.home.makeHome(old.session.address!);
         async.elapse(const Duration(seconds: 2));
         expect(old.contacts.list, hasLength(1));
         expect(old.session.file.received, isNotEmpty);
