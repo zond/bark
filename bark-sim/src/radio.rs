@@ -69,6 +69,19 @@ pub(crate) enum Neighbour {
     Decode,
 }
 
+/// What a frame reaching a receiver meets there (`Sim::meets`).
+enum Meets {
+    /// The receiver cannot take it, and why.
+    Deaf(Deaf),
+    /// It is searching for a preamble: the frame takes the lock.
+    Free,
+    /// It holds a frame whose preamble is still on, weaker by the capture
+    /// threshold: the new one takes the lock from it.
+    Steals(Rx),
+    /// It holds a frame it keeps.
+    Held(Rx),
+}
+
 /// A packet's receiver-independent facts.
 #[derive(Clone, Copy)]
 pub(crate) struct Packet {
@@ -160,6 +173,40 @@ pub(crate) struct Rx {
     pub neighbour: Option<crate::radio::Neighbour>,
 }
 impl Rx {
+    /// A lock taken now to `a`, at its level `a.dbm` there, with the
+    /// detection of a duty-cycled receiver and the hazard budget drawn.
+    fn new(
+        a: &Arrival,
+        p: &Packet,
+        caught: Option<u64>,
+        budget: f64,
+        neighbour: Option<Neighbour>,
+        now: Instant,
+    ) -> Rx {
+        Rx {
+            key: a.key,
+            channel: a.channel,
+            dbm: a.dbm,
+            mw: a.mw,
+            preamble_end: p.preamble_end,
+            header_end: p.header_end,
+            end: a.end,
+            caught: caught.map(Instant::from_micros),
+            preamble_weight: p.preamble_weight,
+            max_i_mw: 0.0,
+            max_hurt_mw: 0.0,
+            max_i_how: LostHow::Other,
+            spent: 0.0,
+            budget,
+            since: now,
+            rate: 0.0,
+            cause: Loss::Noise,
+            threshold_ok: true,
+            rated_for: None,
+            neighbour,
+        }
+    }
+
     /// Sum the hazard up to `now`. Returns when the packet was lost, if it
     /// was.
     fn accrue(&mut self, now: Instant) -> Option<Instant> {
@@ -436,15 +483,9 @@ impl Sim {
                             wrong.push((b, r.mw, r.max_i_mw));
                         }
                     }
-                    if let (false, Some(at), Some((_, until))) = (truncated, r.caught, st.sniff) {
-                        // As for a frame received: the radio was busy with
-                        // it from the detection.
-                        let from = at.max(self.settle);
-                        if self.now > from {
-                            let m = &mut self.metrics.nodes[b as usize];
-                            m.sniff_rx_us += self.now.since(from).as_micros();
-                        }
-                        st.sniff = Some((self.now, until));
+                    if !truncated {
+                        // As for a frame received.
+                        self.sniff_received(b, r.caught);
                     }
                 } else if r.key == tx.key {
                     st.lock = Lock::Idle;
@@ -455,16 +496,7 @@ impl Sim {
                         if !r.threshold_ok {
                             self.metrics.disagreement(b, r.channel, true);
                         }
-                        if let (Some(at), Some((_, until))) = (r.caught, st.sniff) {
-                            // The radio received in full from the detection,
-                            // and its cycle starts again now.
-                            let from = at.max(self.settle);
-                            if self.now > from {
-                                let m = &mut self.metrics.nodes[b as usize];
-                                m.sniff_rx_us += self.now.since(from).as_micros();
-                            }
-                            st.sniff = Some((self.now, until));
-                        }
+                        self.sniff_received(b, r.caught);
                         // A bench build's driver drops it (`TableLink::deaf`).
                         if !self.links.deaf(tx.src, b) {
                             got.push((b, r.mw, r.max_i_mw));
@@ -583,6 +615,54 @@ impl Sim {
         }
     }
 
+    /// A frame whose preamble `b` detected at `caught`, receiving
+    /// duty-cycled, has ended: the radio received in full from the
+    /// detection, and its cycle starts again now.
+    fn sniff_received(&mut self, b: u32, caught: Option<Instant>) {
+        let st = &mut self.nodes[b as usize];
+        if let (Some(at), Some((_, until))) = (caught, st.sniff) {
+            st.sniff = Some((self.now, until));
+            let from = at.max(self.settle);
+            if self.now > from {
+                let m = &mut self.metrics.nodes[b as usize];
+                m.sniff_rx_us += self.now.since(from).as_micros();
+            }
+        }
+    }
+
+    /// What a frame `p` reaching `b` now at `dbm`, on the channel it
+    /// rests on or as strong as one there, meets at its receiver; and,
+    /// receiving duty-cycled, when it detects the preamble, if it does.
+    fn meets(&self, b: u32, dbm: f64, p: &Packet) -> (Meets, Option<Option<u64>>) {
+        let now = self.now;
+        let st = &self.nodes[b as usize];
+        // A duty-cycled receiver takes the packet only once a window has
+        // detected its preamble.
+        let caught = st
+            .sniffing_at(now)
+            .map(|t0| sniff::detects(t0.as_micros(), now.as_micros(), p.preamble_end.since(now)));
+        let meets = if caught == Some(None) {
+            Meets::Deaf(Deaf::Sniff)
+        } else if let Some(ex) = st.ex.as_ref().filter(|e| e.deaf) {
+            Meets::Deaf(ex.reason_at(now))
+        } else if now < st.listen_from {
+            Meets::Deaf(Deaf::Retune)
+        } else {
+            match st.lock {
+                Lock::Corrupt(_) => Meets::Deaf(Deaf::Corrupt),
+                Lock::Idle => Meets::Free,
+                // Stronger preamble during the locked one's: steal.
+                Lock::Rx(r)
+                    if now < r.preamble_end && dbm >= r.dbm + self.radio.capture_db - DB_EPS =>
+                {
+                    Meets::Steals(r)
+                }
+                Lock::Rx(r) => Meets::Held(r),
+            }
+        };
+        (meets, caught)
+    }
+
     /// Whether a node's signal passes from `a` to `b` as far as where they
     /// are goes: both in reach of the network, or both out of it in one
     /// group that stays together (`DarkGroup::together`).
@@ -596,7 +676,6 @@ impl Sim {
     /// network. `packet` is set for transmissions.
     pub(crate) fn arrive(&mut self, b: u32, a: Arrival, packet: Option<Packet>) {
         let now = self.now;
-        let cap = self.radio.capture_db;
         let harmless = self.radio.harmless_below_db;
         let st = &self.nodes[b as usize];
         if !st.alive || (packet.is_none() && !st.present) {
@@ -648,40 +727,27 @@ impl Sim {
                 }
                 _ => None,
             };
-            // A duty-cycled receiver takes the packet only once a window
-            // has detected its preamble.
-            let caught = st.sniffing_at(now).map(|t0| {
-                sniff::detects(t0.as_micros(), now.as_micros(), p.preamble_end.since(now))
-            });
-            let outcome = if caught == Some(None) {
-                Some(Outcome::Deaf(Deaf::Sniff))
-            } else if let Some(ex) = st.ex.as_ref().filter(|e| e.deaf) {
-                Some(Outcome::Deaf(ex.reason_at(now)))
-            } else if now < st.listen_from {
-                Some(Outcome::Deaf(Deaf::Retune))
-            } else {
-                match st.lock {
-                    Lock::Corrupt(_) => Some(Outcome::Deaf(Deaf::Corrupt)),
-                    Lock::Idle => {
-                        locked = true;
-                        None
+            let (meets, caught) = self.meets(b, a.dbm, &p);
+            let outcome = match meets {
+                Meets::Deaf(why) => Some(Outcome::Deaf(why)),
+                Meets::Free => {
+                    locked = true;
+                    None
+                }
+                Meets::Steals(r) => {
+                    if r.neighbour.is_some() {
+                        self.metrics.neighbour.broken += 1;
+                    } else {
+                        self.metrics.outcome(b, r.channel, Outcome::LostCapture);
+                        self.note_lost(r.key, b, Outcome::LostCapture);
                     }
-                    Lock::Rx(r) if now < r.preamble_end && a.dbm >= r.dbm + cap - DB_EPS => {
-                        // Stronger preamble during the locked one's: steal.
-                        if r.neighbour.is_some() {
-                            self.metrics.neighbour.broken += 1;
-                        } else {
-                            self.metrics.outcome(b, r.channel, Outcome::LostCapture);
-                            self.note_lost(r.key, b, Outcome::LostCapture);
-                        }
-                        locked = true;
-                        None
-                    }
-                    Lock::Rx(r) => {
-                        lost_on = Some(r.key);
-                        self.metrics.neighbour.wanted_lost += u64::from(r.neighbour.is_some());
-                        Some(Outcome::LostCapture)
-                    }
+                    locked = true;
+                    None
+                }
+                Meets::Held(r) => {
+                    lost_on = Some(r.key);
+                    self.metrics.neighbour.wanted_lost += u64::from(r.neighbour.is_some());
+                    Some(Outcome::LostCapture)
                 }
             };
             if let Some(o) = outcome {
@@ -709,32 +775,11 @@ impl Sim {
                 }
             }
             if locked {
-                let st = &mut self.nodes[b as usize];
                 // Exponential of mean 1; 1 - u is in (0, 1], so the log
                 // is finite.
                 let budget = -(1.0 - uniform_at(p.luck, p.nth, u64::from(b))).ln();
-                st.lock = Lock::Rx(Rx {
-                    key: a.key,
-                    channel: a.channel,
-                    dbm: a.dbm,
-                    mw: a.mw,
-                    preamble_end: p.preamble_end,
-                    header_end: p.header_end,
-                    end: a.end,
-                    caught: caught.flatten().map(Instant::from_micros),
-                    preamble_weight: p.preamble_weight,
-                    max_i_mw: 0.0,
-                    max_hurt_mw: 0.0,
-                    max_i_how: LostHow::Other,
-                    spent: 0.0,
-                    budget,
-                    since: now,
-                    rate: 0.0,
-                    cause: Loss::Noise,
-                    threshold_ok: true,
-                    rated_for: None,
-                    neighbour: None,
-                });
+                let rx = Rx::new(&a, &p, caught.flatten(), budget, None, now);
+                self.nodes[b as usize].lock = Lock::Rx(rx);
             }
         }
         if let (Some(p), 1 | 2, true) = (packet, offset, self.radio.neighbour_lock) {
@@ -768,18 +813,10 @@ impl Sim {
         if level < self.sens_at(b, rest.index()) {
             return;
         }
-        let caught = st
-            .sniffing_at(now)
-            .map(|t0| sniff::detects(t0.as_micros(), now.as_micros(), p.preamble_end.since(now)));
-        let deaf = st.ex.as_ref().is_some_and(|e| e.deaf) || now < st.listen_from;
-        if caught == Some(None) || deaf {
-            return;
-        }
-        match st.lock {
-            Lock::Idle => {}
-            Lock::Rx(r)
-                if now < r.preamble_end && level >= r.dbm + self.radio.capture_db - DB_EPS =>
-            {
+        let (meets, caught) = self.meets(b, level, &p);
+        match meets {
+            Meets::Free => {}
+            Meets::Steals(r) => {
                 if r.neighbour.is_some() {
                     self.metrics.neighbour.broken += 1;
                 } else {
@@ -788,7 +825,7 @@ impl Sim {
                     self.metrics.neighbour.wanted_lost += 1;
                 }
             }
-            _ => return,
+            Meets::Deaf(_) | Meets::Held(_) => return,
         }
         let draw = |k: u64| uniform_at(p.luck, p.nth, (k << 32) | u64::from(b));
         let fate = if draw(1) < self.radio.neighbour_header_fail {
@@ -799,28 +836,14 @@ impl Sim {
             Neighbour::Corrupt
         };
         self.metrics.neighbour.locks += 1;
-        self.nodes[b as usize].lock = Lock::Rx(Rx {
-            key: a.key,
-            channel: a.channel,
+        // As strong as a frame on its own channel weaker by the rejection.
+        let seen = Arrival {
             dbm: level,
             mw: phy::mw(level),
-            preamble_end: p.preamble_end,
-            header_end: p.header_end,
-            end: a.end,
-            caught: caught.flatten().map(Instant::from_micros),
-            preamble_weight: p.preamble_weight,
-            max_i_mw: 0.0,
-            max_hurt_mw: 0.0,
-            max_i_how: LostHow::Other,
-            spent: 0.0,
-            budget: f64::INFINITY,
-            since: now,
-            rate: 0.0,
-            cause: Loss::Noise,
-            threshold_ok: true,
-            rated_for: None,
-            neighbour: Some(fate),
-        });
+            ..a
+        };
+        let rx = Rx::new(&seen, &p, caught.flatten(), f64::INFINITY, Some(fate), now);
+        self.nodes[b as usize].lock = Lock::Rx(rx);
     }
 
     /// Whether `b` hears what is on channel `c`: it rests within two
