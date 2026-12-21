@@ -54,7 +54,7 @@ do = "say"
 command = "reboot"
 
 # The home: the last stored before the reboot is the one read at boot
-# (bark-fw/src/node.rs, `stored`).
+# (bark-fw/src/node/boot.rs, `stored`).
 [[pass]]
 boards = ["A", "B", "C"]
 kept = { before = '^(?:store Stored|stored Some\(Stored) \{ home: Channel\((?P<v>\d+)\)', after = '^stored Some\(Stored \{ home: Channel\((?P<v>\d+)\)' }

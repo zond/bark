@@ -29,7 +29,7 @@ place_m = 50.0
 name = "D"
 place_m = 150.0
 
-# The relays heard in the first rotation (bark-fw/src/node.rs,
+# The relays heard in the first rotation (bark-fw/src/node/app.rs,
 # AppEvent::Boot), or by a board that kept its tables, when its fast boot
 # ends (roadmap D73). The runner starts every board within a minute, inside
 # the first's rotation. No line says how many neighbours a board holds

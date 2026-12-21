@@ -249,7 +249,7 @@ within_s = 6.3
 
 
 class Forged(unittest.TestCase):
-    """A8 on a run made here, its lines as bark-fw/src/update/mesh.rs
+    """A8 on a run made here, its lines as bark-fw/src/update/mesh/
     writes them: A and B refuse C's image at its proof."""
 
     IDS = {"A": A, "B": "25f161d73112", "C": C, "D": "275c1ab9bac7"}

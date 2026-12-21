@@ -74,7 +74,7 @@ async fn kept_for_mesh() {
     TRIAL.kept_for_mesh.wait().await
 }
 
-/// The core heard another node (`node.rs`).
+/// The core heard another node (`node/app.rs`).
 pub fn heard() {
     TRIAL.heard.signal(());
 }

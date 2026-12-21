@@ -1,5 +1,5 @@
 //! What the node learnt while it booted, kept for one `boot:` line in its
-//! first 10 s report (`node.rs`). The lines logged at boot reach the host
+//! first 10 s report (`node/report.rs`). The lines logged at boot reach the host
 //! only if it holds the serial port open by then, which a host that
 //! reopens the port after a flash misses by seconds; the report comes
 //! after.

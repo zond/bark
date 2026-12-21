@@ -16,10 +16,14 @@ duration_s = 900.0
 name = "A"
 place_m = 0.0
 
+# Fresh, its store erased in the setup: an anchor kept from an earlier
+# run, a board that is silent in this one, would have it listen for that
+# board and send its text before A has heard it beat (2026-12-21).
 [[boards]]
 name = "S"
 place_m = 0.0
 env = { BARK_ON_BATTERY = "1" }
+fresh = true
 
 [[actions]]
 at_s = 300.0

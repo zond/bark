@@ -99,9 +99,18 @@ The bench's whole round is run again before the next release.
    that fetch past the one sender (`Mailbox.fetchHereOrNext`,
    `Mailbox.ask` with a link up), which may queue a second fetch beside
    one not yet taken, where the specification allows one.
-4. `bark-fw/src/node.rs` (W2) and `update/mesh.rs` (W6).
-5. `bark-app-layer/src/mailbox.rs` by job, one owner of a person's
-   state (A3, A4).
+4. Done 2026-12-21: `bark-fw/src/node/` (the loop, `app.rs`,
+   `shown.rs`, `boot.rs`, `report.rs`; W2) and `update/mesh/` (what the
+   tasks share, `radio.rs`, `served.rs`, `pass.rs`; W6): pure moves,
+   the image the same size with the same symbols.
+5. `bark-app-layer`'s mailbox. Done 2026-12-21 (A3): `mailbox/` with
+   the ring's store a type of its own (`store.rs`, which knows nothing
+   of people), the rounds (`rounds.rs`) and the reading (`reading.rs`)
+   on it. Left (A4), one owner of a person's state: it reaches the
+   firmware, whose records are behind a lock that masks interrupts,
+   and needs the records to say when one changed, since a round is
+   forgotten at the change, not when next used. A piece of work of its
+   own, after the release.
 6. The driver's receiver as a type of its own (V1).
 7. The simulator: a node as one struct (X2), the receive logic once
    (X4), and the model's gaps a reader listed on 2026-12-20: when the

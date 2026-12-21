@@ -127,7 +127,7 @@ the delivery queue included (roadmap D71); sizes: `core-interface.md`,
 Memory; `bark-image/src/layout.rs`. Every board also holds the mailbox
 ([mailbox](phone-link.md#mailbox)): an index of its ring's 1 024 slots, and for each of
 its eight records' rounds the number of the item at each of 32 places,
-8 × 32 × 3 bytes = 768 bytes (`bark-app-layer/src/mailbox.rs`,
+8 × 32 × 3 bytes = 768 bytes (`bark-app-layer/src/mailbox/rounds.rs`,
 `PLACES_RAM`); the Notices list of each paired record and of the
 guests ([sending](phone-link.md#sending), Notices), 240 bytes each:
 2 176 bytes for the lists, 241 for the value as served and 160 for its

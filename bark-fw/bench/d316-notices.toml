@@ -9,7 +9,6 @@
 
 about = "a text from A to C through B; its arrived notice back at A"
 duration_s = 420.0
-waits_for = ["D316's protocol: notices begun, passed and told (bark-proto)"]
 
 [[boards]]
 name = "A"

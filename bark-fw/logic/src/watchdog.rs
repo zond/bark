@@ -57,7 +57,7 @@ pub const fn written_us(bytes: u32, sectors: u32) -> u64 {
 }
 
 /// The longest the node's reboot into a new image takes, its loop's last
-/// stretch (`node.rs`, `reboot_into`): what the core holds written to its
+/// stretch (`node/mod.rs`, `reboot_into`): what the core holds written to its
 /// region, the phones' links ended within `supervision_us`, and the
 /// tables written to theirs, each at the flash's maximum times. The
 /// tables' wait for a running search of the clock chip ends at most
