@@ -20,6 +20,7 @@
 extern crate std;
 
 pub mod gnss;
+mod receiver;
 pub mod record;
 pub mod sx1262;
 pub mod tcxo;
@@ -40,6 +41,7 @@ use bark_proto::{
     Position, SkipCause, Stored, Trace, UpdateStore, MAX_FRAME,
 };
 use embassy_futures::select::{select3, Either3};
+use receiver::{How, Reading, Receiver};
 
 /// Airtime of the longest frame with the long preamble: the longest a check
 /// may be held for a reception in progress (`docs/core-interface.md`,
@@ -476,14 +478,6 @@ impl BusyRun {
     }
 }
 
-/// A reading of a channel and when it was read.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-struct Reading {
-    channel: Channel,
-    dbm: i16,
-    at: Instant,
-}
-
 /// What a step does that its transmission does not wait for: a trace
 /// line, a word to the application or what it keeps, none of which the
 /// transmission reads (`docs/core-interface.md`, "Radio", rule 11). The
@@ -580,30 +574,8 @@ pub struct Driver<C, R, K, A> {
     stuck_until: Option<Instant>,
     /// When a stuck wakeup was last logged.
     stuck_logged: Option<Instant>,
-    /// Where the core wants the radio to listen.
-    resting: Option<Channel>,
-    /// Until when the core lets the radio receive duty-cycled
-    /// (`Action::Sniff`).
-    sniff_until: Option<Instant>,
-    /// Where the radio listens; `None` during an excursion and after a
-    /// failure, until the next step puts it back.
-    listening: Option<Channel>,
-    /// The radio receives duty-cycled on `listening`.
-    sniffing: bool,
-    /// When a packet began on `listening` that has not yet ended.
-    receiving: Option<Instant>,
-    /// A reception failed where the radio listens, so its receiver is
-    /// started again (`docs/core-interface.md`, "Radio", rule 12).
-    restart: bool,
-    /// Where and when the receiver last started, as far as the driver
-    /// knows.
-    started: Option<(Channel, Instant)>,
-    /// When the reading of the receiver's last start falls due,
-    /// [`RSSI_DWELL`] after it; `None` once taken or once the radio left.
-    keep_at: Option<Instant>,
-    /// The latest reading taken [`RSSI_DWELL`] after a start, not yet
-    /// handed to the core.
-    kept: Option<Reading>,
+    /// Where the receiver is and what it is doing.
+    receiver: Receiver,
     /// The excursion the core asked for and is waiting on.
     excursion: Option<Action>,
     /// The `now` at which the core asked for it.
@@ -639,15 +611,7 @@ impl<C: WithBattery, R: Radio, K: Clock, A: Host> Driver<C, R, K, A> {
             empty_logged: None,
             stuck_until: None,
             stuck_logged: None,
-            resting: None,
-            sniff_until: None,
-            listening: None,
-            sniffing: false,
-            restart: false,
-            receiving: None,
-            started: None,
-            keep_at: None,
-            kept: None,
+            receiver: Receiver::default(),
             excursion: None,
             asked: Instant::ZERO,
             held_since: None,
@@ -672,7 +636,7 @@ impl<C: WithBattery, R: Radio, K: Clock, A: Host> Driver<C, R, K, A> {
     /// The radio, for the node's own use between steps. The driver takes
     /// it as having left its channel, and listens again at its next step.
     pub fn radio_mut(&mut self) -> &mut R {
-        self.deaf();
+        self.receiver.left();
         &mut self.radio
     }
 
@@ -719,7 +683,7 @@ impl<C: WithBattery, R: Radio, K: Clock, A: Host> Driver<C, R, K, A> {
         self.listen_resting().await?;
         let now = self.clock.now();
         if let Some(action) = self.excursion {
-            if !self.awaits_keep(&action, now) && !self.holds(&action, now) {
+            if !self.receiver.awaits_reading(&action, now) && !self.holds(&action, now) {
                 self.excursion = None;
                 self.held_since = None;
                 let done = self.perform(action).await;
@@ -741,9 +705,13 @@ impl<C: WithBattery, R: Radio, K: Clock, A: Host> Driver<C, R, K, A> {
         let wake = self.core.next_wakeup();
         let wake_at = wake.map(|w| self.stuck_until.map_or(w, |t| w.max(t)));
         let hold_end = self.held_since.map(|t| t + MAX_AIRTIME);
+        let rx = &self.receiver;
         let deadline = earlier(
-            earlier(earlier(wake_at, hold_end), self.radio_due()),
-            earlier(earlier(self.battery_at, self.keep_at), Some(now + MAX_WAIT)),
+            earlier(earlier(wake_at, hold_end), rx.due(self.excursion.is_none())),
+            earlier(
+                earlier(self.battery_at, rx.reading_due()),
+                Some(now + MAX_WAIT),
+            ),
         );
         let clock = &self.clock;
         let timer = async {
@@ -766,7 +734,7 @@ impl<C: WithBattery, R: Radio, K: Clock, A: Host> Driver<C, R, K, A> {
         self.app_empty = false;
 
         let start = self.clock.now();
-        let listening = self.listening;
+        let listening = self.receiver.listening();
         let result = match woke {
             // Late is allowed, early is not (`docs/core-interface.md`,
             // "Time").
@@ -791,7 +759,7 @@ impl<C: WithBattery, R: Radio, K: Clock, A: Host> Driver<C, R, K, A> {
                 Ok(())
             }
         };
-        if listening.is_some() && self.listening == listening {
+        if listening.is_some() && self.receiver.listening() == listening {
             let away = self.clock.now().since(start);
             self.stats.longest_away = self.stats.longest_away.max(away);
         }
@@ -824,12 +792,7 @@ impl<C: WithBattery, R: Radio, K: Clock, A: Host> Driver<C, R, K, A> {
     /// (spec "Busy estimate"), for at most one longest frame
     /// (`docs/core-interface.md`, "Radio", rule 8).
     fn holds(&mut self, action: &Action, now: Instant) -> bool {
-        let leaves = match action {
-            Action::Lbt(_) => true,
-            Action::Rssi(c) => self.kept_for(*c, now).is_none(),
-            _ => false,
-        };
-        if !leaves || self.receiving.is_none() {
+        if !self.receiver.would_cut(action, now) {
             return false;
         }
         let stats = &mut self.stats;
@@ -840,43 +803,14 @@ impl<C: WithBattery, R: Radio, K: Clock, A: Host> Driver<C, R, K, A> {
         now < since + MAX_AIRTIME
     }
 
-    /// Whether `action` is a reading that waits for the one the receiver's
-    /// start is about to give, rather than start the receiver again.
-    fn awaits_keep(&self, action: &Action, now: Instant) -> bool {
-        let Action::Rssi(c) = *action else {
-            return false;
-        };
-        self.keep_at.is_some()
-            && self.started.is_some_and(|(s, _)| s == c)
-            && self.kept_for(c, now).is_none()
-    }
-
-    /// The reading kept for `c` that a reading of it now is given: while
-    /// the radio listens there, not duty-cycled, as a duty-cycled one
-    /// keeps none, and for at most [`KEPT_FOR`].
-    fn kept_for(&self, c: Channel, now: Instant) -> Option<Reading> {
-        let listens = self.listening == Some(c) && !self.sniffing;
-        self.kept
-            .filter(|k| listens && k.channel == c && now.since(k.at) < KEPT_FOR)
-    }
-
-    /// Take the reading of the receiver's last start if it is due. Not
-    /// inside a packet, which the reading would take for the channel's
-    /// level: the reading before stands.
+    /// Take the reading of the receiver's last start if it is due.
     async fn keep(&mut self, now: Instant) -> Result<(), R::Error> {
-        if self.keep_at.is_none_or(|t| now < t) {
-            return Ok(());
-        }
-        self.keep_at = None;
-        let Some((channel, _)) = self.started else {
+        let Some(channel) = self.receiver.reading_to_take(now) else {
             return Ok(());
         };
-        if self.receiving.is_some() {
-            return Ok(());
-        }
         match self.radio.rssi().await {
             Ok(dbm) => {
-                self.kept = Some(Reading {
+                self.receiver.keep(Reading {
                     channel,
                     dbm,
                     at: now,
@@ -898,19 +832,11 @@ impl<C: WithBattery, R: Radio, K: Clock, A: Host> Driver<C, R, K, A> {
         };
         if heard == Heard::Started {
             let now = self.clock.now();
-            self.receiving.get_or_insert(now);
+            self.receiver.packet_began(now);
             return Ok(());
         }
-        self.receiving = None;
-        if self.sniffing {
-            // A packet, or a failed one, ends duty-cycled receive, and
-            // after anything else the radio may have been woken out of
-            // it; the next `listen_resting` starts it again.
-            self.listening = None;
-            self.sniffing = false;
-        } else if matches!(heard, Heard::Failed(_)) {
-            self.restart = true;
-        }
+        self.receiver
+            .packet_ended(matches!(heard, Heard::Failed(_)));
         match heard {
             Heard::Started | Heard::Nothing => {}
             Heard::Failed(why) => {
@@ -1176,19 +1102,15 @@ impl<C: WithBattery, R: Radio, K: Clock, A: Host> Driver<C, R, K, A> {
         // From here, so that the time the radio took to read a frame
         // before is not counted as the core's.
         let began = self.clock.now();
-        let mut resting = self.resting;
         let mut excursion = self.excursion;
         let mut asked = self.asked;
-        let mut sniff = self.sniff_until;
         let mut search = self.search_until;
         let mut skipped = 0u16;
         let app = &mut self.app;
         let later = &mut self.later;
+        let receiver = &mut self.receiver;
         told(&mut self.core, now, &mut |action| match action {
-            Action::Listen(c) => {
-                resting = Some(c);
-                sniff = None;
-            }
+            Action::Listen(c) => receiver.rest_on(c),
             Action::Lbt(_) | Action::Rssi(_) | Action::Transmit(_) | Action::Serve(_) => {
                 assert!(
                     excursion.is_none(),
@@ -1196,9 +1118,9 @@ impl<C: WithBattery, R: Radio, K: Clock, A: Host> Driver<C, R, K, A> {
                 );
                 excursion = Some(action);
                 asked = now;
-                sniff = None;
+                receiver.excursion_asked();
             }
-            Action::Sniff(until) => sniff = Some(until).filter(|&t| t > now),
+            Action::Sniff(until) => receiver.let_sniff(until, now),
             Action::App(e) => later.hold(Later::App(e), app),
             Action::Store(s) => later.hold(Later::Store(s), app),
             Action::Locate(until) => search = Some(until).filter(|&t| t > now),
@@ -1223,10 +1145,8 @@ impl<C: WithBattery, R: Radio, K: Clock, A: Host> Driver<C, R, K, A> {
         let took = self.clock.now().since(began);
         self.stats.events += 1;
         self.stats.longest_handle = self.stats.longest_handle.max(took);
-        self.resting = resting;
         self.excursion = excursion;
         self.asked = asked;
-        self.sniff_until = sniff;
         self.search_until = search;
         if !matches!(excursion, Some(Action::Transmit(_) | Action::Serve(_))) {
             self.later.done(&mut self.app);
@@ -1255,7 +1175,7 @@ impl<C: WithBattery, R: Radio, K: Clock, A: Host> Driver<C, R, K, A> {
         );
         self.stats.recoveries += 1;
         self.radio.recover();
-        self.deaf();
+        self.receiver.left();
     }
 
     /// Carry out an excursion and return its completion event. A radio
@@ -1267,7 +1187,7 @@ impl<C: WithBattery, R: Radio, K: Clock, A: Host> Driver<C, R, K, A> {
         let mut sent = None;
         let done = match action {
             Action::Lbt(channel) => {
-                self.deaf();
+                self.receiver.left();
                 let (busy, dbm) = match self.radio.lbt(channel).await {
                     Ok(result) => result,
                     Err(e) => {
@@ -1283,17 +1203,10 @@ impl<C: WithBattery, R: Radio, K: Clock, A: Host> Driver<C, R, K, A> {
             // whatever the channel's (roadmap D225).
             Action::Rssi(channel) => {
                 let now = self.clock.now();
-                let dbm = match self.kept_for(channel, now) {
-                    Some(k) => {
-                        self.kept = None;
-                        let running = self
-                            .started
-                            .filter(|&(s, _)| s == channel)
-                            .map(|(_, t)| now.since(t));
-                        let age = now.since(k.at);
-                        let kept = Kept { age, running };
-                        self.radio.handed(channel, k.dbm, Some(kept)).await;
-                        k.dbm
+                let dbm = match self.receiver.hand_kept(channel, now) {
+                    Some((dbm, kept)) => {
+                        self.radio.handed(channel, dbm, Some(kept)).await;
+                        dbm
                     }
                     None => {
                         let dbm = self.read_afresh(channel).await;
@@ -1357,7 +1270,7 @@ impl<C: WithBattery, R: Radio, K: Clock, A: Host> Driver<C, R, K, A> {
     /// Send `frame`: when the radio was asked to, and how long it took to
     /// start and to end, if it went.
     async fn transmit(&mut self, frame: &Frame) -> Option<(Instant, TxTiming)> {
-        self.deaf();
+        self.receiver.left();
         let called = self.clock.now();
         match self.radio.transmit(frame, self.tx_dbm).await {
             Ok(t) => Some((called, t)),
@@ -1370,14 +1283,13 @@ impl<C: WithBattery, R: Radio, K: Clock, A: Host> Driver<C, R, K, A> {
 
     /// Start the receiver on `channel` and read it a dwell later.
     async fn read_afresh(&mut self, channel: Channel) -> i16 {
-        self.deaf();
+        self.receiver.left();
         if let Err(e) = self.radio.listen_afresh(channel).await {
             self.failed(e);
             return FAILED_RSSI_DBM;
         }
         let start = self.clock.now();
-        self.listening = Some(channel);
-        self.started = Some((channel, start));
+        self.receiver.started_for_reading(channel, start);
         self.clock.at(start + RSSI_DWELL).await;
         match self.radio.rssi().await {
             Ok(dbm) => dbm,
@@ -1388,72 +1300,30 @@ impl<C: WithBattery, R: Radio, K: Clock, A: Host> Driver<C, R, K, A> {
         }
     }
 
-    /// Put the radio where the core wants it: on the resting channel,
-    /// duty-cycled until the sniff's end, else listening. Not while an
-    /// excursion waits: it would only delay it, and the excursion ends here.
+    /// Put the radio where the core wants it ([`Receiver::start_needed`]). Not
+    /// while an excursion waits: it would only delay it, and the excursion
+    /// ends here.
     async fn listen_resting(&mut self) -> Result<(), R::Error> {
         let now = self.clock.now();
-        if self.sniff_until.is_some_and(|t| t <= now) {
-            self.sniff_until = None;
-        }
-        let Some(c) = self.resting.filter(|_| self.excursion.is_none()) else {
+        let free = self.excursion.is_none();
+        let Some(start) = self.receiver.start_needed(now, free) else {
             return Ok(());
         };
-        let sniff = self.sniff_until.is_some();
-        if self.listening == Some(c) {
-            // A switch waits for a packet under way, as a check does
-            // (`docs/core-interface.md`, "Radio", rule 8), for at most one
-            // longest frame. One that outlasts that has failed unreported.
-            let arriving = self.receiving.is_some_and(|t| now < t + MAX_AIRTIME);
-            self.restart |= self.receiving.is_some() && !arriving;
-            if (self.sniffing == sniff || arriving) && !self.restart {
-                return Ok(());
-            }
-        }
-        let result = match (sniff, self.restart) {
-            (true, _) => self.radio.sniff(c).await.map(|()| true),
-            (false, true) => self.radio.listen_afresh(c).await.map(|()| true),
-            (false, false) => self.radio.listen(c).await,
+        let c = start.channel;
+        let result = match start.how {
+            How::Sniff => self.radio.sniff(c).await.map(|()| true),
+            How::Afresh => self.radio.listen_afresh(c).await.map(|()| true),
+            How::Listen => self.radio.listen(c).await,
         };
-        self.restart = false;
         match result {
-            Ok(started) => {
-                self.listening = Some(c);
-                self.sniffing = sniff;
-                self.receiving = None;
-                self.stats.sniffs += u32::from(sniff);
-                if started {
-                    let now = self.clock.now();
-                    self.started = Some((c, now));
-                    // A duty-cycled radio reads no RSSI.
-                    self.keep_at = (!sniff).then_some(now + RSSI_DWELL);
-                }
+            Ok(began) => {
+                self.stats.sniffs += u32::from(start.how == How::Sniff);
+                let began = began.then(|| self.clock.now());
+                self.receiver.started(start, began);
                 Ok(())
             }
             Err(e) => Err(self.failed(e)),
         }
-    }
-
-    /// When the radio's setting next changes without the core: the end of
-    /// the sniff, or of the longest packet, which holds the sniff's end back
-    /// and after which the receiver starts again.
-    fn radio_due(&self) -> Option<Instant> {
-        if self.resting.is_none() || self.excursion.is_some() {
-            return None;
-        }
-        match self.receiving {
-            Some(t) => Some(t + MAX_AIRTIME),
-            None => self.sniff_until,
-        }
-    }
-
-    /// The radio has left its channel.
-    fn deaf(&mut self) {
-        self.listening = None;
-        self.sniffing = false;
-        self.receiving = None;
-        self.restart = false;
-        self.keep_at = None;
     }
 
     /// Note a radio failure; the radio's state is unknown, so it is set
@@ -1461,7 +1331,7 @@ impl<C: WithBattery, R: Radio, K: Clock, A: Host> Driver<C, R, K, A> {
     fn failed(&mut self, e: R::Error) -> R::Error {
         log::warn!("radio: {}", e);
         self.stats.radio_errors += 1;
-        self.deaf();
+        self.receiver.left();
         e
     }
 }
