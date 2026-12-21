@@ -84,7 +84,7 @@ impl Sim {
             if !self.nodes[i].alive || r.booting() {
                 continue;
             }
-            let l = r.load(self.clocks[i].local(self.now));
+            let l = r.load(self.nodes[i].clock.local(self.now));
             self.metrics.nodes[i]
                 .load
                 .get_or_insert_with(Default::default)
@@ -169,8 +169,8 @@ impl Sim {
         };
         let t = self.now.as_micros() / 1_000_000;
         for (i, r) in self.relays[..self.relays() as usize].iter().enumerate() {
-            let l = r.load(self.clocks[i].local(self.now));
-            let rec = r.records(self.clocks[i].local(self.now));
+            let l = r.load(self.nodes[i].clock.local(self.now));
+            let rec = r.records(self.nodes[i].clock.local(self.now));
             let m = serde_json::to_string(&self.metrics.nodes[i]).expect("serialisable");
             s.push_str(&format!(
                 "{{\"t\":{t},\"n\":{i},\"alive\":{},\"booting\":{},\"home\":{},\"busy\":{:.5},\"busy_min\":{:.5},\"bucket_us\":{},\"sq\":{},\"dq\":{},\"lv\":{},\"nb\":{},\"hp\":{},\"wt\":{},\"rt\":{},\"rc\":{},\"rb\":{},\"rec\":{},\"rec_idle_s\":{},\"m\":{m}}}\n",

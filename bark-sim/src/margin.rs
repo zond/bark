@@ -133,13 +133,13 @@ impl Sim {
         );
         let floor_src = sender.busy().noise_floor_dbm(sender.home());
         let src_home = sender.home();
-        let plane = LocalPlane::new(self.origin.position(self.xy[src as usize]));
-        let here = plane.point(self.origin.position(self.xy[src as usize]));
+        let plane = LocalPlane::new(self.origin.position(self.nodes[src as usize].xy));
+        let here = plane.point(self.origin.position(self.nodes[src as usize].xy));
         let target = plane.point(d.dst_pos);
         let d_src = here.distance_m(target);
         let entry = sender.neighbours().find(|n| n.id == d.dst_hop).copied();
         let d_dst = plane
-            .point(self.origin.position(self.xy[dst as usize]))
+            .point(self.origin.position(self.nodes[dst as usize].xy))
             .distance_m(target);
         let now = self.now;
         let params = NeighbourParams::from_config(sender.config());
@@ -253,7 +253,7 @@ impl Sim {
     fn link_now(&mut self, src: u32, rx: u32, channel: Channel) -> Option<(f64, f64)> {
         if let Some(w) = &self.walks {
             if w.walks(src) || w.walks(rx) {
-                return w.link_now(src, rx, channel, self.now, &self.xy, &self.sites);
+                return w.link_now(src, rx, channel, self.now);
             }
         }
         let l = *self.links.get(src, rx)?;

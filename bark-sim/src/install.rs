@@ -343,7 +343,7 @@ impl Sim {
     /// run, a battery is taken to allow it.
     fn swap_allowed(&self, node: u32) -> bool {
         let mv = self.millivolts(node).unwrap_or(u16::MAX);
-        BatteryLevels::DESIGN.swap_allowed(self.external[node as usize], mv)
+        BatteryLevels::DESIGN.swap_allowed(self.nodes[node as usize].power.external, mv)
     }
 
     /// The firmware's step for a staged image (`bark-fw/src/node.rs`): tell
@@ -390,7 +390,7 @@ impl Sim {
     /// Keep what the core holds and go off the air for the swap.
     fn install_reboot(&mut self, node: u32) {
         let i = node as usize;
-        let local = self.clocks[i].local(self.now);
+        let local = self.nodes[i].clock.local(self.now);
         let slots: Vec<[u8; SLOT_LEN]> = slots(self.relays[i].held(local)).collect();
         let core = &self.relays[i];
         let (written, counts) = written_tables(core, local);
@@ -450,7 +450,7 @@ impl Sim {
         m.phase[i] = Phase::Running;
         let row = m.row[i].take().expect("staged");
         m.rows[row].back = Some(self.now);
-        self.booted_at[i] = self.now;
+        self.nodes[i].power.booted_at = self.now;
         let st = &mut self.nodes[i];
         st.alive = true;
         // A stream apart from the restarts', as a board's hardware
@@ -462,7 +462,7 @@ impl Sim {
         // (spec "Heartbeat").
         let config = Config {
             node: NodeFacts {
-                stored: self.stored[i].map(|s| s.core),
+                stored: self.nodes[i].power.stored.map(|s| s.core),
                 version: image.map_or(r.config().node.version, |im| im.version),
                 own_reboot: true,
                 ..r.config().node
@@ -472,7 +472,7 @@ impl Sim {
         *r = Node::new(config, seed);
         self.battery_boots(node);
         let r = &mut self.relays[i];
-        let local = self.clocks[i].local(self.now);
+        let local = self.nodes[i].clock.local(self.now);
         let m = self.install.as_mut().expect("installs");
         r.set_bucket(m.bucket[i], local);
         self.give_back(node);
@@ -489,7 +489,7 @@ impl Sim {
     /// and the messages it kept.
     fn give_back(&mut self, node: u32) {
         let i = node as usize;
-        let local = self.clocks[i].local(self.now);
+        let local = self.nodes[i].clock.local(self.now);
         let m = self.install.as_mut().expect("installs");
         let r = &mut self.relays[i];
         let (taken, slot) = m.taken[i];
@@ -555,7 +555,7 @@ impl Sim {
     /// "Heartbeat", first slot).
     fn first_slot_kept(&mut self, node: u32) {
         let i = node as usize;
-        let local = self.clocks[i].local(self.now);
+        let local = self.nodes[i].clock.local(self.now);
         let r = &self.relays[i];
         let m = self.install.as_mut().expect("installs");
         let (Some((due, on)), (_, Some(_))) = (m.schedule[i], m.taken[i]) else {
@@ -800,7 +800,7 @@ mod tests {
         sim.install_reboot(0);
         let back = sim.now + Duration::from_micros(SWAP_US + READING_MOST_US);
         sim.run_until(back);
-        let local = sim.clocks[0].local(sim.now);
+        let local = sim.nodes[0].clock.local(sim.now);
         let held: Vec<_> = sim.relays[0].held(local).map(|m| m.at).collect();
         let traffic = crate::traffic::TRAFFIC.tag();
         assert_eq!(held, [HeldAt::Own { tag: traffic }]);
@@ -842,13 +842,13 @@ mod tests {
         // Switched on, as at its first event.
         sim.nodes[0].alive = true;
         sim.stage(0, None);
-        let local = sim.clocks[0].local(sim.now);
+        let local = sim.nodes[0].clock.local(sim.now);
         let spent = bark_proto::tables::budget::DEPTH.as_micros() as i64 / 3;
         sim.relays[0].set_bucket(spent, local);
         sim.install_reboot(0);
         sim.now += Duration::from_micros(SWAP_US);
         sim.swapped(0);
-        let local = sim.clocks[0].local(sim.now);
+        let local = sim.nodes[0].clock.local(sim.now);
         assert_eq!(sim.relays[0].bucket(local), spent);
     }
 }

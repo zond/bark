@@ -106,6 +106,10 @@ pub(crate) struct Walks {
     slack: f64,
     /// Static nodes by site, gridded.
     classes: [Class; 3],
+    /// Where each node is placed, and its site: where those that do not
+    /// walk stay.
+    xy: Vec<Xy>,
+    site: Vec<Site>,
     /// Walkers stopped and walking, gridded where they were when the grids
     /// were built, and when.
     moving: [(Option<Grid>, Vec<u32>); 2],
@@ -257,6 +261,8 @@ impl Walks {
             shadow_seed: stream_seed(seed, Purpose::Shadowing, 1),
             fade_seed: stream_seed(seed, Purpose::Fading, 1),
             classes,
+            xy: xy.to_vec(),
+            site: site.to_vec(),
             moving: [(None, Vec::new()), (None, Vec::new())],
             built: None,
             stays: vec![None; walkers.len()],
@@ -379,15 +385,13 @@ impl Walks {
         rx: u32,
         channel: Channel,
         now: Instant,
-        xy: &[Xy],
-        site: &[Site],
     ) -> Option<(f64, f64)> {
         if !self.walks(src) && !self.walks(rx) {
             return None;
         }
         let place = |n: u32| match self.walker(n) {
             Some(w) => (w.at(now), w.site()),
-            None => (xy[n as usize], site[n as usize]),
+            None => (self.xy[n as usize], self.site[n as usize]),
         };
         let (from, from_site) = place(src);
         let (at, rx_site) = place(rx);
@@ -415,20 +419,12 @@ impl Walks {
     }
 
     /// Everyone that hears a frame `src` sends at `now` on `channel`, at
-    /// or above the cut-off, over a link with a walker at either end. `xy`
-    /// and `site` are where the nodes that do not walk are.
-    pub fn links_from(
-        &mut self,
-        src: u32,
-        now: Instant,
-        channel: Channel,
-        xy: &[Xy],
-        site: &[Site],
-    ) -> Vec<MovingLink> {
+    /// or above the cut-off, over a link with a walker at either end.
+    pub fn links_from(&mut self, src: u32, now: Instant, channel: Channel) -> Vec<MovingLink> {
         self.regrid(now);
         let (from, from_site) = match self.walker(src) {
             Some(w) => (w.at(now), w.site()),
-            None => (xy[src as usize], site[src as usize]),
+            None => (self.xy[src as usize], self.site[src as usize]),
         };
         let mut out = Vec::new();
         let mut stays = std::mem::take(&mut self.stays);
@@ -482,9 +478,9 @@ impl Walks {
                                 src,
                                 n,
                                 from,
-                                xy[n as usize],
+                                self.xy[n as usize],
                                 from_site,
-                                site[n as usize],
+                                self.site[n as usize],
                             );
                             if base != f64::NEG_INFINITY {
                                 push(self, n, base);
@@ -493,8 +489,7 @@ impl Walks {
                     }
                 }
             } else {
-                let row =
-                    stays[wi as usize].get_or_insert_with(|| self.stay_links(src, from, xy, site));
+                let row = stays[wi as usize].get_or_insert_with(|| self.stay_links(src, from));
                 for &(n, base) in row.iter() {
                     push(self, n, base);
                 }
@@ -508,7 +503,7 @@ impl Walks {
 
     /// The links of the walker `node`, stopped at `at`, to the nodes that
     /// stay, by node, and the power before fading on each.
-    fn stay_links(&self, node: u32, at: Xy, xy: &[Xy], site: &[Site]) -> Vec<(u32, f64)> {
+    fn stay_links(&self, node: u32, at: Xy) -> Vec<(u32, f64)> {
         let mut row = Vec::new();
         for (class, c) in self.classes.iter().zip(Site::ALL) {
             if let Some(g) = &class.grid {
@@ -521,9 +516,9 @@ impl Walks {
                             node,
                             n,
                             at,
-                            xy[n as usize],
+                            self.xy[n as usize],
                             Site::Indoor,
-                            site[n as usize],
+                            self.site[n as usize],
                         );
                         if base != f64::NEG_INFINITY {
                             row.push((n, base));
@@ -796,7 +791,7 @@ mod tests {
         let rider = w.walkers[k].node;
         let at = w.walkers[k].since;
         let link = |w: &mut Walks| {
-            w.links_from(0, at, Channel::new(4).unwrap(), &xy, &site)
+            w.links_from(0, at, Channel::new(4).unwrap())
                 .into_iter()
                 .find(|l| l.rx == rider)
         };
@@ -812,11 +807,11 @@ mod tests {
     /// places, fading of its deviation over time, both ways.
     #[test]
     fn links_follow_the_path_loss_with_shadowing_and_fading() {
-        let (mut w, xy, site) = town();
+        let (mut w, xy, _) = town();
         let ch = Channel::new(4).unwrap();
         let p = params();
         let at = Instant::from_micros(1_000_000);
-        let from_relay = w.links_from(0, at, ch, &xy, &site);
+        let from_relay = w.links_from(0, at, ch);
         assert!(!from_relay.is_empty());
         let mut shadow = Vec::new();
         for l in &from_relay {
@@ -843,7 +838,8 @@ mod tests {
         // Reciprocal before fading: what a walker sends the relay hears as
         // the relay's frame reaches the walker.
         let l = from_relay[0];
-        let back = w.links_from(l.rx, at, ch, &xy, &site);
+        let back = w.links_from(l.rx, at, ch);
+
         let to_relay = back.iter().find(|b| b.rx == 0).expect("relay hears it");
         assert_eq!(to_relay.base_dbm, l.base_dbm);
         assert_eq!(to_relay.dbm, l.dbm);

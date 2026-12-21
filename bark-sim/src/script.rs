@@ -82,12 +82,12 @@ pub(crate) struct Script {
 
 impl Script {
     /// The scenario's events, checked. A node that an event starts, and
-    /// that no event removed before, is off until then: its
-    /// `pending_boot` is cleared.
+    /// that no event removed before, is off until then: it is passed to
+    /// `off_until_started`.
     pub(crate) fn new(
         sc: &Scenario,
         placed: &[PlacedNode],
-        pending_boot: &mut [bool],
+        mut off_until_started: impl FnMut(u32),
     ) -> Result<Script, String> {
         let mut entries = Vec::new();
         for (k, e) in sc.events.iter().enumerate() {
@@ -125,7 +125,7 @@ impl Script {
             if e.action == ScriptAction::Start && !removed_before && !anchor_of {
                 // Off until then, whatever its switch-on time; one removed
                 // before is on until the remove.
-                pending_boot[node as usize] = false;
+                off_until_started(node);
             }
             entries.push(Entry {
                 at: Instant::ZERO + secs(e.at_s),
@@ -223,7 +223,8 @@ impl Sim {
             }
             ScriptAction::Restart => self.reboot(node, boot, text),
             ScriptAction::Wipe => {
-                self.stored[node as usize] = None;
+                self.nodes[node as usize].power.stored = None;
+
                 self.reboot(node, BootKind::Wipe, text);
             }
             ScriptAction::Start if self.nodes[node as usize].off => {

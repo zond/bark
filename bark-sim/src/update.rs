@@ -797,11 +797,11 @@ impl Sim {
                 let placed_relays: Vec<u32> = (0..self.relays())
                     .filter(|&i| self.placed_relay(i))
                     .collect();
-                let n = self.xy.len() as f64;
-                let cx = self.xy.iter().map(|p| p.x).sum::<f64>() / n;
-                let cy = self.xy.iter().map(|p| p.y).sum::<f64>() / n;
+                let n = self.nodes.len() as f64;
+                let cx = self.nodes.iter().map(|st| st.xy.x).sum::<f64>() / n;
+                let cy = self.nodes.iter().map(|st| st.xy.y).sum::<f64>() / n;
                 let d = |i: &u32| {
-                    let p = self.xy[*i as usize];
+                    let p = self.nodes[*i as usize].xy;
                     (p.x - cx).hypot(p.y - cy)
                 };
                 *placed_relays
@@ -811,7 +811,7 @@ impl Sim {
             }
         };
         let at = Instant::ZERO + secs(u.at_s.unwrap_or_else(|| sc.settled_s()));
-        let mut run = crate::update::UpdateRun::new(u.image_bytes, holder, at, self.xy.len());
+        let mut run = crate::update::UpdateRun::new(u.image_bytes, holder, at, self.nodes.len());
         if let Some(name) = &u.forger {
             let until = u
                 .forged_until_s
@@ -1020,7 +1020,7 @@ impl Sim {
                 // after the anchor's slot heartbeat.
                 let slot = u.after_home_beat(node, self.now);
                 let targets = table
-                    .unexpired(self.clocks[node as usize].local(self.now))
+                    .unexpired(self.nodes[node as usize].clock.local(self.now))
                     .map(|(_, n)| n)
                     .filter(|n| n.home == f.channel)
                     .filter(|n| {
@@ -1056,7 +1056,7 @@ impl Sim {
                         } else if let Some((g, first)) =
                             c.seeking().map(|i| (i, 0)).or(c.gathering())
                         {
-                            let local = self.clocks[s as usize].local(self.now);
+                            let local = self.nodes[s as usize].clock.local(self.now);
                             let t = c.neighbour_table();
                             let anchor_says = t
                                 .unexpired(local)
@@ -1093,7 +1093,7 @@ impl Sim {
     /// of pieces follows it, where one would have followed on time and no
     /// burst of its runs, which begins none either.
     pub(crate) fn late_home_beat(&mut self, node: u32) {
-        let local = self.clocks[node as usize].local(self.now);
+        let local = self.nodes[node as usize].clock.local(self.now);
         if self.relays[node as usize].burst_runs(local) {
             return;
         }
@@ -1131,7 +1131,7 @@ impl Sim {
         if !lacking {
             return "no sleepy node of its own lacks a block it holds";
         }
-        let local = self.clocks[a as usize].local(self.now);
+        let local = self.nodes[a as usize].clock.local(self.now);
         let table = r.neighbour_table();
         let table_says = table
             .unexpired(local)

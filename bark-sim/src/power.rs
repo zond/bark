@@ -70,9 +70,9 @@ impl Sim {
             metrics.switchers.push((i, i < self.relays(), tied));
             if tied {
                 // At a stop: on USB.
-                self.external[i as usize] = true;
+                self.nodes[i as usize].power.external = true;
             } else {
-                let mean = if self.external[i as usize] {
+                let mean = if self.nodes[i as usize].power.external {
                     p.usb_s
                 } else {
                     p.battery_s
@@ -101,7 +101,7 @@ impl Sim {
 
     /// A random switcher changes its power and draws its next change.
     pub(crate) fn power_toggle(&mut self, node: u32) {
-        let external = !self.external[node as usize];
+        let external = !self.nodes[node as usize].power.external;
         let Some(m) = self.power.as_mut() else { return };
         let mean = if external { m.usb_s } else { m.battery_s };
         let Some(r) = m.random.get_mut(&node) else {
@@ -128,10 +128,10 @@ impl Sim {
 
     /// `node`'s power is `external` now: report it to its core if it runs.
     pub(crate) fn set_power(&mut self, node: u32, external: bool) {
-        if self.external[node as usize] == external {
+        if self.nodes[node as usize].power.external == external {
             return;
         }
-        self.external[node as usize] = external;
+        self.nodes[node as usize].power.external = external;
         if !self.nodes[node as usize].alive {
             return;
         }

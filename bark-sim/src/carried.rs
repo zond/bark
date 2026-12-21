@@ -129,7 +129,7 @@ impl Sim {
         let r = &self.relays[node as usize];
         if self.now >= self.settle && self.nodes[node as usize].alive && !r.sleepy() && !r.carried()
         {
-            let battery = !self.external[node as usize];
+            let battery = !self.nodes[node as usize].power.external;
             self.carried
                 .relay_walks
                 .insert(node, (self.now, battery, None));

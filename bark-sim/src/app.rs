@@ -146,7 +146,7 @@ impl Sim {
     /// Hand `src`'s waiting message to its core, if the core takes one now.
     pub(crate) fn offer(&mut self, src: u32) {
         let now = self.now;
-        let local = self.clocks[src as usize].local(now);
+        let local = self.nodes[src as usize].clock.local(now);
         let ready = self.nodes[src as usize].alive && self.relays[src as usize].accepts_send(local);
         if !ready {
             return;
@@ -214,7 +214,7 @@ impl Sim {
     /// one now: for the tests, beside the traffic model's texts.
     #[cfg(test)]
     pub(crate) fn send_raw(&mut self, src: u32, dst: u32, payload: &[u8]) -> bool {
-        let local = self.clocks[src as usize].local(self.now);
+        let local = self.nodes[src as usize].clock.local(self.now);
         if !self.relays[src as usize].accepts_send(local) {
             return false;
         }
@@ -237,7 +237,7 @@ impl Sim {
     /// recipient tag `tag` there, as the owner's add makes one
     /// (spec "Mailbox", The owner's commands): a home with no phone.
     pub(crate) fn add_home_record(&mut self, home: u32, key: [u8; 32], tag: u8) {
-        let id = self.ids[home as usize];
+        let id = self.nodes[home as usize].id;
         let h = self.app.mailboxes[home as usize].get_or_insert_with(|| {
             Box::new(Home {
                 mailbox: Mailbox::new(RamRing::new(), id),

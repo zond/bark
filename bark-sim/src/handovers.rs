@@ -327,7 +327,7 @@ impl Sim {
         };
         let me = self.relays[node as usize].id();
         let lowest = self.relays[node as usize].lowest_free_hop_place();
-        let then = self.clocks[sender as usize].local(self.now);
+        let then = self.nodes[sender as usize].clock.local(self.now);
         let held = self.relays[sender as usize].highest_count_for(me, then);
         let with = matches!((lowest, held), (Some(k), Some(h)) if h >= u32::from(k));
         let h = &mut self.metrics.hop_places;

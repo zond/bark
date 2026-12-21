@@ -472,7 +472,7 @@ impl Sim {
     /// an address and a live neighbour (spec "Mailbox", When the app
     /// fetches).
     fn in_reach(&self, node: u32) -> bool {
-        let local = self.clocks[node as usize].local(self.now);
+        let local = self.nodes[node as usize].clock.local(self.now);
         self.nodes[node as usize].alive
             && self.own_address(node).is_some()
             && self.relays[node as usize].neighbour_counts(local).heard > 0
@@ -957,7 +957,7 @@ impl Sim {
 mod tests {
     use super::*;
     use crate::scenario::TrafficSpec;
-    use crate::testing::block;
+    use crate::testing::{block, file};
     use crate::texts::{Fate, OriginRecord};
     /// A homed person's texts are kept at their home, which counts them
     /// delivered; their fetches, sealed by the app's code, are answered by
@@ -1063,5 +1063,38 @@ mod tests {
         assert!(m.within_10_min * 10 > m.texts * 6, "{m:?}");
         assert!(h.roof_load[2] > 0.0 && h.roof_load[3] > 0.0, "{h:?}");
         assert!(sim.summary().table().contains("mail read"));
+    }
+
+    /// A person whose home is their own node, a relay left at home, reads
+    /// what it keeps for them at once, as their phone reads its node's inbox.
+    #[test]
+    fn a_person_homed_at_their_own_node_reads_its_texts() {
+        let sc = file("district.toml");
+        let mut sim = Sim::new(&sc).unwrap();
+        sim.run();
+        let homes = sim.homes.as_ref().unwrap();
+        let own: Vec<u32> = (0..sim.people.len() as u32)
+            .filter(|&p| {
+                homes
+                    .home(p)
+                    .is_some_and(|h| h.home == sim.people[p as usize])
+            })
+            .collect();
+        let kept: Vec<_> = sim
+            .texts
+            .records
+            .iter()
+            .filter(|o| o.to_home && o.fate == Fate::Delivered)
+            .filter(|o| sim.person(o.dst).is_some_and(|p| own.contains(&p)))
+            .collect();
+        let read = kept.iter().filter(|o| o.fetched_at.is_some()).count();
+        assert!(!own.is_empty());
+        assert_eq!(
+            read,
+            kept.len(),
+            "{} people homed at their own node; {} texts kept there, {read} read",
+            own.len(),
+            kept.len()
+        );
     }
 }

@@ -13,7 +13,8 @@ impl Sim {
         self.skips_trace(node, t);
         // The core's instant is on its own clock.
         let busy_wait = match *t {
-            Trace::ChannelBusy { until, .. } => self.clocks[node as usize]
+            Trace::ChannelBusy { until, .. } => self.nodes[node as usize]
+                .clock
                 .true_time(until)
                 .since(self.now)
                 .as_micros(),
@@ -29,7 +30,10 @@ impl Sim {
                 s.anchor_askers += u64::from(first);
             }
             Trace::AnchorTold { taken } if self.now >= self.settle => {
-                let since_boot = self.now.since(self.booted_at[node as usize]).as_micros();
+                let since_boot = self
+                    .now
+                    .since(self.nodes[node as usize].power.booted_at)
+                    .as_micros();
                 let s = &mut self.metrics.sleep;
                 s.anchor_told[usize::from(!taken)] += 1;
                 if taken {

@@ -36,8 +36,6 @@ mod power;
 mod queue;
 mod radio;
 mod report;
-#[cfg(test)]
-mod review2;
 pub mod rng;
 pub mod scenario;
 pub mod script;

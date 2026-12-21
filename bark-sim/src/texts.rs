@@ -371,7 +371,7 @@ impl Sim {
                 self.contact_text(tag, from);
             }
             Some(o) if o.dst == node => m.app.duplicates += 1,
-            Some(o) if self.ids[o.dst as usize] == self.ids[node as usize] => {
+            Some(o) if self.nodes[o.dst as usize].id == self.nodes[node as usize].id => {
                 m.app.misdelivered += 1;
                 m.research.to_twin += 1;
                 o.to_twin = true;
@@ -444,7 +444,7 @@ impl Sim {
     /// [`SleepyReturns`]: crate::metrics::SleepyReturns
     pub(crate) fn returns_at_end(&self) -> (u64, u64) {
         let held = |&(node, id): &(u32, MsgId)| {
-            let now = self.clocks[node as usize].local(self.now);
+            let now = self.nodes[node as usize].clock.local(self.now);
             self.nodes[node as usize].alive
                 && self.relays[node as usize]
                     .held(now)

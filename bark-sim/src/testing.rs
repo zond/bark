@@ -39,3 +39,11 @@ pub(crate) fn block_of(side: f64, seed: u64, duration_s: f64) -> Scenario {
     sc.links.shadowing_sigma_db = 6.0;
     sc
 }
+
+/// The scenario `name` of the directory `scenarios/`.
+pub(crate) fn file(name: &str) -> Scenario {
+    let p = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../scenarios")
+        .join(name);
+    Scenario::load(&p).expect("scenario")
+}
