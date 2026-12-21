@@ -1,0 +1,104 @@
+# A return to a sleepy parent not yet heard waits (2026-12-21)
+
+A change to the protocol, made in the order of `AGENTS.md`, "Changing
+the protocol". This note holds the plan and is written on as each step
+is done. The owner asked for it on 2026-12-21; the specification's text
+goes to the owner before any code is written.
+
+## What goes wrong
+
+A relay that takes a sleepy node's own message and finds no way on
+returns it to that node in the node's window, which it knows from the
+node's beat (spec "Return to parent", a sleepy parent). A relay that
+has not heard the node beat has no entry for it in its heard table, and
+drops the return at once; nobody is told. The node's person never
+learns that the message found no way.
+
+Seen on the bench, 2026-12-21, `bench/d246-wake.toml`, boards a89b
+(relay A) and f308 (sleepy S). S booted with a stored anchor that was
+switched off. It listened for that anchor in vain, burst, and handed its
+text, addressed to a place where nobody stands, to A, the relay that
+answered the burst (spec "A sleepy node's own message", the anchor as a
+last resort):
+
+| time on A's clock | |
+|---|---|
+| 313.309 s | A takes the text, has no other neighbour, and drops it: `Dropped { reason: ReturnUnheard }` |
+| 397.977 s | A's heard table has S: its first beat heard, 84.7 s later |
+
+The text was lost and S's application was told nothing. Had A kept the
+return for 85 s it would have gone in S's window, and S would have
+given it back to its application, no way.
+
+How often: the case needs a sleepy node that sends its own message to
+a relay before that relay has heard it beat, and a message with no way
+on from there. A message that has a way on is not touched by this. The
+city simulation's count of `ReturnUnheard` is taken in step 6, before
+and after.
+
+## The change
+
+One rule changes: what puts a sleepy node in a relay's heard table.
+
+| | how it is | how it will be |
+|---|---|---|
+| entering the heard table | a beat heard | a beat heard, or the node's own message taken: a DATA addressed to this node with count 0, which only a sleepy node sends |
+| an entry made by an own message | none is made; the DATA only renews an entry there already | the node's home channel from the DATA's `aux`; not listening, until its next beat; kept two beat periods after the last frame, as any entry |
+| a return to a sleepy parent the relay has not heard beat | dropped at once, nobody told | held in the delivery queue as any return to a sleepy parent, and sent in the window after the node's next beat |
+| if no beat comes | | dropped when the node leaves the heard table, 600 s after its DATA, nobody told: the rule a held return has today |
+| a notice for such a node's own message | ends there, as the return does | held likewise |
+
+Nothing on the air changes: no packet, field or timer is added, and no
+version is raised. The air format stays 2.
+
+Why this way: the relay already keeps a return for a sleepy parent, by
+the heard table; what it lacked was the entry, and the node's own DATA
+says all an entry needs but when the node listens, which the next beat
+gives. So the special case, a parent heard by its DATA but not its
+beat, goes away, and no new state or wait is added.
+
+What it does not mend: a node that goes on to beat where this relay
+does not hear it. The return is then dropped after 600 s as now. The
+loss is bounded and no worse than today.
+
+## What else an entry does, to be checked in step 2 and step 4
+
+An entry made earlier than today must do no harm where the table is
+read:
+
+- **Delivery.** A message for the node queued here waits for a beat
+  either way: an entry that does not listen sends nothing.
+- **The table when full.** A newcomer takes the oldest entry's place.
+  An own message taken makes a newcomer where a beat did before; the
+  node's next beat would have taken the place anyway, at most a beat
+  period later. Only a DATA addressed to this node with count 0 makes
+  an entry, so the DATA of relays overheard fills nothing.
+- **Status and asks.** The count of heard nodes shown to a phone
+  rises by the node 85 s sooner. The answer to a sleepy node's ask
+  reads the entry's home channel, which the DATA gives.
+- **The long preamble to a heard node** (`forward.rs`, the flush of a
+  relay turning sleepy) reads whether a delivery was missed; a new
+  entry has missed none.
+
+## The specification's sections the change reaches
+
+"Heard table" (entering, each entry); "Return to parent", a sleepy
+parent; "Delivery queue" (the dropped row, by reference); "Delivery"
+(until when a node listens); "A sleepy node's own message" (the last
+resort); "Notices" (a notice held for a sleepy parent); "Packet
+sender" (`aux` of a DATA). Each is read whole before the text changes.
+
+## Steps
+
+1. This list. Done 2026-12-21.
+2. The specification's text, read by the owner before step 4.
+3. Two reviewers on the text, apart: one to break it, one to edit it.
+4. The code: `tables/heard.rs` (an entry from an own message),
+   `node/relay.rs` (where a DATA is taken), the tests of both, and
+   `bench/d246-wake.toml` with a second case for a node whose anchor
+   is silent.
+5. Built in its own checkout, reviewed by me, then by a reviewer set
+   against it.
+6. The city simulation before and after, with the count of
+   `ReturnUnheard` and the deliveries; then the two boards, then a
+   phone.
