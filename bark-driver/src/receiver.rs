@@ -286,3 +286,302 @@ impl Receiver {
         );
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use bark_proto::Duration;
+
+    fn ch(i: u8) -> Channel {
+        Channel::new(i).unwrap()
+    }
+
+    fn at(ms: u64) -> Instant {
+        Instant::ZERO + Duration::from_millis(ms)
+    }
+
+    /// A receiver the core rests on channel 1, started there listening at
+    /// 0 ms.
+    fn listening() -> Receiver {
+        let mut r = Receiver::default();
+        r.rest_on(ch(1));
+        let start = r.start_needed(at(0), true).unwrap();
+        assert_eq!(start.how, How::Listen);
+        r.started(start, Some(at(0)));
+        r
+    }
+
+    #[test]
+    fn nothing_to_start_until_the_core_rests_it() {
+        let mut r = Receiver::default();
+        assert_eq!(r.start_needed(at(0), true), None);
+        assert_eq!(r.due(true), None);
+        r.rest_on(ch(1));
+        let want = Start {
+            channel: ch(1),
+            how: How::Listen,
+        };
+        assert_eq!(r.start_needed(at(0), true), Some(want));
+    }
+
+    #[test]
+    fn nothing_starts_while_an_excursion_waits() {
+        let mut r = Receiver::default();
+        r.rest_on(ch(1));
+        assert_eq!(r.start_needed(at(0), false), None);
+        assert_eq!(r.due(false), None);
+    }
+
+    #[test]
+    fn a_start_sets_where_it_listens_and_the_reading_due() {
+        let r = listening();
+        assert_eq!(r.listening(), Some(ch(1)));
+        assert_eq!(r.reading_due(), Some(at(0) + RSSI_DWELL));
+    }
+
+    #[test]
+    fn where_it_listens_already_nothing_starts() {
+        let mut r = listening();
+        assert_eq!(r.start_needed(at(5), true), None);
+    }
+
+    #[test]
+    fn a_new_resting_channel_is_started() {
+        let mut r = listening();
+        r.rest_on(ch(2));
+        let start = r.start_needed(at(5), true).unwrap();
+        assert_eq!((start.channel, start.how), (ch(2), How::Listen));
+    }
+
+    #[test]
+    fn a_start_on_a_receiver_running_already_keeps_the_last_start() {
+        let mut r = listening();
+        r.rest_on(ch(2));
+        let start = r.start_needed(at(5), true).unwrap();
+        r.started(start, None);
+        assert_eq!(r.listening(), Some(ch(2)));
+        assert_eq!(r.started, Some((ch(1), at(0))));
+        assert_eq!(r.reading_due(), Some(at(0) + RSSI_DWELL));
+    }
+
+    #[test]
+    fn a_sniff_is_started_and_reads_nothing() {
+        let mut r = listening();
+        r.let_sniff(at(100), at(5));
+        assert_eq!(r.due(true), Some(at(100)));
+        let start = r.start_needed(at(5), true).unwrap();
+        assert_eq!(start.how, How::Sniff);
+        r.started(start, Some(at(5)));
+        assert_eq!(r.reading_due(), None);
+        assert_eq!(r.start_needed(at(6), true), None);
+    }
+
+    #[test]
+    fn a_sniff_over_already_lets_nothing() {
+        let mut r = listening();
+        r.let_sniff(at(5), at(5));
+        assert_eq!(r.due(true), None);
+        assert_eq!(r.start_needed(at(5), true), None);
+    }
+
+    #[test]
+    fn a_sniff_ends_at_its_end_and_listening_follows() {
+        let mut r = listening();
+        r.let_sniff(at(100), at(5));
+        let start = r.start_needed(at(5), true).unwrap();
+        r.started(start, Some(at(5)));
+        let start = r.start_needed(at(100), true).unwrap();
+        assert_eq!(start.how, How::Listen);
+        assert_eq!(r.due(true), None);
+    }
+
+    #[test]
+    fn a_new_resting_channel_or_an_excursion_ends_a_sniff() {
+        let mut r = listening();
+        r.let_sniff(at(100), at(5));
+        r.rest_on(ch(1));
+        assert_eq!(r.due(true), None);
+        r.let_sniff(at(100), at(5));
+        r.excursion_asked();
+        assert_eq!(r.due(true), None);
+    }
+
+    #[test]
+    fn a_packet_ending_a_sniff_leaves_the_channel_for_a_new_sniff() {
+        let mut r = listening();
+        r.let_sniff(at(100), at(5));
+        let start = r.start_needed(at(5), true).unwrap();
+        r.started(start, Some(at(5)));
+        r.packet_began(at(10));
+        r.packet_ended(false);
+        assert_eq!(r.listening(), None);
+        assert_eq!(r.start_needed(at(20), true).unwrap().how, How::Sniff);
+    }
+
+    #[test]
+    fn a_switch_waits_for_a_packet_under_way() {
+        let mut r = listening();
+        r.packet_began(at(10));
+        r.packet_began(at(20));
+        let end = at(10) + MAX_AIRTIME;
+        r.let_sniff(at(5000), at(15));
+        assert_eq!(r.due(true), Some(end));
+        assert_eq!(r.start_needed(at(15), true), None);
+        // One that outlasts the longest frame failed unreported.
+        let start = r.start_needed(end, true).unwrap();
+        assert_eq!(start.how, How::Sniff);
+    }
+
+    #[test]
+    fn a_packet_that_outlasts_the_longest_frame_restarts_the_receiver() {
+        let mut r = listening();
+        r.packet_began(at(10));
+        let start = r.start_needed(at(10) + MAX_AIRTIME, true).unwrap();
+        assert_eq!(start.how, How::Afresh);
+        r.started(start, Some(at(10) + MAX_AIRTIME));
+        assert_eq!(r.due(true), None);
+        assert_eq!(r.start_needed(at(10) + MAX_AIRTIME, true), None);
+    }
+
+    #[test]
+    fn a_failed_reception_restarts_the_receiver_once() {
+        let mut r = listening();
+        r.packet_began(at(10));
+        r.packet_ended(true);
+        let start = r.start_needed(at(20), true).unwrap();
+        assert_eq!(start.how, How::Afresh);
+        r.started(start, Some(at(20)));
+        assert_eq!(r.start_needed(at(21), true), None);
+    }
+
+    #[test]
+    fn a_frame_received_restarts_nothing() {
+        let mut r = listening();
+        r.packet_began(at(10));
+        r.packet_ended(false);
+        assert_eq!(r.start_needed(at(20), true), None);
+    }
+
+    #[test]
+    fn leaving_forgets_the_packet_the_restart_and_the_reading_due() {
+        let mut r = listening();
+        r.packet_began(at(10));
+        r.packet_ended(true);
+        r.left();
+        assert_eq!(r.listening(), None);
+        assert_eq!(r.reading_due(), None);
+        assert_eq!(r.start_needed(at(20), true).unwrap().how, How::Listen);
+    }
+
+    #[test]
+    fn a_restart_owed_where_it_listens_nowhere_starts_afresh() {
+        let mut r = Receiver::default();
+        r.packet_ended(true);
+        r.rest_on(ch(1));
+        assert_eq!(r.start_needed(at(0), true).unwrap().how, How::Afresh);
+    }
+
+    #[test]
+    fn the_reading_is_taken_once_at_its_time() {
+        let mut r = listening();
+        let due = at(0) + RSSI_DWELL;
+        assert_eq!(r.reading_to_take(at(0)), None);
+        assert_eq!(r.reading_due(), Some(due));
+        assert_eq!(r.reading_to_take(due), Some(ch(1)));
+        assert_eq!(r.reading_due(), None);
+        assert_eq!(r.reading_to_take(due), None);
+    }
+
+    #[test]
+    fn no_reading_is_taken_inside_a_packet() {
+        let mut r = listening();
+        r.packet_began(at(0));
+        assert_eq!(r.reading_to_take(at(0) + RSSI_DWELL), None);
+        assert_eq!(r.reading_due(), None);
+    }
+
+    #[test]
+    fn a_kept_reading_answers_one_reading_where_it_listens() {
+        let mut r = listening();
+        let c = r.reading_to_take(at(0) + RSSI_DWELL).unwrap();
+        let reading = Reading {
+            channel: c,
+            dbm: -100,
+            at: at(0) + RSSI_DWELL,
+        };
+        r.keep(reading);
+        assert_eq!(r.hand_kept(ch(2), at(50)), None);
+        let want = Kept {
+            age: at(50).since(reading.at),
+            running: Some(at(50).since(at(0))),
+        };
+        assert_eq!(r.hand_kept(ch(1), at(50)), Some((-100, want)));
+        assert_eq!(r.hand_kept(ch(1), at(50)), None);
+    }
+
+    #[test]
+    fn a_kept_reading_stands_neither_for_long_nor_duty_cycled_nor_away() {
+        let keep = |r: &mut Receiver| {
+            r.keep(Reading {
+                channel: ch(1),
+                dbm: -100,
+                at: at(0),
+            })
+        };
+        let mut r = listening();
+        keep(&mut r);
+        assert_eq!(r.hand_kept(ch(1), at(0) + KEPT_FOR), None);
+        let mut r = listening();
+        keep(&mut r);
+        r.left();
+        assert_eq!(r.hand_kept(ch(1), at(1)), None);
+        let mut r = listening();
+        keep(&mut r);
+        r.let_sniff(at(100), at(0));
+        let start = r.start_needed(at(0), true).unwrap();
+        r.started(start, Some(at(0)));
+        assert_eq!(r.hand_kept(ch(1), at(1)), None);
+    }
+
+    #[test]
+    fn a_reading_waits_for_the_one_a_start_is_about_to_give() {
+        let mut r = listening();
+        assert!(r.awaits_reading(&Action::Rssi(ch(1)), at(1)));
+        assert!(!r.awaits_reading(&Action::Rssi(ch(2)), at(1)));
+        assert!(!r.awaits_reading(&Action::Lbt(ch(1)), at(1)));
+        let due = at(0) + RSSI_DWELL;
+        let c = r.reading_to_take(due).unwrap();
+        r.keep(Reading {
+            channel: c,
+            dbm: -100,
+            at: due,
+        });
+        assert!(!r.awaits_reading(&Action::Rssi(ch(1)), due));
+    }
+
+    #[test]
+    fn only_a_check_that_leaves_the_channel_cuts_a_packet_short() {
+        let mut r = listening();
+        assert!(!r.would_cut(&Action::Lbt(ch(1)), at(1)));
+        r.packet_began(at(1));
+        assert!(r.would_cut(&Action::Lbt(ch(1)), at(2)));
+        assert!(r.would_cut(&Action::Rssi(ch(1)), at(2)));
+        r.keep(Reading {
+            channel: ch(1),
+            dbm: -100,
+            at: at(0),
+        });
+        assert!(!r.would_cut(&Action::Rssi(ch(1)), at(2)));
+        assert!(r.would_cut(&Action::Rssi(ch(2)), at(2)));
+    }
+
+    #[test]
+    fn a_start_for_a_reading_listens_there_with_none_due() {
+        let mut r = listening();
+        r.left();
+        r.started_for_reading(ch(3), at(7));
+        assert_eq!(r.listening(), Some(ch(3)));
+        assert_eq!(r.started, Some((ch(3), at(7))));
+        assert_eq!(r.reading_due(), None);
+    }
+}
