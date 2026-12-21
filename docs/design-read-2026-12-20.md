@@ -77,6 +77,46 @@ fixed delay (V6, bench); which of the app's seven reasons to fetch
 fire in use (M7, the phones' logs); the bench's build switches still
 used (W9).
 
+## The work list after v56 (2026-12-21)
+
+Worked down in this order; each item is struck from here when it lands.
+The bench's whole round is run again before the next release.
+
+1. **A return to a sleepy parent not yet heard waits** (protocol; the
+   owner's word 2026-12-21). Now it is dropped at once, nobody told
+   (spec "Return to parent"); it should wait in the delivery queue as
+   any message for that node does, for the delivery TTL, and go in the
+   window after the node's next beat. Seen on the bench 2026-12-21: a
+   sleepy node whose stored anchor was silent sent its text through a
+   relay that heard its beat 85 s later. Through "Changing the
+   protocol" in `AGENTS.md`.
+2. The bench scripts' constants copied from the Rust code (`image.py`,
+   `uf2.py`), tied to it by a test.
+3. `bark-app/lib/mailbox.dart` by job, with one state for a fetch that
+   is wanted (D1 to D3, M2); then `links.dart` (M11) and
+   `ui/common.dart` (M8).
+4. `bark-fw/src/node.rs` (W2) and `update/mesh.rs` (W6).
+5. `bark-app-layer/src/mailbox.rs` by job, one owner of a person's
+   state (A3, A4).
+6. The driver's receiver as a type of its own (V1).
+7. The simulator: a node as one struct (X2), the receive logic once
+   (X4), and the model's gaps a reader listed on 2026-12-20: when the
+   home channel's level is read, interferers and nodes that boot
+   later, a sniff during a reception, the base of the delivery ratio.
+   The city's figures are run again after.
+8. The laptop client: `phone.rs` split into connecting and commands;
+   its test double made true to the specification (whose home, one
+   give-back a link); the two unclear messages of `update`; old value
+   signals that may end a send's wait early; a guest's send waiting
+   longer than its link lasts.
+9. The bench: `d316-notices.toml` still says it waits for firmware;
+   `d293-kept`'s condition on carried texts passes with none carried;
+   `a11-upload-left` needs a hand at the laptop; a sleepy board keeps
+   its anchor from the scenario before.
+10. With figures first: the oscillator's delay search (V6), the app's
+    reasons to fetch (M7), the bench's build switches (W9), and the
+    screen's controller after a failed draw.
+
 ## Notes
 
 Each note: where, what, and what to do. D marks a design note, F a
