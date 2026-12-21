@@ -5,7 +5,7 @@
 //! which keep what it moves on. Every node keeps every message in it, its
 //! phones' and its guests' (spec "Phone link", Receiving).
 //!
-//! The mailbox lives in a static, used by the node's loop (`node.rs`:
+//! The mailbox lives in a static, used by the node's loop (`node/`:
 //! what the core delivers, the replies it sends) and by the phone link
 //! (`ble/`: Home, and each phone's Inbox, read and confirmed). It reads
 //! the ring when asked, 2.1 ms a slot on the external flash's bus, and
@@ -15,7 +15,7 @@
 //! confirms, goes a step at a time with an await between ([`find`],
 //! [`clear`]). A message the core delivered is confirmed to the core
 //! only once its slot is written, so that one taken is not lost to a
-//! reboot meanwhile (`node.rs`).
+//! reboot meanwhile (`node/app.rs`).
 
 use core::cell::RefCell;
 
@@ -74,7 +74,7 @@ static WRITE: Signal<CriticalSectionRawMutex, ()> = Signal::new();
 /// the ring is read, and the time it takes is logged, the external
 /// flash's bus speed on the board. Without the external flash there is
 /// no mailbox this boot: the core is told that the application takes no
-/// messages and nothing is placed (`node.rs`), and no phone makes the
+/// messages and nothing is placed (`node/app.rs`), and no phone makes the
 /// node its home, and Node's `faults` says the flash fails (`ble/`); so
 /// too from the first item not written.
 pub fn open() {

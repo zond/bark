@@ -7,7 +7,7 @@
 //!
 //! A discharge bench build ([`BENCH`], roadmap D190) empties the cell in
 //! about a day to learn the curve's shape: it relays at any battery level
-//! (`node.rs`), keeps its GPS tracking as a steady load (`gps.rs`), and
+//! (`node/boot.rs`), keeps its GPS tracking as a steady load (`gps.rs`), and
 //! samples every ten minutes, marking each sample.
 
 /// A discharge bench build, from `BARK_DISCHARGE_BENCH=1` at build time:

@@ -590,7 +590,7 @@ impl<A: bark_driver::App> bark_driver::App for App<A> {
             let t = ASKED.lock(|a| a.borrow_mut().message.take())?;
             payload[..t.len].copy_from_slice(&t.payload[..t.len]);
             // Logged as taken at the step's end (`stepped`), as a phone's
-            // is (`node.rs`), for `scripts/bench.py texts`, unless the
+            // is (`node/app.rs`), for `scripts/bench.py texts`, unless the
             // core gives it back at once: one it has had, for no way.
             self.handed = Some((MsgId::of(t.dst_pos, t.dst_id, &t.payload[..t.len]), t.len));
             Some(Outgoing {

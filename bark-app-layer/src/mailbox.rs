@@ -110,7 +110,7 @@ pub trait Ring {
 /// Ops an arrival queues at most, its page's erase and its slot's write.
 /// A mark, a fetch's or an Inbox confirmation's, is queued only while
 /// more than these are free, and an item arrives only once the one before
-/// is on the flash (`bark-fw/src/node.rs`, `placed`), so these are always
+/// is on the flash (`bark-fw/src/node/app.rs`, `placed`), so these are always
 /// free for it and no op is dropped.
 pub const ARRIVAL_OPS: usize = 2;
 

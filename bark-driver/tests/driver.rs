@@ -1982,11 +1982,11 @@ impl Core for Boxed {
 }
 
 /// A relay set up as the firmware sets one up, in zeroed memory with
-/// `Node::reset` (`bark-fw/src/node.rs`), does what a new one does.
+/// `Node::reset` (`bark-fw/src/node/boot.rs`), does what a new one does.
 #[test]
 fn a_relay_reset_in_zeroed_memory_is_a_new_one() {
     let config = relay_config(Position::from_degrees(50.45, 30.52));
-    // SAFETY: all zero bytes are a valid `Node`; `bark-fw/src/node.rs`
+    // SAFETY: all zero bytes are a valid `Node`; `bark-fw/src/node/boot.rs`
     // checks it when it is built.
     let mut zeroed = unsafe { Box::<Node>::new_zeroed().assume_init() };
     zeroed.reset(config, 7);

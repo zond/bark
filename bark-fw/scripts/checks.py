@@ -180,9 +180,9 @@ class Finding:
 
 # ---- the driver's 10 s line ----------------------------------------------------
 
-# Its fields (bark-fw/src/node.rs, `Report::log_if_due`): the fixed ones,
+# Its fields (bark-fw/src/node/report.rs, `Report::log_if_due`): the fixed ones,
 # all integers but `update`, then the clock's and the battery's when known.
-# test_checks.py holds this list to the format string in node.rs.
+# test_checks.py holds this list to the format string in node/report.rs.
 DRIVER_FIELDS = (
     "events frames failed failed_header failed_crc failed_timeout held radio_errors recoveries sniffs "
     "longest_handle_us longest_away_us empty_readies own_readies stuck_wakeups resets configured cold_starts tcxo_us "

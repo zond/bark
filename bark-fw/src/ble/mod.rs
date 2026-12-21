@@ -10,7 +10,7 @@
 //! comes from the MPSL (`radio.rs`), and the 32 MHz crystal is asked of
 //! it (`main.rs`).
 //!
-//! The node's side (`node.rs`) and this side meet in two places: the node
+//! The node's side (`node/`) and this side meet in two places: the node
 //! publishes what the phone reads after every step of its driver
 //! ([`PUBLISHED`]), and takes what the phone writes as requests, one at a
 //! time, each answered before the phone's write is ([`REQUEST`]; roadmap

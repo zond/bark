@@ -32,7 +32,7 @@ const DEBOUNCE: Duration = Duration::from_millis(40);
 const TAKEN_POLL: Duration = Duration::from_millis(10);
 const TAKEN_POLLS: u32 = 20;
 
-/// A long press waits for the core (`node.rs`, `LinkApp::request`).
+/// A long press waits for the core (`node/app.rs`, `LinkApp::request`).
 static FORCE: AtomicBool = AtomicBool::new(false);
 
 /// Whether the button asked to flip the role since the last call.

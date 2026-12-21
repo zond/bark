@@ -109,7 +109,7 @@ advertising interval, a multiple of 5 ms from 20 to 10 240, in place of
 its 1 022.5 ms (`src/ble/`), to see on the bench whether how often
 the node advertises changes how often a phone connects.
 
-The core runs in the loop of `bark-driver` (`src/node.rs`), the same loop
+The core runs in the loop of `bark-driver` (`src/node/`), the same loop
 its host tests run against a fake radio; `docs/firmware-adapter-2026-10-15.md`
 describes it. A node's place can be set when it is built, from `BARK_LAT`
 and `BARK_LON` in degrees:
@@ -207,7 +207,7 @@ Verified on the host:
   (`.data` and `.bss`), which leaves the stack 64 976 B (2026-11-11,
   `size -A`, `scripts/uf2.py --stack`). The relay,
   102 176 B, is in `.bss`: its static holds zero bytes, which the
-  startup code writes, and `src/node.rs` sets it up in place. The
+  startup code writes, and `src/node/boot.rs` sets it up in place. The
   stack's depth is in "Tasks and the stack", below.
 - The driver loop, against a fake radio (`cargo test -p bark-driver` in
   the host workspace), duty-cycled receive included: it starts at the
@@ -967,7 +967,7 @@ commit once it is on USB or charged. The node reads its battery as the
 core does, calibrated; the console, without a core, uncalibrated.
 
 **Over the mesh** (spec "Updates over the mesh"; roadmap D151, D153):
-`src/update/mesh.rs`, a task of its own, which starts once the image has
+`src/update/mesh/`, a task of its own, which starts once the image has
 confirmed itself.
 
 - *What it holds.* The record keeps the header of the image swapped in,
@@ -1093,7 +1093,7 @@ confirmed itself.
   `update: about to reboot: the node takes no message from its
   application`, and goes on as any node; Status's `installing` tells
   its phones the version, published before the links are looked at, so
-  that its notification is waited for (`node.rs`; roadmap D182). It
+  that its notification is waited for (`node/mod.rs`; roadmap D182). It
   waits, counted once from then, for an exchange with a phone half done
   at most 30 s (`install::EXCHANGE_WAIT_MS`; `ble::doing`: a write not
   yet answered or its reply not yet sent, a notification not yet sent,
@@ -1408,7 +1408,7 @@ A brief press of the user button (P1.10, `src/button.rs`) shows the node's
 state for 30 s, or until the next press, then the code again; a pairing code
 shows the lines by itself for as long as it shows
 (node.md "Screen and buttons"). The state is built
-from what its core says after each step (`src/node.rs`, `screen`) by
+from what its core says after each step (`src/node/shown.rs`, `screen`) by
 `bark-screen`, which is tested on the host. Sixteen characters to a
 line, every line from the left margin. A header says what the node is, as a word or two at the left,
 and a gap sets it apart; every line below it is a label at the left and
@@ -1810,7 +1810,7 @@ for the records whose tag the item carries when a reply can carry it; a
 fetch that opens under one record's mailbox key is answered with a
 summary and a batch of that record's items whose bit is set, encrypted
 again, through the core's one application send
-slot, the phone's own message first (`src/node.rs`, `LinkApp::take`),
+slot, the phone's own message first (`src/node/app.rs`, `LinkApp::take`),
 the rounds of several records in turn; then each item written for the
 record goes on at once, until the round's 32 places are used. A record's
 phone that links to the node ends the rounds under its key
@@ -2043,7 +2043,7 @@ worked out from the bus and the datasheets):
 | the phone link's host while a phone is linked | 1.4 to 1.75 ms a poll, measured | not yet known what |
 | a phone link's slot while a phone is linked | up to 9 ms a poll, measured | not yet known what |
 | the screen's pictures at boot | 0.9 and 3.3 ms, measured | the first two of a boot; no other was drawn in 2 h |
-| the end of the running image's hash at boot (`update/mesh.rs`, `finish`): the last block, the entries' hash, the firmware's hash | some ten blocks of SHA-256, up to 2.7 ms, worked out | once a boot |
+| the end of the running image's hash at boot (`update/mesh/served.rs`, `finish`): the last block, the entries' hash, the firmware's hash | some ten blocks of SHA-256, up to 2.7 ms, worked out | once a boot |
 | the GPS's line on a first fix whose satellites give no C/N0 | about 0.3 ms, worked out | once a search, only on a sky that gives none |
 | the MPSL's interrupt (RTC0) | 10.6 ms, measured, once as a board finished its image | most likely an erase part of the internal flash (below) |
 | the mailbox's opening at boot (`mailbox.rs`, `open`), in the main task | every slot read, about 2.1 s, measured, and each item's number, up to 85 ms more, worked out | before the node's loop and the phone link start; it builds the index the rest reads instead |
@@ -2078,7 +2078,7 @@ loader that finds it running takes it as its own: embassy-boot's
 |---|---|
 | timeout | 600 s, `bark_image::TRIAL_SECONDS`, which a trial needs: an image gathered over the mesh waits up to 585.9 s to hear a node (Updates), and the loader's watchdog is what ends a trial whose image hangs. Every boot after an update runs with it in any case, as nothing changes a running watchdog |
 | counting | on while the processor sleeps, so that the timeout is real time; paused while a debugger halts the processor |
-| fed | by the node's loop after each step of the driver (`node::run`), so that the feed says the loop runs. A step waits at most a minute for something to do, `bark_driver::MAX_WAIT`, so two feeds are at most that and the loop's longest stretch apart, its reboot into a new image: what the core holds and its tables written at the external flash's maximum times, 9.2 s and 6.3 s, and the phones' links ended within their 32 s supervision timeout, 47.6 s (`bark_fw_logic::watchdog::reboot_us`). The wait for the clock chip's search before the tables' write ends 1.02 s after the stretch began, within what the links alone may take, and the core's close before the stretch, at most 498.5 ms, runs in steps each followed by a feed. 108 s in all is within half the timeout, so a gap as long again still holds; `node.rs` checks it at build time. A wait of up to 253 s would hold too: the minute is the period at which the driver reads the battery |
+| fed | by the node's loop after each step of the driver (`node::run`), so that the feed says the loop runs. A step waits at most a minute for something to do, `bark_driver::MAX_WAIT`, so two feeds are at most that and the loop's longest stretch apart, its reboot into a new image: what the core holds and its tables written at the external flash's maximum times, 9.2 s and 6.3 s, and the phones' links ended within their 32 s supervision timeout, 47.6 s (`bark_fw_logic::watchdog::reboot_us`). The wait for the clock chip's search before the tables' write ends 1.02 s after the stretch began, within what the links alone may take, and the core's close before the stretch, at most 498.5 ms, runs in steps each followed by a feed. 108 s in all is within half the timeout, so a gap as long again still holds; `node/mod.rs` checks it at build time. A wait of up to 253 s would hold too: the minute is the period at which the driver reads the battery |
 | from | at once, if this boot started it; else once the image is kept, as before, so that a trial still ends 600 s after the loader's last feed |
 | cost | on battery the driver reads the cell every minute (`bark_driver::BATTERY_EVERY`), so the minute's wait wakes it no more often; on USB it adds a step a minute, paid by USB. Were it paid on battery, a step that finds nothing to do, under a millisecond at the 6.3 mA the processor draws running from flash on the LDO (Product Specification, CPU, I<sub>CPU1</sub>), is 6.3 µC a minute, 0.1 µA, a 5 600th of a sleepy node's 0.59 mA (spec "Sleepy nodes"). The feed is a register written within the step. The watchdog counts the 32.768 kHz clock the embassy clock runs on anyway; the Product Specification gives it no current of its own |
 
