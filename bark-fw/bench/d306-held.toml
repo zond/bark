@@ -6,16 +6,19 @@
 # reboot falls on its old schedule.
 #
 # T is deaf to D, so A is its anchor, and the text is addressed to A's
-# place: A owns it and keeps it in its delivery queue for T, stale after
-# the delivery TTL but kept, until T beats again (spec "Delivery queue",
-# "Delivery"). T is off from its first minute, so nobody can take the text
-# from A before the install.
+# place: A owns it and queues it for T. A keeps a queued message for the
+# delivery TTL, 600 s, the reboot's time counted (roadmap D316; spec
+# "Delivery queue"), so the text is sent when A has written its last
+# block, 7 s before its reboot (2026-12-20), and T is put back when A
+# runs the new image: 65 s away, T's listen for an anchor, 85 s then, and
+# a beat period of at most 300 s (spec "Sleepy nodes") are within it. T
+# is off from its first minute, so nobody can take the text from A before
+# the install.
 #
-# The time is the gather's: D serves A a bench image of 41 blocks, each at
+# The time is the gather's: D serves A a bench image of 37 blocks, each at
 # least a holder's 80 pieces a gap of 4.16 s apart on an idle channel,
-# about 5.5 minutes a block, so 3.6 h at the floor (bark-fw/README.md,
-# "Updates"); d293-kept installed in 3.6 h, a4-relay-update in 3.0 to
-# 4.3 h. The run waits for A's install until 5 h, then for T's delivery.
+# about 5.5 minutes a block, 3.3 h on 2026-12-20 (bark-fw/README.md,
+# "Updates"). The run waits for A's last block until 5 h.
 
 about = "a text held across a relay's install, delivered once after it, and the relay's slots kept"
 # The latest install waited for, 5 h, then T's boot, its first beat and
@@ -58,9 +61,17 @@ at_s = 60.0
 board = "T"
 do = "off"
 
-# After the relays' first rotation, 195 s (spec "Channel at boot").
+# A's last block written: the text, at once.
 [[actions]]
 at_s = 900.0
+board = "A"
+do = "watch"
+name = "gathered"
+expect = '^update: block \d+ of version ${D.version} decoded and written, (?P<n>\d+) of (?P=n)$'
+expect_s = 17100.0
+
+[[actions]]
+at_s = 901.0
 board = "D"
 do = "say"
 command = "text ${T.id} ${A.lat} ${A.lon} held by A across its install"
@@ -68,17 +79,17 @@ name = "dt"
 expect = '^bench: send id=(?P<id>[0-9a-f]{8}) len=\d+ taken$'
 expect_s = 60.0
 
-# Waits, as the next action does, for A's install.
+# Waits for A's boot into the new image, as the next action does.
 [[actions]]
-at_s = 7200.0
+at_s = 902.0
 board = "A"
 do = "watch"
 name = "installed"
-expect = '^update: version ${D.version} confirmed'
-expect_s = 10800.0
+expect = '^update: version ${D.version} on trial'
+expect_s = 300.0
 
 [[actions]]
-at_s = 7201.0
+at_s = 903.0
 board = "T"
 do = "on"
 name = "back"
