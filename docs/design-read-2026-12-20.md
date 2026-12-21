@@ -90,8 +90,8 @@ The bench's whole round is run again before the next release.
    sleepy node whose stored anchor was silent sent its text through a
    relay that heard its beat 85 s later. Through "Changing the
    protocol" in `AGENTS.md`.
-2. The bench scripts' constants copied from the Rust code (`image.py`,
-   `uf2.py`), tied to it by a test.
+2. Done 2026-12-21: the scripts' numbers copied from the Rust code
+   (`image.py`, `uf2.py`) are held to it by `bark-image/tests/scripts.rs`.
 3. `bark-app/lib/mailbox.dart` by job, with one state for a fetch that
    is wanted (D1 to D3, M2); then `links.dart` (M11) and
    `ui/common.dart` (M8).
