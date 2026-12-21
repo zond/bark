@@ -99,7 +99,12 @@ The bench's whole round is run again before the next release.
    that fetch past the one sender (`Mailbox.fetchHereOrNext`,
    `Mailbox.ask` with a link up), which may queue a second fetch beside
    one not yet taken, where the specification allows one.
-4. `bark-fw/src/node.rs` (W2) and `update/mesh.rs` (W6).
+4. Done 2026-12-21: `bark-fw/src/node/` (the loop, `app.rs`,
+   `shown.rs`, `boot.rs`, `report.rs`; W2) and `update/mesh/` (what the
+   tasks share, `radio.rs`, `served.rs`, `pass.rs`; W6): pure moves,
+   the image the same size with the same symbols. Left: two stale
+   lines, `bark-fw/README.md` on who builds the neighbours' page and
+   `bark-fw/Cargo.toml` on why `unstable-pac`.
 5. `bark-app-layer/src/mailbox.rs` by job, one owner of a person's
    state (A3, A4).
 6. The driver's receiver as a type of its own (V1).
