@@ -66,8 +66,14 @@ loss is bounded and no worse than today.
 An entry made earlier than today must do no harm where the table is
 read:
 
-- **Delivery.** A message for the node queued here waits for a beat
-  either way: an entry that does not listen sends nothing.
+- **Delivery.** The relay becomes the node's holder at the node's own
+  message, not at its next beat. A message for the node that waits
+  here then goes as any does for a node heard outside its window: at
+  once with the long preamble, while the relay spares the long frame
+  (spec "Delivery"). Before, it waited for the beat. The node is in
+  duty-cycled receive on the channel its DATA named, so the frame can
+  reach it; one unanswered marks it out of reach until it beats, as
+  now. A return still goes only in the window.
 - **The table when full.** A newcomer takes the oldest entry's place.
   An own message taken makes a newcomer where a beat did before; the
   node's next beat would have taken the place anyway, at most a beat
@@ -91,7 +97,10 @@ sender" (`aux` of a DATA). Each is read whole before the text changes.
 ## Steps
 
 1. This list. Done 2026-12-21.
-2. The specification's text, read by the owner before step 4.
+2. The specification's text, read by the owner before step 4. Written
+   2026-12-21 on the branch `sleepy-return-waits`: "Heard table"
+   (entering, each entry), "Return to parent" (a sleepy parent),
+   "Delivery" (the holder), "Notices" (two mentions), and roadmap D322.
 3. Two reviewers on the text, apart: one to break it, one to edit it.
 4. The code: `tables/heard.rs` (an entry from an own message),
    `node/relay.rs` (where a DATA is taken), the tests of both, and

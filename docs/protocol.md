@@ -1381,8 +1381,9 @@ forward instead. The parent takes it as a return
 neighbour. A parent that answers seen: the relay drops the message
 ([the ACK](#the-ack)).
 
-**A sleepy parent.** A return to a sleepy node with an anchor that the
-relay hears beat, its own message come back, waits in the delivery queue
+**A sleepy parent.** A return to a sleepy node with an anchor that is in
+the relay's heard table ([heard table](#heard-table)), its own message
+come back, waits in the delivery queue
 as a message for that node does and goes in the node's window
 ([delivery](#delivery)), with the long preamble only in the flush of a
 relay that turns sleepy ([sleepy nodes](#sleepy-nodes)): one attempt, as
@@ -1392,9 +1393,12 @@ held there ([notices](#notices), Giving its place), and gives its own up
 to a message for a node that arrives when the queue is full
 ([delivery queue](#delivery-queue)); it keeps no newer message of its
 node waiting outside the window ([delivery](#delivery)). With no place it
-is dropped, as is one whose node the relay does not hear or holds no mail
-for, being carried or sleepy, and one held whose node leaves the heard
-table ([delivery queue](#delivery-queue)); nobody is told (roadmap D244). One the
+is dropped, as is one whose relay holds no mail, being carried or sleepy,
+and so has no heard table, and one held whose node leaves the heard
+table ([delivery queue](#delivery-queue)); nobody is told (roadmap D244).
+The node's own message put it in the table when the relay took it, so
+the return of a node not yet heard beat waits there for its first beat,
+at most the two beat periods an entry is kept (roadmap D322). One the
 relay holds when it reboots into a new image is kept, with the rest of
 what it holds ([updates over the mesh](#updates-over-the-mesh), the
 install).
@@ -1885,12 +1889,14 @@ estimate.
 ### Heard table
 
 A node that is not sleepy keeps the sleepy nodes with an anchor it hears
-beat in its **heard table**:
+in its **heard table**. A node enters at its beat, or when this node
+takes the node's own message, a DATA addressed here with count 0
+([hop count](#hop-count)):
 
 | | |
 |---|---|
 | size | 256 entries, by ID: the sleepy nodes whose beats a relay on a roof can decode at the design density ([capacity and sizing](#capacity-and-sizing)). A roof's 2 dB of noise leaves 127 dB of the budget; a beat sent indoors loses a wall, 14.4 dB, and 25.2 dB in its first metre, and the 87.4 dB left reach 10^(87.4 / 36) = 268 m. The spread of 7.2 dB widens the mean area by e^(2 (7.2 ln 10 / 36)²) = 1.53, to 1.53 × π × 0.268² = 0.35 km², where 714 users a km² have 246 nodes. 256 holds them all even when every one beats on the relay's own channel (roadmap D300). The delivery queue is sized from it ([delivery queue](#delivery-queue)) |
-| each entry | the node's home channel; until when it listens ([delivery](#delivery)); whether a delivery to it went unanswered since its last beat |
+| each entry | the node's home channel, from its beat or the `aux` of its DATA ([packet sender](#packet-sender)); until when it listens ([delivery](#delivery)), which only a beat sets: a node entered by its own message is outside its window until it beats; whether a delivery to it went unanswered since its last beat |
 | kept | two beat periods, the delivery TTL, after the last frame heard from the node: a beat, its own DATA, whose `aux` also names its home channel ([packet sender](#packet-sender)), or its ACK of a delivery (roadmap D53) |
 | when full | a newcomer takes the place of an expired entry, else of the one heard longest ago (roadmap D61). That node's messages then wait for its next beat, at most a beat period, 300 s, which takes a place again: a delay, though a message for it may reach its delivery TTL meanwhile, and a return or a notice held for it may be dropped as for a node gone from the table, each by the delivery queue's rule ([delivery queue](#delivery-queue)) |
 
@@ -1955,8 +1961,9 @@ repeated longest ago; time alone forgets nothing.
 
 A message that reaches the owner of its position ([owner](#owner)) and is
 for another node waits in the owner's delivery queue
-([delivery queue](#delivery-queue)); while the owner hears that node beat,
-it is the node's **holder**. The last hop is not fresh work
+([delivery queue](#delivery-queue)); while that node is in the owner's
+heard table ([heard table](#heard-table)), the owner is the node's
+**holder**. The last hop is not fresh work
 ([receiving DATA](#receiving-data)).
 
 An owner's delivery has the node's ID in `dst_hop` and `dst_id`; a
@@ -2179,7 +2186,7 @@ the notice follows from its record of the message
 |---|---|
 | is gone, or the notice would not move it forward (The record) | takes the notice, which ends here, nobody told |
 | names a sender of its application: this is the origin | takes it, and tells its application |
-| holds a sleepy parent, the message that node's own, which this node does not hear beat or holds no mail for ([return to parent](#return-to-parent), A sleepy parent) | takes it, and it ends here, nobody told |
+| holds a sleepy parent, the message that node's own, which is not in this node's heard table, or this node holds no mail ([return to parent](#return-to-parent), A sleepy parent) | takes it, and it ends here, nobody told |
 | holds a parent | passes it on: takes it only for a place, and without one refuses for want of room ([bans](#bans)) |
 | holds neither a parent nor a sender, as for a message handed on after a flush ([sleepy nodes](#sleepy-nodes), Turning sleepy), released from a wait for a refuser, or the node's own put back after a reboot that kept no tables ([updates over the mesh](#updates-over-the-mesh), the install) | takes it, and it ends here, nobody told |
 
@@ -2199,7 +2206,7 @@ Notices). A sleepy node takes one in its window as it takes a DATA
 **Losses.** Nobody is told of a lost notice. A notice is lost:
 
 - where a return is: a hop unanswered and its parent demoted or gone, a
-  sleepy parent its relay does not hear beat, no place in a delivery
+  sleepy parent gone from its relay's heard table, no place in a delivery
   queue, a record replaced ([message records](#message-records));
 - at any reset but an install's reboot, and, queued, at an install's
   reboot that erases the tables, as it is routed by its message's record
