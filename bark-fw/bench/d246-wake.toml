@@ -1,15 +1,16 @@
 # A sleepy node and its anchor (roadmap D244, D246):
 #
 # - the sleepy node's text to a place where nobody stands goes to its
-#   anchor, which has no other neighbour and returns it in the node's
-#   window; the node gives it back for no way;
+#   anchor, which has no other neighbour and returns it at once with
+#   the long preamble, or else in the node's window; the node gives it
+#   back for no way;
 # - the button's long press, `flip` on the bench, turns the sleepy node
 #   relay, and it bursts: the person asks who is in reach (roadmap D254).
 #
 # S is built to report battery whatever USB says, so it is sleepy from
 # its boot and still logs (docs/bringup-2026-11-06.md, "A sleepy node").
 
-about = "a sleepy node's text returned in its window, and its burst, answered, when the button wakes it"
+about = "a sleepy node's text returned to it, and its burst, answered, when the button wakes it"
 duration_s = 900.0
 
 [[boards]]
@@ -41,15 +42,16 @@ command = "flip"
 name = "flip"
 expect = '^bench: flipping the role'
 
-# The return waits for the node's next beat, at most a beat period of
-# 300 s after the anchor took the text (spec "Beats"), and goes in the
-# window after it.
+# The return goes at once with the long preamble while the anchor's
+# bucket spares it; else, or unanswered, it waits for the node's next
+# beat, at most a beat period of 300 s after the anchor took the text
+# (spec "Beats", "Delivery"), and goes in the window after it.
 [[pass]]
 board = "S"
 line = '^bench: message id=${noway.id} given back why=no-way'
 after = "noway"
 within_s = 330.0
-why = "the anchor returned the text in the node's window and it went back for no way"
+why = "the anchor returned the text and it went back for no way"
 
 [[pass]]
 board = "S"

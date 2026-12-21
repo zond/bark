@@ -535,13 +535,15 @@ fn send_nowhere(h: &mut Harness<Node>, from: usize, text: &[u8], tag: u8) -> Msg
 /// A sleepy node S hands its own message to its anchor R, which has no
 /// other neighbour: R takes it, the search finding no candidate, and
 /// returns it to S, its parent (spec "Receiving DATA", "Message records").
-/// The return waits in R's delivery queue and goes in S's window after a
-/// beat, with the ordinary preamble, addressed as the message is; S, its
-/// origin with nothing left, gives it back to its application, no way,
-/// with the tag it was sent with. Two messages with two tags each come
-/// back with their own (spec "Return to parent", "Sending").
+/// The return waits in R's delivery queue and, R's bucket sparing it,
+/// goes at once as a message for S does: with the long preamble, or the
+/// ordinary one while S still listens after taking the one before;
+/// addressed as the message is; S, its origin with nothing left, gives it
+/// back to its application, no way, with the tag it was sent with. Two
+/// messages with two tags each come back with their own (spec "Return to
+/// parent", "Delivery", "Sending").
 #[test]
-fn a_sleepy_node_s_message_with_no_way_comes_back_to_it_in_its_window() {
+fn a_sleepy_node_s_message_with_no_way_comes_back_to_it_at_once() {
     let (r, s) = (0, 1);
     let mut h = Harness::powered(vec![node(0.0, false, 91), node(50.0, true, 92)]);
     h.link(r, s);
@@ -563,7 +565,7 @@ fn a_sleepy_node_s_message_with_no_way_comes_back_to_it_in_its_window() {
         let (t, why, got) = given[0];
         assert_eq!((why, got), (Why::NoWay, tag));
         // The return R sent S: addressed to S, the message's own
-        // destination kept, the ordinary preamble, after a beat of S's.
+        // destination kept, as soon as R took it.
         let returns: Vec<_> = h.nodes[r]
             .sent
             .iter()
@@ -575,9 +577,26 @@ fn a_sleepy_node_s_message_with_no_way_comes_back_to_it_in_its_window() {
         assert_eq!(returns.len(), 1, "one return, taken at once");
         let (sent, to, dst, frame) = returns[0];
         assert_eq!((to, dst), (ns, NodeId([9; 6])));
-        assert_eq!(frame.preamble_symbols, MIN_PREAMBLE_SYMBOLS);
-        let beat = beats(&h, s).into_iter().map(|b| b.0).rfind(|&b| b <= sent);
-        assert!(beat.is_some_and(|b| sent < b + secs(4)), "in S's window");
+        // The second goes while S still listens after taking the first
+        // (spec "Delivery", the window).
+        let preamble = match tag {
+            7 => LONG_PREAMBLE_SYMBOLS,
+            _ => MIN_PREAMBLE_SYMBOLS,
+        };
+        assert_eq!(frame.preamble_symbols, preamble);
+        let own =
+            h.nodes[s]
+                .sent
+                .iter()
+                .rev()
+                .find_map(|(at, f)| match Packet::decode(f.payload()) {
+                    Ok(Packet::Data(d)) if d.msg_id() == id => Some(*at),
+                    _ => None,
+                });
+        assert!(
+            own.is_some_and(|o| o < sent && sent < o + secs(1)),
+            "at once"
+        );
         assert!(t >= sent);
         assert!(h.nodes[r].traces.iter().any(|(_, x)| matches!(
             x,

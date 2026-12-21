@@ -91,7 +91,7 @@ impl Node {
             StatusFrame::Ask { to, from } if to == self.id => {
                 // An asker this node does not hear could not hear it
                 // either, and its home channel is not known; a sleepy node
-                // in the heard table it hears beat.
+                // in its heard table.
                 if self.neighbours.status_due(from, true, now) || self.heard.tell_due(from) {
                     self.radio.asking.marked(now);
                 }

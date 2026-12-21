@@ -1433,6 +1433,12 @@ impl Node {
                 r.set_done();
             }
         }
+        if a.fresh && a.acts() && !self.sleepy() {
+            // A sleepy node's own message taken: a return of it is held
+            // for the node, which no beat may have told of yet (spec
+            // "Heard table").
+            self.heard.own_taken(d.src_hop, d.sender_home, now);
+        }
         if a.copy {
             emit(Action::Trace(Trace::Copy {
                 msg_id: id,
@@ -2468,7 +2474,7 @@ impl Node {
     }
 
     /// Whether this node is the holder of `id`, a sleepy node with an
-    /// anchor that it hears beat: a return to it goes in its window
+    /// anchor in its heard table: a return to it waits here for it
     /// (spec "Return to parent"). Not if the neighbour table has it now as
     /// a relay or a node in anchorless mode, nor at a node that holds no
     /// mail, being sleepy or carried.
@@ -2483,10 +2489,9 @@ impl Node {
     }
 
     /// The return of `out` to the sleepy node `parent`, which this node
-    /// holds for, waits in the delivery queue as a message for that node
-    /// does, to go in its window. It takes only a free place, and gives it
-    /// up to a message for a node
-    /// (spec "Return to parent", "Delivery queue").
+    /// holds for, waits in the delivery queue and goes as a message for
+    /// that node does. It takes only a free place, and gives it up to a
+    /// message for a node (spec "Return to parent", "Delivery queue").
     fn return_held(
         &mut self,
         out: &Outgoing,

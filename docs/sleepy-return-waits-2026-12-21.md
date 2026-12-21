@@ -48,6 +48,21 @@ One rule changes: what puts a sleepy node in a relay's heard table.
 | if no beat comes | | dropped when the node leaves the heard table, 600 s after its DATA, nobody told: the rule a held return has today |
 | a notice for such a node's own message | ends there, as the return does | held likewise |
 
+A second change, asked for by the owner on 2026-12-21 and decided by
+the measurement of step 6:
+
+| | how it is | how it will be |
+|---|---|---|
+| a return or a notice held for a sleepy parent, outside the node's window | waits for the node's next beat; the long preamble only in the flush of a relay turning sleepy | goes at once with the long preamble while the relay spares the long frame, as a message for that node does (roadmap D112), the node's oldest first; else in the window |
+
+Why: a return held "as a message for that node" was then kept from the
+one way such a message goes between beats, with no measurement behind
+the exception. The person's app shows the message as sent until the
+return comes, up to a beat period, 300 s. The long frame goes only on
+airtime the relay has spare. What it costs, the relays' airtime and a
+sleepy node's current, is measured before and after; if it is not
+small, the exception stays and this row is struck.
+
 Nothing on the air changes: no packet, field or timer is added, and no
 version is raised. The air format stays 2.
 
@@ -66,12 +81,22 @@ loss is bounded and no worse than today.
 An entry made earlier than today must do no harm where the table is
 read:
 
-- **Delivery.** A message for the node queued here waits for a beat
-  either way: an entry that does not listen sends nothing.
+- **Delivery.** The relay becomes the node's holder at the node's own
+  message, not at its next beat. A message for the node that waits
+  here then goes as any does for a node heard outside its window: at
+  once with the long preamble, while the relay spares the long frame
+  (spec "Delivery"). Before, it waited for the beat. The node is in
+  duty-cycled receive on the channel its DATA named, so the frame can
+  reach it; one unanswered marks it out of reach until it beats, as
+  now. With the second change a return and a notice go the same way.
 - **The table when full.** A newcomer takes the oldest entry's place.
   An own message taken makes a newcomer where a beat did before; the
   node's next beat would have taken the place anyway, at most a beat
-  period later. Only a DATA addressed to this node with count 0 makes
+  period later, when it beats on this relay's channel. A node that
+  sent through a relay it does not beat to, one that answered its
+  burst, holds a place there for 600 s that a heard node may lose,
+  with a return or notice held for it: rare, and the table is sized
+  for every node in reach. Only a DATA addressed to this node with count 0 makes
   an entry, so the DATA of relays overheard fills nothing.
 - **Status and asks.** The count of heard nodes shown to a phone
   rises by the node 85 s sooner. The answer to a sleepy node's ask
@@ -91,14 +116,38 @@ sender" (`aux` of a DATA). Each is read whole before the text changes.
 ## Steps
 
 1. This list. Done 2026-12-21.
-2. The specification's text, read by the owner before step 4.
+2. The specification's text, read by the owner before step 4. Written
+   2026-12-21 on the branch `sleepy-return-waits`: "Heard table"
+   (entering, each entry), "Return to parent" (a sleepy parent),
+   "Delivery" (the holder), "Notices" (two mentions), and roadmap D322.
 3. Two reviewers on the text, apart: one to break it, one to edit it.
-4. The code: `tables/heard.rs` (an entry from an own message),
-   `node/relay.rs` (where a DATA is taken), the tests of both, and
-   `bench/d246-wake.toml` with a second case for a node whose anchor
-   is silent.
-5. Built in its own checkout, reviewed by me, then by a reviewer set
-   against it.
-6. The city simulation before and after, with the count of
-   `ReturnUnheard` and the deliveries; then the two boards, then a
-   phone.
+   Done 2026-12-21. Neither found a message lost, sent twice or held
+   for ever. Corrected from them: the text no longer says the return
+   waits for the first beat, which the second change made false; a
+   carried relay has a heard table; the holder is whoever holds
+   anything for a node in its heard table; a window is also opened by
+   a message taken; a return whose node is not in the table is dropped
+   as before; "Hop count" says who sends 1. Found for the measurement:
+   the second change moves notices more than returns, since every text
+   a person writes asks for one and its arrived notice is held at the
+   sender's relay: 255 ms with the long preamble against 22 ms in the
+   window, and 3.15 s of listening at the node for each. Step 6 counts
+   returns and notices apart, and may keep one and not the other.
+   Found for step 4: the entry is made where the DATA is taken, not
+   where any DATA heard renews one, and not listening. Found in the
+   code as it stands, apart from this change: a return held across an
+   install's reboot has no entry in the heard table, which the reboot
+   empties, and nothing drops it until some node beats; and the room
+   for the long frame is checked for the frame's own length where the
+   specification says a full one.
+4. The code. Done 2026-12-21, in three commits so that each could be
+   measured apart: the entry (`Heard::own_taken`, made in `act_on`
+   where a DATA with count 0 is taken as work), returns outside the
+   window, notices outside the window (`delivery.rs`, `try_deliver`).
+5. Read by me; its tests in `relay/tests/sleepy_return.rs` and
+   `relay/tests/notices.rs`.
+6. The city simulation, `s4-capacity`, seeds 1 and 2, before and with
+   all three: the figures are in the roadmap's row D322. Both changes
+   stay. Left: the two boards (`bench/d246-wake.toml`) and a phone, in
+   the release's bench round; and to trace why some 100 returns a run
+   are still dropped for a node not in the table.

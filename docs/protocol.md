@@ -94,7 +94,7 @@ Terms. Each names a state, not a kind of node.
 | **burst** | 13 heartbeats in a quarter second, one on each channel, which the relays in reach answer within 4 s ([heartbeat](#heartbeat)) |
 | **beat** | a sleepy node's heartbeat ([beats](#beats)) |
 | **window** | the seconds after a beat, or after a message a sleepy node takes, in which it listens ([delivery](#delivery)) |
-| **holder** | a relay that holds a message for a sleepy node and hears its beat; most often its anchor |
+| **holder** | a relay that holds a message for a sleepy node in its heard table ([delivery](#delivery)); most often its anchor |
 | **long preamble** | a preamble that reaches a node receiving duty-cycled at any time ([duty-cycled receive and the long preamble](#duty-cycled-receive-and-the-long-preamble)) |
 | **dark** | a sleepy node out of reach for minutes |
 | **delivery TTL** | 600 s: the longest an owner keeps a message it queued for a node ([delivery queue](#delivery-queue)), and how long a relay keeps a sleepy node it has stopped hearing ([heard table](#heard-table)) |
@@ -540,7 +540,7 @@ hand-over ([hand-over](#hand-over)), run of pieces
 ([neighbour status](#neighbour-status)) or channel move
 ([channel moves](#channel-moves)); its slots go on. A sleepy node whose
 window ([delivery](#delivery)) passes while its holder's burst runs gets
-what is held for it after its next beat.
+what is held for it as outside its window ([delivery](#delivery)).
 
 | a burst is begun by | |
 |---|---|
@@ -1381,23 +1381,21 @@ forward instead. The parent takes it as a return
 neighbour. A parent that answers seen: the relay drops the message
 ([the ACK](#the-ack)).
 
-**A sleepy parent.** A return to a sleepy node with an anchor that the
-relay hears beat, its own message come back, waits in the delivery queue
-as a message for that node does and goes in the node's window
-([delivery](#delivery)), with the long preamble only in the flush of a
-relay that turns sleepy ([sleepy nodes](#sleepy-nodes)): one attempt, as
-for any message it holds, and what that does not deliver is dropped, not
-handed on. A return takes a free place in the queue, or that of a notice
-held there ([notices](#notices), Giving its place), and gives its own up
-to a message for a node that arrives when the queue is full
-([delivery queue](#delivery-queue)); it keeps no newer message of its
-node waiting outside the window ([delivery](#delivery)). With no place it
-is dropped, as is one whose node the relay does not hear or holds no mail
-for, being carried or sleepy, and one held whose node leaves the heard
-table ([delivery queue](#delivery-queue)); nobody is told (roadmap D244). One the
-relay holds when it reboots into a new image is kept, with the rest of
-what it holds ([updates over the mesh](#updates-over-the-mesh), the
-install).
+**A sleepy parent.** A return to a sleepy node with an anchor, its own
+message come back, waits in the delivery queue while the node is in the
+relay's heard table ([heard table](#heard-table)), and goes as a message
+for that node does ([delivery](#delivery)). What the flush of a relay
+that turns sleepy ([sleepy nodes](#sleepy-nodes)) does not deliver is
+dropped, not handed on. A return takes a free place in the queue, or that
+of a notice held there ([notices](#notices), Giving its place), and gives
+its own up to a message for a node that arrives when the queue is full
+([delivery queue](#delivery-queue)). With no place it is dropped, as is
+one at a relay that holds no mail, being carried or sleepy
+([nodes](#nodes)), and one whose node is not, or no longer, in the heard
+table ([delivery queue](#delivery-queue)); nobody is told (roadmap D244,
+D322). One the relay holds when it reboots into a new image is kept, with
+the rest of what it holds ([updates over the mesh](#updates-over-the-mesh),
+the install).
 
 **The origin** has no parent: with no candidate left it gives the message
 back to its application ([addresses](#addresses); [sending](phone-link.md#sending),
@@ -1435,8 +1433,9 @@ search's wrong hops.
   ([a sleepy node's own message](#a-sleepy-nodes-own-message)): fresh work
   for the taker ([receiving DATA](#receiving-data)), whose record has the
   sleepy node as parent.
-- A relay sending for its own application sends 1.
-- A relay sends its highest `hops` plus one, forwarding, returning or
+- Any other node sending for its own application sends 1: a relay, or a
+  sleepy node without an anchor ([sleepy nodes alone](#sleepy-nodes-alone)).
+- A node sends its highest `hops` plus one, forwarding, returning or
   delivering.
 
 A message's **highest counts** are its record's
@@ -1884,14 +1883,16 @@ estimate.
 
 ### Heard table
 
-A node that is not sleepy keeps the sleepy nodes with an anchor it hears
-beat in its **heard table**:
+A node that is not sleepy keeps sleepy nodes with an anchor in its
+**heard table**. One enters when its beat is heard, or when this node
+takes its own message, a DATA with count 0 ([hop count](#hop-count);
+roadmap D322):
 
 | | |
 |---|---|
 | size | 256 entries, by ID: the sleepy nodes whose beats a relay on a roof can decode at the design density ([capacity and sizing](#capacity-and-sizing)). A roof's 2 dB of noise leaves 127 dB of the budget; a beat sent indoors loses a wall, 14.4 dB, and 25.2 dB in its first metre, and the 87.4 dB left reach 10^(87.4 / 36) = 268 m. The spread of 7.2 dB widens the mean area by e^(2 (7.2 ln 10 / 36)²) = 1.53, to 1.53 × π × 0.268² = 0.35 km², where 714 users a km² have 246 nodes. 256 holds them all even when every one beats on the relay's own channel (roadmap D300). The delivery queue is sized from it ([delivery queue](#delivery-queue)) |
-| each entry | the node's home channel; until when it listens ([delivery](#delivery)); whether a delivery to it went unanswered since its last beat |
-| kept | two beat periods, the delivery TTL, after the last frame heard from the node: a beat, its own DATA, whose `aux` also names its home channel ([packet sender](#packet-sender)), or its ACK of a delivery (roadmap D53) |
+| each entry | the node's home channel, from its beat or the `aux` of its DATA ([packet sender](#packet-sender)); until when it listens ([delivery](#delivery)), not at all for a node entered by its own message; whether a delivery to it went unanswered since its last beat |
+| kept | two beat periods, the delivery TTL, after the last frame heard from the node: a beat, its own DATA, or its ACK of a delivery (roadmap D53) |
 | when full | a newcomer takes the place of an expired entry, else of the one heard longest ago (roadmap D61). That node's messages then wait for its next beat, at most a beat period, 300 s, which takes a place again: a delay, though a message for it may reach its delivery TTL meanwhile, and a return or a notice held for it may be dropped as for a node gone from the table, each by the delivery queue's rule ([delivery queue](#delivery-queue)) |
 
 ### Delivery queue
@@ -1955,9 +1956,11 @@ repeated longest ago; time alone forgets nothing.
 
 A message that reaches the owner of its position ([owner](#owner)) and is
 for another node waits in the owner's delivery queue
-([delivery queue](#delivery-queue)); while the owner hears that node beat,
-it is the node's **holder**. The last hop is not fresh work
-([receiving DATA](#receiving-data)).
+([delivery queue](#delivery-queue)); the last hop is not fresh work
+([receiving DATA](#receiving-data)). A return or a notice held for a
+sleepy parent waits there too ([return to parent](#return-to-parent),
+[notices](#notices)). A node that holds any of these for a node in its
+heard table ([heard table](#heard-table)) is that node's **holder**.
 
 An owner's delivery has the node's ID in `dst_hop` and `dst_id`; a
 return held for a sleepy parent ([return to parent](#return-to-parent))
@@ -1980,9 +1983,9 @@ attempts.
 | the holder's bucket | once it would keep the next message past the hand-over, the node leaves its window and the rest wait for its next beat ([duty cycle cap](#duty-cycle-cap)) |
 | a delivery unanswered | marks the node out of its window; its messages wait for its next beat |
 
-**Outside the window, with the long preamble.** A message for a node the
-holder hears, outside the node's window, goes at once as DATA with the
-long preamble
+**Outside the window, with the long preamble.** Outside the node's
+window, what the holder holds for it goes at once with the long
+preamble
 ([duty-cycled receive and the long preamble](#duty-cycled-receive-and-the-long-preamble)),
 the node's oldest first and one at a time, while the holder spares the
 long frame ([next hop](#next-hop)). Once the node has taken one, it
@@ -2034,7 +2037,7 @@ a message from its application only while the anchor is not banned.
 | refused | back to the application with the wait the refusal asks ([bans](#bans)); the node takes no message of the application's until that wait is over ([addresses](#addresses)) |
 | unanswered | tried again until taken: after 60 s, doubled for each unanswered hand-over to that anchor in a row up to the delivery TTL, 600 s, or when the anchor's ban ends if later. The wait is for the anchor that did not answer: taking another anchor, or leaving it for none ([relay choice](#relay-choice)), ends it (roadmap D54, D273) |
 | no live neighbour left | back to the application, no neighbour ([receiving DATA](#receiving-data)) |
-| returned by the anchor | its search found no way: back to the application, no way ([return to parent](#return-to-parent)) |
+| returned | its search found no way: back to the application, no way ([return to parent](#return-to-parent)) |
 
 ### Sleepy nodes alone
 
@@ -2179,7 +2182,7 @@ the notice follows from its record of the message
 |---|---|
 | is gone, or the notice would not move it forward (The record) | takes the notice, which ends here, nobody told |
 | names a sender of its application: this is the origin | takes it, and tells its application |
-| holds a sleepy parent, the message that node's own, which this node does not hear beat or holds no mail for ([return to parent](#return-to-parent), A sleepy parent) | takes it, and it ends here, nobody told |
+| holds a sleepy parent, the message that node's own, which is not in this node's heard table, or this node holds no mail ([return to parent](#return-to-parent), A sleepy parent) | takes it, and it ends here, nobody told |
 | holds a parent | passes it on: takes it only for a place, and without one refuses for want of room ([bans](#bans)) |
 | holds neither a parent nor a sender, as for a message handed on after a flush ([sleepy nodes](#sleepy-nodes), Turning sleepy), released from a wait for a refuser, or the node's own put back after a reboot that kept no tables ([updates over the mesh](#updates-over-the-mesh), the install) | takes it, and it ends here, nobody told |
 
@@ -2193,13 +2196,13 @@ waiting there gives (Giving its place).
 Once its ACK has gone the node moves its record and passes the notice
 on, or, at the origin, tells its application the message's long ID, the
 notice's kind and the message's sender ([sending](phone-link.md#sending),
-Notices). A sleepy node takes one in its window as it takes a DATA
-([delivery](#delivery)).
+Notices). A sleepy node takes one as it takes a DATA ([delivery](#delivery)).
 
 **Losses.** Nobody is told of a lost notice. A notice is lost:
 
 - where a return is: a hop unanswered and its parent demoted or gone, a
-  sleepy parent its relay does not hear beat, no place in a delivery
+  sleepy parent not in its relay's heard table or at a relay that holds
+  no mail, no place in a delivery
   queue, a record replaced ([message records](#message-records));
 - at any reset but an install's reboot, and, queued, at an install's
   reboot that erases the tables, as it is routed by its message's record
