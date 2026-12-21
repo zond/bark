@@ -70,17 +70,12 @@ impl Node {
         }
         let home = n.home;
         // Outside its window, and not known to be out of reach, its oldest
-        // but a notice, which never goes so and keeps nothing newer
-        // waiting (spec "Delivery").
+        // (spec "Delivery").
         let early = !listens && !self.config.switches.sleepy_listens && !n.missed();
         if !listens && !early {
             return Ok(());
         }
-        let Some(q) = self
-            .delivery
-            .iter()
-            .find(|q| q.node == node && !q.waits() && !(early && q.notice().is_some()))
-        else {
+        let Some(q) = self.delivery.iter().find(|q| q.node == node && !q.waits()) else {
             return Ok(());
         };
         let preamble = if early {

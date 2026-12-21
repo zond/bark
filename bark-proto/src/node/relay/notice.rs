@@ -30,7 +30,7 @@ enum Way {
     Origin(u8),
     /// On to the parent, through the send queue.
     Parent(NodeId),
-    /// On to a sleepy parent this node holds for, in its window.
+    /// On to a sleepy parent this node holds for, as a message for it goes.
     Held(NodeId),
     /// The parent is a sleepy node this node cannot reach: it ends here,
     /// nobody told, as a return to it would.

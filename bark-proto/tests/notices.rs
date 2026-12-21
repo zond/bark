@@ -281,11 +281,11 @@ fn a_message_dropped_at_its_owner_brings_a_not_there_notice() {
 }
 
 /// A sleepy origin's notice waits at its anchor, held in the delivery
-/// queue for its window, as a return to it would (spec "Return to
-/// parent", "Notices"): S sends to D through its anchor A, which begins
-/// the arrived notice and hands it to S in its window.
+/// queue, as a return to it would (spec "Return to parent", "Notices"):
+/// S sends to D through its anchor A, which begins the arrived notice and
+/// hands it to S as a message for S goes.
 #[test]
-fn a_sleepy_origin_is_told_in_its_window() {
+fn a_sleepy_origin_is_told_by_its_anchor() {
     let (a, d, s) = (0, 1, 2);
     let mut h = Harness::powered(vec![
         node(0.0, false, 21),

@@ -776,3 +776,131 @@ fn a_notice_taken_for_a_held_notice_s_place_is_kept_once_its_ack_has_gone() {
     assert_eq!(dropped(&traces, id), None, "{traces:?}");
     assert!(r.delivery.iter().any(|q| q.msg_id == id), "held");
 }
+
+/// The notice frames `frames` holds: receiver and preamble.
+fn notice_frames(frames: &[Frame]) -> Vec<(NodeId, u16)> {
+    frames
+        .iter()
+        .filter_map(|f| match Packet::decode(f.payload()) {
+            Ok(Packet::Notice(n)) => Some((n.dst_hop, f.preamble_symbols)),
+            _ => None,
+        })
+        .collect()
+}
+
+/// Begin the arrived notice of `of` outside its parent's window, R's
+/// bucket left holding a short frame but not a long one if `spent`, and
+/// run `run` on: the frames sent.
+fn notice_outside_the_window(
+    r: &mut Node,
+    of: MsgId,
+    now: &mut Instant,
+    spent: bool,
+    run: Duration,
+) -> Vec<Frame> {
+    // A beat clears the miss of the return before, and its window ends.
+    let s = r.heard.iter().next().map(|n| n.id).expect("its parent");
+    beat_brings_notice(r, now, s);
+    *now += Duration::from_secs(10);
+    assert!(!r.listening(s, *now) && r.heard.get(s).is_some_and(|n| !n.missed()));
+    if spent {
+        let spend = r.radio.budget().available(*now) - Duration::from_millis(1_000);
+        r.radio.budget_mut().record(spend, *now);
+    }
+    let mut pending = Vec::new();
+    r.begin_notice(of, NoticeKind::Arrived, true, *now, &mut |a| {
+        pending.push(a)
+    });
+    r.handle(Event::Wakeup, *now, &mut |a| pending.push(a));
+    let until = *now + run;
+    let mut frames = Vec::new();
+    drive_all(r, now, until, pending, &mut |_, a| {
+        if let Action::Transmit(f) = a {
+            frames.push(f)
+        }
+    });
+    frames
+}
+
+/// S's beat heard: the notice frames sent until the first.
+fn beat_brings_notice(r: &mut Node, now: &mut Instant, s: NodeId) -> Vec<(NodeId, u16)> {
+    let beat = crate::wire::Heartbeat {
+        sent: 0,
+        role: crate::wire::HeartbeatRole::Sleepy,
+        carried: false,
+        home: r.home,
+        formats: crate::wire::Formats::OURS,
+        map_point: false,
+        ping: false,
+        timing: None,
+        id: s,
+        short: r.config.node.position.short(),
+        section: None,
+    };
+    let (frames, _) = heard(r, now, &Packet::Heartbeat(beat));
+    notice_frames(&frames)
+}
+
+/// Whether `actions` say the arrived notice of `of` reached `s`.
+fn passed(actions: &[Action], of: MsgId, s: NodeId) -> bool {
+    actions.iter().any(|a| {
+        matches!(
+            a,
+            Action::Trace(Trace::NoticePassed { of: o, to, sleepy: true, .. }) if *o == of && *to == s
+        )
+    })
+}
+
+/// A notice held for a sleepy parent goes outside its window at once
+/// with the long preamble while the bucket spares the long frame, as a
+/// message for that node does (spec "Notices", "Delivery").
+#[test]
+fn a_held_notice_goes_at_once_with_the_long_preamble() {
+    let (mut r, of, s, mut now) = holding_for_parent();
+    assert!(!r.listening(s, now));
+    let frames = notice_outside_the_window(&mut r, of, &mut now, false, Duration::from_millis(100));
+    assert_eq!(notice_frames(&frames), [(s, LONG_PREAMBLE_SYMBOLS)]);
+    let id = of.notice(NoticeKind::Arrived);
+    let actions = answered(&mut r, &mut now, id, s, false);
+    assert!(passed(&actions, of, s), "{actions:?}");
+    assert!(held(&r, s).is_empty());
+}
+
+/// With a bucket that does not spare the long frame, a held notice waits
+/// for its parent's beat and goes in the window after it (spec "Notices",
+/// "Delivery").
+#[test]
+fn a_held_notice_waits_for_the_beat_when_the_bucket_lacks() {
+    let (mut r, of, s, mut now) = holding_for_parent();
+    let frames = notice_outside_the_window(&mut r, of, &mut now, true, Duration::from_secs(10));
+    assert!(
+        notice_frames(&frames).is_empty(),
+        "{:?}",
+        notice_frames(&frames)
+    );
+    assert_eq!(held(&r, s), [NoticeKind::Arrived]);
+    now += Duration::from_secs(60);
+    let sent = beat_brings_notice(&mut r, &mut now, s);
+    assert_eq!(sent.first(), Some(&(s, MIN_PREAMBLE_SYMBOLS)), "{sent:?}");
+}
+
+/// A held notice sent with the long preamble and unanswered marks its
+/// parent out of reach: it waits for the next beat and goes in the window
+/// after it (spec "Delivery").
+#[test]
+fn a_held_notice_unanswered_with_the_long_preamble_waits_for_the_beat() {
+    let (mut r, of, s, mut now) = holding_for_parent();
+    let frames = notice_outside_the_window(&mut r, of, &mut now, false, Duration::from_secs(10));
+    let attempts = usize::from(r.config.numbers.hop_attempts);
+    assert_eq!(
+        notice_frames(&frames),
+        std::vec![(s, LONG_PREAMBLE_SYMBOLS); attempts]
+    );
+    assert!(r.heard.get(s).is_some_and(|n| n.missed()));
+    let later = now + Duration::from_secs(60);
+    let quiet = drive(&mut r, &mut now, later);
+    let quiet: Vec<Frame> = quiet.into_iter().map(|(_, f)| f).collect();
+    assert!(notice_frames(&quiet).is_empty());
+    let sent = beat_brings_notice(&mut r, &mut now, s);
+    assert_eq!(sent.first(), Some(&(s, MIN_PREAMBLE_SYMBOLS)), "{sent:?}");
+}

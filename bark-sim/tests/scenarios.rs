@@ -1493,7 +1493,7 @@ fn the_anchor_named_by_its_sleepy_node_is_silenced_and_back() {
 }
 
 /// A sleepy node's texts set the notify bit (spec "Notices"): each delivered one brings
-/// its sender an arrived notice, in its window at its anchor, and none of
+/// its sender an arrived notice from its anchor, and none of
 /// the protocol's rules on notices is broken.
 #[test]
 fn a_sleepy_sender_is_told_its_texts_arrived() {
