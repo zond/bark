@@ -1384,15 +1384,15 @@ neighbour. A parent that answers seen: the relay drops the message
 **A sleepy parent.** A return to a sleepy node with an anchor that is in
 the relay's heard table ([heard table](#heard-table)), its own message
 come back, waits in the delivery queue
-as a message for that node does and goes in the node's window
-([delivery](#delivery)), with the long preamble only in the flush of a
-relay that turns sleepy ([sleepy nodes](#sleepy-nodes)): one attempt, as
-for any message it holds, and what that does not deliver is dropped, not
+and goes as a message for that node does ([delivery](#delivery)): in
+the node's window, or outside it with the long preamble while the relay
+spares the long frame (roadmap D322). In the flush of a relay that turns
+sleepy ([sleepy nodes](#sleepy-nodes)) it has one attempt, as any
+message the relay holds, and what that does not deliver is dropped, not
 handed on. A return takes a free place in the queue, or that of a notice
 held there ([notices](#notices), Giving its place), and gives its own up
 to a message for a node that arrives when the queue is full
-([delivery queue](#delivery-queue)); it keeps no newer message of its
-node waiting outside the window ([delivery](#delivery)). With no place it
+([delivery queue](#delivery-queue)). With no place it
 is dropped, as is one whose relay holds no mail, being carried or sleepy,
 and so has no heard table, and one held whose node leaves the heard
 table ([delivery queue](#delivery-queue)); nobody is told (roadmap D244).
@@ -1988,8 +1988,10 @@ attempts.
 | a delivery unanswered | marks the node out of its window; its messages wait for its next beat |
 
 **Outside the window, with the long preamble.** A message for a node the
-holder hears, outside the node's window, goes at once as DATA with the
-long preamble
+holder hears, or a return or a notice held for it
+([return to parent](#return-to-parent), [notices](#notices)), outside the
+node's window, goes at once as DATA, or as the notice, with the long
+preamble
 ([duty-cycled receive and the long preamble](#duty-cycled-receive-and-the-long-preamble)),
 the node's oldest first and one at a time, while the holder spares the
 long frame ([next hop](#next-hop)). Once the node has taken one, it

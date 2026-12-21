@@ -48,6 +48,21 @@ One rule changes: what puts a sleepy node in a relay's heard table.
 | if no beat comes | | dropped when the node leaves the heard table, 600 s after its DATA, nobody told: the rule a held return has today |
 | a notice for such a node's own message | ends there, as the return does | held likewise |
 
+A second change, asked for by the owner on 2026-12-21 and decided by
+the measurement of step 6:
+
+| | how it is | how it will be |
+|---|---|---|
+| a return or a notice held for a sleepy parent, outside the node's window | waits for the node's next beat; the long preamble only in the flush of a relay turning sleepy | goes at once with the long preamble while the relay spares the long frame, as a message for that node does (roadmap D112), the node's oldest first; else in the window |
+
+Why: a return held "as a message for that node" was then kept from the
+one way such a message goes between beats, with no measurement behind
+the exception. The person's app shows the message as sent until the
+return comes, up to a beat period, 300 s. The long frame goes only on
+airtime the relay has spare. What it costs, the relays' airtime and a
+sleepy node's current, is measured before and after; if it is not
+small, the exception stays and this row is struck.
+
 Nothing on the air changes: no packet, field or timer is added, and no
 version is raised. The air format stays 2.
 
