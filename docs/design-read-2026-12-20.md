@@ -92,13 +92,13 @@ The bench's whole round is run again before the next release.
    protocol" in `AGENTS.md`.
 2. Done 2026-12-21: the scripts' numbers copied from the Rust code
    (`image.py`, `uf2.py`) are held to it by `bark-image/tests/scripts.rs`.
-3. Done 2026-12-21: `bark-app/lib/mailbox.dart` by job (`mailbox.dart`
-   the fetches, `home.dart`, `old_home.dart`, `owner.dart`), with one
-   state for a fetch that is wanted and one sender (D1 to D3, M2).
-   Left: `links.dart` (M11) and `ui/common.dart` (M8); and two calls
-   that fetch past the one sender (`Mailbox.fetchHereOrNext`,
-   `Mailbox.ask` with a link up), which may queue a second fetch beside
-   one not yet taken, where the specification allows one.
+3. Done 2026-12-21, the app: `mailbox.dart` by job (`home.dart`,
+   `old_home.dart`, `owner.dart`); the search's loop in `search.dart`
+   (M11); the screens' shared pieces by subject under `ui/` (M8); and
+   every fetch by the one sender, so that the person's ask waits for
+   the node to take the fetch before. Left: leaving the old home
+   fetches past the sender (`old_home.dart`, `messenger.fetchFrom`),
+   and an ask that waits with a node linked says it "waits for a node".
 4. Done 2026-12-21: `bark-fw/src/node/` (the loop, `app.rs`,
    `shown.rs`, `boot.rs`, `report.rs`; W2) and `update/mesh/` (what the
    tasks share, `radio.rs`, `served.rs`, `pass.rs`; W6): pure moves,
