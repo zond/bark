@@ -59,8 +59,9 @@ class Mailbox extends ChangeNotifier {
   /// (`Links.roundNow`).
   final Future<void> Function() roundNow;
 
-  /// The search runs with no link up (`Links.lookingNow`).
-  final bool Function() looking;
+  /// When Android should wake the phone for a round of the search, on
+  /// [mono], or null (`Links.lookAt`).
+  final Duration? Function() lookAt;
 
   Mailbox({
     required this.sodium,
@@ -74,7 +75,7 @@ class Mailbox extends ChangeNotifier {
     required this.guestHere,
     required this.connect,
     required this.roundNow,
-    required this.looking,
+    required this.lookAt,
   }) {
     messenger
       ..summarised = _answered
@@ -211,7 +212,7 @@ class Mailbox extends ChangeNotifier {
     // Android wakes the phone at the same time, while there is anything
     // to wake for: a home, away from it; or sooner, for a look round.
     var wake = at != null && !atHome && !guestAtHome ? at : null;
-    final look = _lookAt();
+    final look = lookAt();
     if (look != null && (wake == null || look < wake)) wake = look;
     if (wake != _wakeAt) {
       _wakeAt = wake;
@@ -220,37 +221,6 @@ class Mailbox extends ChangeNotifier {
   }
 
   static void _noWake(Duration? after) {}
-
-  /// Since when the phone has looked without a wake, and the step of the
-  /// wait reached while no node is in use.
-  ({Duration from, int step})? _look;
-
-  /// When Android wakes the phone for a round of the search ([woken]),
-  /// while the search runs with no link up ([looking]): with no standing
-  /// link no node tells the phone of its mail, and with the screen off the
-  /// search's timers do not run. Every [FetchRules.settle], the rules' own
-  /// step, while a public node is in use between errands, so that its
-  /// inbox is read and a fetch due goes within it; Android in Doze
-  /// delivers an app's inexact alarm at most once in each of its
-  /// maintenance windows, minutes apart (`bark-app/README.md`,
-  /// "Notifications and the background link"). With none in use, by the
-  /// steps of [FetchRules.retryWait], each wake that finds none taking the
-  /// next, as a phone out of reach would scan for nothing.
-  Duration? _lookAt() {
-    if (!looking()) {
-      _look = null;
-      return null;
-    }
-    final t = mono();
-    final inUse = guestHere() != null;
-    Duration wait(int step) =>
-        inUse ? FetchRules.settle : FetchRules.retryWait(step);
-    var l = _look ??= (from: t, step: 1);
-    if (l.from + wait(l.step) <= t) {
-      l = _look = (from: t, step: inUse ? 1 : l.step + 1);
-    }
-    return l.from + wait(l.step);
-  }
 
   /// When Android is asked to wake the phone, on [mono].
   Duration? _wakeAt;
