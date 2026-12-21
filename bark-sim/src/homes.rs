@@ -472,7 +472,7 @@ impl Sim {
     /// an address and a live neighbour (spec "Mailbox", When the app
     /// fetches).
     fn in_reach(&self, node: u32) -> bool {
-        let local = self.clocks[node as usize].local(self.now);
+        let local = self.nodes[node as usize].clock.local(self.now);
         self.nodes[node as usize].alive
             && self.own_address(node).is_some()
             && self.relays[node as usize].neighbour_counts(local).heard > 0

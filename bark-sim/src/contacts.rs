@@ -584,7 +584,7 @@ impl Sim {
             return;
         };
         // Its role is known once it has been told its power.
-        if c.cards[p as usize].is_some() || !self.powered[node as usize] {
+        if c.cards[p as usize].is_some() || !self.nodes[node as usize].power.told {
             return;
         }
         let core = &self.relays[node as usize];

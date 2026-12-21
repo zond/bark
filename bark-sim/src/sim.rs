@@ -177,8 +177,30 @@ impl Excursion {
     }
 }
 
-/// Driver state of one node.
+/// One node: who and where it is, its clock, its power, its GPS, and its
+/// radio as its driver drives it. Its core is `Sim::relays`.
 pub(crate) struct NodeState {
+    /// Its ID, assigned here (spec "Addresses"): one per node but for the
+    /// pairs the scenario forces to share one.
+    pub id: NodeId,
+    /// Its name in the scenario, if it has one.
+    pub name: Option<String>,
+    /// Where it is placed, on the local grid and on the Earth, and its
+    /// antenna's site: a walker's place is its walk's (`Sim::place`).
+    pub xy: Xy,
+    pub position: Position,
+    pub site: Site,
+    pub clock: Clock,
+    pub power: Power,
+    pub gps: NodeGps,
+    /// Since when it has been on and sleepy, if it is
+    /// ([`Sim::sleepy_clock`]).
+    pub sleepy_since: Option<Instant>,
+    /// The draws of its own availability process, for a sleepy node when
+    /// the scenario has one.
+    pub avail_rng: Option<Stream>,
+    /// What the trace before its next transmission said it is.
+    pub next_tx: TxMark,
     pub alive: bool,
     /// In radio reach (false while a leaf is dark).
     pub present: bool,
@@ -232,6 +254,38 @@ pub(crate) struct NodeState {
     /// Every RSSI reading on this channel reads this level
     /// (`ScriptAction::Loud`), until the node powers off.
     pub loud: Option<(Channel, i16)>,
+}
+
+/// A node's power: its switch-on, what its driver knows of its supply, and
+/// what it keeps across a reboot.
+pub(crate) struct Power {
+    /// Whether it is on USB now (`power.rs`): at first the relays.
+    pub external: bool,
+    /// Whether it has been told its power since it was first switched on:
+    /// until then its core's role is not its own.
+    pub told: bool,
+    /// When it is switched on, and whether it is still to be.
+    pub boot_at: Instant,
+    pub pending_boot: bool,
+    /// When its core last booted: its first boot, or a restart.
+    pub booted_at: Instant,
+    /// Its battery as its driver knows it (`bark_node::battery`).
+    pub battery: Battery,
+    /// What it last asked to keep across a reboot, and how often it asked:
+    /// in all, and after the settle time.
+    pub stored: Option<bark_node::store::Stored>,
+    pub writes: StoreCount,
+}
+
+/// A node's GPS.
+pub(crate) struct NodeGps {
+    /// Its fault, if it has one: from when, how, and in which direction.
+    pub fault: Option<(Instant, crate::scenario::FaultKind, f64, Xy)>,
+    /// For a node that is not sleepy, with `[gps] error_m`, the error of
+    /// its fixes, when it was last drawn, and the stream it is drawn from.
+    pub error: Option<(Xy, Instant, Stream)>,
+    /// Its receiver's searches (`gps.rs`).
+    pub receiver: crate::gps::Receiver,
 }
 
 impl NodeState {
@@ -312,7 +366,7 @@ pub(crate) struct Interferer {
 
 /// How often a node asked to keep its state across a reboot.
 #[derive(Clone, Copy, Default)]
-struct StoreCount {
+pub(crate) struct StoreCount {
     all: u32,
     /// After the settle time.
     settled: u32,
@@ -346,29 +400,16 @@ pub struct Sim {
     /// above which RSSI exceeds the noise by the protocol's busy threshold.
     pub(crate) busy_over_noise: f64,
     pub(crate) links: LinkTable,
-    names: Vec<Option<String>>,
-    pub(crate) xy: Vec<Xy>,
-    pub(crate) sites: Vec<Site>,
     /// The walking nodes, if any walk.
     pub(crate) walks: Option<Walks>,
     /// Where the local grid is on the Earth.
     pub(crate) origin: Origin,
     /// Whether the core being handed a GPS fix (`Ev::Fix`) is.
     pub(crate) fixing: bool,
-    /// Each node's ID, assigned here (spec "Addresses"): one per node but
-    /// for the pairs the scenario forces to share one.
-    pub(crate) ids: Vec<NodeId>,
     /// The forced pairs, and whether each shares its ID (`SharedIds`).
     pub(crate) pairs: Vec<crate::metrics::Pair>,
-    /// Per node, its GPS fault: from when, how, and in which direction;
-    /// whether fixes are checked.
-    gps_fault: Vec<Option<(Instant, crate::scenario::FaultKind, f64, Xy)>>,
+    /// The scenario's GPS: its errors, whether fixes are checked.
     pub(crate) gps: crate::scenario::Gps,
-    /// Per node that is not sleepy, with `[gps] error_m`, the error of its
-    /// fixes, when it was last drawn, and the stream it is drawn from.
-    gps_error: Vec<(Xy, Instant, Stream)>,
-    /// Per node, its GPS receiver's searches (`gps.rs`).
-    pub(crate) receivers: Vec<crate::gps::Receiver>,
     /// What is followed of the nodes that move (`carried.rs`).
     pub(crate) carried: crate::carried::CarriedWatch,
     /// The nodes about to send a heartbeat for a change
@@ -379,13 +420,9 @@ pub struct Sim {
     /// Whether the relay a core event is being delivered to was booting
     /// before it, so that its boot choice is not counted as a move.
     pub(crate) was_booting: bool,
-    pub(crate) positions: Vec<Position>,
     /// Nodes `0..n_relays` are not sleepy at boot; the rest, placed as
     /// leaves, are.
     n_relays: u32,
-    /// Per node, whether it is on USB now (`power.rs`): at first the
-    /// relays.
-    pub(crate) external: Vec<bool>,
     /// The nodes whose power switches, if any (`scenario::Power`).
     pub(crate) power: Option<crate::power::PowerModel>,
     /// The nodes' batteries and the grid's outages, if any
@@ -419,30 +456,16 @@ pub struct Sim {
     /// for them.
     pub(crate) homes: Option<Box<crate::homes::Homes>>,
     pub(crate) home_nodes_placed: u64,
-    /// Per node, whether it has been told its power since it was first
-    /// switched on: until then its core's role is not its own.
-    pub(crate) powered: Vec<bool>,
     /// The people's nodes, in node order: relays placed as leaves, then the
     /// sleepy nodes. They send and receive the texts.
     pub(crate) people: Vec<u32>,
     /// Per node, its index in `people`, or `u32::MAX`.
     pub(crate) person_of: Vec<u32>,
-    /// When each node is switched on, and whether it is still to be.
-    pub(crate) boot_at: Vec<Instant>,
-    /// When each node's core last booted: its first boot, or a restart.
-    pub(crate) booted_at: Vec<Instant>,
-    pending_boot: Vec<bool>,
-    /// Each node's clock.
-    pub(crate) clocks: Vec<Clock>,
-    /// Since when each node has been on and sleepy, if it is
-    /// ([`Sim::sleepy_clock`]).
-    sleepy_since: Vec<Option<Instant>>,
     /// The sleepy nodes that booted with no place (`scenario::Places`).
     pub(crate) unplaced: Vec<u32>,
     /// What is followed of the sleepy nodes' anchors (`anchors.rs`).
     pub(crate) anchors: Anchors,
     availability: Option<(f64, f64)>,
-    avail_rng: Vec<Stream>,
     /// Sleepy node by ID, as [`key`] gives it.
     pub(crate) sleepy_index: HashMap<u64, u32>,
     /// What DATA to sleepy nodes meets (`sleepy_data.rs`).
@@ -497,22 +520,14 @@ pub struct Sim {
     pub(crate) handovers: crate::handovers::HandOverWatch,
     /// Every boot, watched until the node takes part (`boots.rs`).
     pub(crate) boots: Boots,
-    /// Per node, what the trace before its next transmission said it is.
-    next_tx: Vec<TxMark>,
-    /// Per node, what it last asked to keep across a reboot, and how
-    /// often it asked: in all, and after the settle time.
-    pub(crate) stored: Vec<Option<bark_node::store::Stored>>,
-    /// Each node's battery as its driver knows it (`bark_node::battery`),
-    /// and the levels of a driver that reads one.
-    pub(crate) batteries: Vec<Battery>,
+    /// The battery levels of a driver that reads one.
     levels: Option<BatteryLevels>,
-    store_writes: Vec<StoreCount>,
 }
 
 /// What the trace before a node's transmission said the frame is
 /// (`metrics::BootAirtime`).
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-enum TxMark {
+pub(crate) enum TxMark {
     #[default]
     None,
     Burst,
@@ -676,8 +691,50 @@ impl Sim {
             .map(|i| Node::new(config_for(i), core_seed(i)))
             .collect();
 
+        let relay_index = (0..n_relays).map(|i| (key(ids[i as usize]), i)).collect();
+        let sleepy_index = (n_relays..n as u32)
+            .map(|i| (key(ids[i as usize]), i))
+            .collect();
+        let clock = |i: usize| match sc.clocks.drift_ppm {
+            drift if drift > 0.0 => {
+                let u = Stream::new(sc.seed, Purpose::Clock, i as u64).uniform();
+                Clock::off_by((2.0 * u - 1.0) * drift)
+            }
+            _ => Clock::default(),
+        };
         let nodes: Vec<NodeState> = (0..n)
-            .map(|_| NodeState {
+            .map(|i| NodeState {
+                id: ids[i],
+                name: names[i].clone(),
+                xy: xy[i],
+                position: positions[i],
+                site: site[i],
+                clock: clock(i),
+                power: Power {
+                    external: i < n_relays as usize,
+                    told: false,
+                    boot_at: Instant::ZERO,
+                    pending_boot: true,
+                    booted_at: Instant::ZERO,
+                    battery: Battery::at_boot(
+                        Default::default(),
+                        levels,
+                        stored[i].map(|s| s.role),
+                    ),
+                    stored: stored[i].map(|core| bark_node::store::Stored {
+                        core,
+                        battery: Default::default(),
+                    }),
+                    writes: StoreCount::default(),
+                },
+                gps: NodeGps {
+                    fault: None,
+                    error: None,
+                    receiver: Default::default(),
+                },
+                sleepy_since: None,
+                avail_rng: None,
+                next_tx: TxMark::None,
                 alive: true,
                 present: true,
                 avail_dark: false,
@@ -729,35 +786,24 @@ impl Sim {
             rej,
             busy_over_noise,
             links,
-            names,
-            xy,
-            relay_index: (0..n_relays).map(|i| (key(ids[i as usize]), i)).collect(),
-            reports: Reports::new(ids.len()),
-            sleepy_index: (n_relays..n as u32)
-                .map(|i| (key(ids[i as usize]), i))
-                .collect(),
+            relay_index,
+            reports: Reports::new(n),
+            sleepy_index,
             sleepy_data: crate::sleepy_data::SleepyDataWatch::new(n - n_relays as usize),
             beat_losses: HashMap::new(),
             groups_together: Vec::new(),
             checks: crate::checks::Checks::new(n),
             skips: crate::skips::Skips::new(n),
             reboot_groups: Vec::new(),
-            ids,
             pairs,
-            gps_fault: vec![None; n],
             gps: sc.gps.clone(),
-            gps_error: Vec::new(),
-            receivers: vec![Default::default(); n],
             carried: Default::default(),
             changing: Default::default(),
-            positions,
-            sites: site,
             walks,
             origin,
             fixing: false,
             was_booting: false,
             n_relays,
-            external: (0..n as u32).map(|i| i < n_relays).collect(),
             power: None,
             battery: None,
             update: None,
@@ -778,28 +824,11 @@ impl Sim {
             traffic: Traffic::new(n, sc.seed),
             homes: None,
             home_nodes_placed: placed.iter().filter(|p| p.home_node).count() as u64,
-            powered: vec![false; n],
             people,
             person_of,
-            boot_at: vec![Instant::ZERO; n],
-            booted_at: vec![Instant::ZERO; n],
-            clocks: (0..n as u64)
-                .map(|i| {
-                    let drift = sc.clocks.drift_ppm;
-                    if drift > 0.0 {
-                        let u = Stream::new(sc.seed, Purpose::Clock, i).uniform();
-                        Clock::off_by((2.0 * u - 1.0) * drift)
-                    } else {
-                        Clock::default()
-                    }
-                })
-                .collect(),
-            pending_boot: vec![true; n],
-            sleepy_since: vec![None; n],
             unplaced: (0..n as u32).filter(|&i| unplaced[i as usize]).collect(),
             anchors: Anchors::new(n),
             availability: None,
-            avail_rng: Vec::new(),
             texts: Texts::default(),
             notices: Default::default(),
             app,
@@ -820,22 +849,7 @@ impl Sim {
             margin: None,
             handovers: Default::default(),
             boots: Boots::new(n),
-            next_tx: vec![TxMark::None; n],
-            batteries: stored
-                .iter()
-                .map(|s| Battery::at_boot(Default::default(), levels, s.map(|s| s.role)))
-                .collect(),
             levels,
-            stored: stored
-                .into_iter()
-                .map(|s| {
-                    s.map(|core| bark_node::store::Stored {
-                        core,
-                        battery: Default::default(),
-                    })
-                })
-                .collect(),
-            store_writes: vec![StoreCount::default(); n],
         };
         sim.texts.component = sim.components();
         sim.setup(sc, &placed)?;
@@ -858,7 +872,7 @@ impl Sim {
             } else {
                 Instant::ZERO
             };
-            self.boot_at[i] = at;
+            self.nodes[i].power.boot_at = at;
             self.nodes[i].alive = false;
             self.push(at, Ev::Boot(i as u32));
         }
@@ -893,12 +907,12 @@ impl Sim {
             let floor = self.radio.cutoff_dbm();
             let walks = self.walks.as_ref();
             let reach = self
-                .xy
+                .nodes
                 .iter()
                 .enumerate()
                 .filter(|(i, _)| !walks.is_some_and(|w| w.walks(*i as u32)))
-                .filter_map(|(i, &p)| {
-                    let mut dbm = s.power_dbm - sc.links.path_loss_db(at.dist(p));
+                .filter_map(|(i, st)| {
+                    let mut dbm = s.power_dbm - sc.links.path_loss_db(at.dist(st.xy));
                     if placed[i].indoor {
                         dbm -= sc.links.indoor_loss_db;
                     }
@@ -946,12 +960,15 @@ impl Sim {
             let mut leaves = Vec::new();
             for i in self.relays()..n as u32 {
                 let r = Stream::new(sc.seed, Purpose::Availability, i as u64);
-                self.avail_rng.push(r);
+                self.nodes[i as usize].avail_rng = Some(r);
                 leaves.push((self.node_id(i), i));
             }
             self.anchors.follow_returns(&leaves);
         }
-        self.script = Script::new(sc, placed, &mut self.pending_boot)?;
+        let nodes = &mut self.nodes;
+        self.script = Script::new(sc, placed, |i| {
+            nodes[i as usize].power.pending_boot = false;
+        })?;
         let times: Vec<Instant> = self.script.times().collect();
         for (k, at) in times.into_iter().enumerate() {
             self.push(at, Ev::Script(k as u32));
@@ -982,7 +999,7 @@ impl Sim {
             };
             let mut pool: Vec<u32> = pool
                 .into_iter()
-                .filter(|&i| self.gps_fault[i as usize].is_none())
+                .filter(|&i| self.nodes[i as usize].gps.fault.is_none())
                 .collect();
             if pool.len() < f.count as usize {
                 return Err(format!("gps fault {k}: only {} nodes", pool.len()));
@@ -999,7 +1016,7 @@ impl Sim {
                     y: a.sin(),
                 };
                 let at = Instant::ZERO + secs(f.at_s);
-                self.gps_fault[i as usize] = Some((at, f.kind, size, dir));
+                self.nodes[i as usize].gps.fault = Some((at, f.kind, size, dir));
                 self.metrics.research.gps_nodes[usize::from(f.sleepy)].push(i);
                 if !f.sleepy {
                     self.push(at, Ev::Gps(i));
@@ -1007,21 +1024,20 @@ impl Sim {
             }
         }
         if sc.gps.error_m > 0.0 {
-            self.gps_error = (0..self.relays())
-                .map(|i| {
-                    let mut r = Stream::new(sc.seed, Purpose::GpsError, i as u64);
-                    let e = Xy {
-                        x: r.normal() * sc.gps.error_m,
-                        y: r.normal() * sc.gps.error_m,
-                    };
-                    (e, Instant::ZERO, r)
-                })
-                .collect();
+            for i in 0..self.relays() {
+                let mut r = Stream::new(sc.seed, Purpose::GpsError, i as u64);
+                let e = Xy {
+                    x: r.normal() * sc.gps.error_m,
+                    y: r.normal() * sc.gps.error_m,
+                };
+                self.nodes[i as usize].gps.error = Some((e, Instant::ZERO, r));
+            }
         }
         if sc.gps.relays_every_s > 0.0 {
             for i in 0..self.relays() {
-                if self.gps_fault[i as usize].is_none() {
-                    let at = self.boot_at[i as usize] + secs(sc.gps.relays_every_s);
+                let st = &self.nodes[i as usize];
+                if st.gps.fault.is_none() {
+                    let at = st.power.boot_at + secs(sc.gps.relays_every_s);
                     self.push(at, Ev::Gps(i));
                 }
             }
@@ -1173,7 +1189,7 @@ impl Sim {
         } else {
             "leaf"
         };
-        match &self.names[node as usize] {
+        match &self.nodes[node as usize].name {
             Some(n) => format!("{role} {node} ({n})"),
             None => format!("{role} {node}"),
         }
@@ -1194,7 +1210,7 @@ impl Sim {
         self.run_until(self.end);
         for n in 0..self.node_count() as u32 {
             self.wake(n);
-            if let Some(t) = self.sleepy_since[n as usize].take() {
+            if let Some(t) = self.nodes[n as usize].sleepy_since.take() {
                 self.count_sleepy(n, t);
             }
             // Searches under way count to the end, and the relays' time
@@ -1254,7 +1270,7 @@ impl Sim {
     /// woken at, and would be for ever, as simulated time does not pass.
     #[cold]
     fn stuck(&self, node: u32) -> ! {
-        let local = self.clocks[node as usize].local(self.now);
+        let local = self.nodes[node as usize].clock.local(self.now);
         panic!(
             "node {} woken {} times at {} s without time passing; due: {:?}",
             self.label(node),
@@ -1267,7 +1283,7 @@ impl Sim {
     fn dispatch(&mut self, ev: Ev) {
         match ev {
             Ev::Boot(n) => {
-                if std::mem::take(&mut self.pending_boot[n as usize]) {
+                if std::mem::take(&mut self.nodes[n as usize].power.pending_boot) {
                     self.start(n, BootKind::Initial, false);
                 }
             }
@@ -1432,7 +1448,7 @@ impl Sim {
             self.update_received(node, bytes);
         }
         self.handover_before(node, &ev);
-        let clock = self.clocks[node as usize];
+        let clock = self.nodes[node as usize].clock;
         let c = &mut self.relays[node as usize];
         self.was_booting = c.booting();
         let received = matches!(ev, Event::Received { .. });
@@ -1555,10 +1571,10 @@ impl Sim {
     fn sleepy_clock(&mut self, node: u32) {
         let i = node as usize;
         let sleepy = self.nodes[i].alive && self.relays[i].sleepy();
-        match (self.sleepy_since[i], sleepy) {
-            (None, true) => self.sleepy_since[i] = Some(self.now),
+        match (self.nodes[i].sleepy_since, sleepy) {
+            (None, true) => self.nodes[i].sleepy_since = Some(self.now),
             (Some(t), false) => {
-                self.sleepy_since[i] = None;
+                self.nodes[i].sleepy_since = None;
                 self.count_sleepy(node, t);
             }
             _ => {}
@@ -1595,7 +1611,7 @@ impl Sim {
             if scripted {
                 t
             } else {
-                self.clocks[node as usize].true_time(t)
+                self.nodes[node as usize].clock.true_time(t)
             }
         };
         match a {
@@ -1611,7 +1627,7 @@ impl Sim {
             Action::Transmit(f) | Action::Serve(f) => self.transmit(node, f, scripted),
             Action::App(e) => self.app_event(node, e),
             Action::Store(core) => {
-                let battery = self.batteries[node as usize].kept();
+                let battery = self.nodes[node as usize].power.battery.kept();
                 self.keep(node, bark_node::store::Stored { core, battery });
             }
             Action::Trace(Trace::Dropped { msg_id, reason }) => {
@@ -1628,7 +1644,7 @@ impl Sim {
     /// `node` sends `f`: what is counted of it, then the frame goes out.
     fn transmit(&mut self, node: u32, f: Frame, scripted: bool) {
         self.update_transmit(node, &f);
-        let mark = std::mem::take(&mut self.next_tx[node as usize]);
+        let mark = std::mem::take(&mut self.nodes[node as usize].next_tx);
         let air = time_on_air(f.len, f.preamble_symbols).as_micros();
         if self.now >= self.settle && self.relays[node as usize].sleepy() {
             self.metrics.nodes[node as usize].sleepy_airtime_us += air;
@@ -1666,8 +1682,8 @@ impl Sim {
             Trace::Changed => {
                 self.changing.insert(node);
             }
-            Trace::Burst => self.next_tx[node as usize] = TxMark::Burst,
-            Trace::Answer => self.next_tx[node as usize] = TxMark::Answer,
+            Trace::Burst => self.nodes[node as usize].next_tx = TxMark::Burst,
+            Trace::Answer => self.nodes[node as usize].next_tx = TxMark::Answer,
             _ => {}
         }
         self.power_trace(node, &t);
@@ -1702,7 +1718,7 @@ impl Sim {
         let cn0 = SIM_CN0;
         self.deliver(n, Event::Platform(Platform::Signal { cn0 }));
         let mut at = self.place(n);
-        let fault = self.gps_fault[n as usize].filter(|f| self.now >= f.0);
+        let fault = self.nodes[n as usize].gps.fault.filter(|f| self.now >= f.0);
         if let Some((from, kind, size, dir)) = fault {
             let off = match kind {
                 crate::scenario::FaultKind::Jump => size,
@@ -1715,7 +1731,7 @@ impl Sim {
                 y: at.y + dir.y * off,
             };
         }
-        if let Some((e, last, r)) = self.gps_error.get_mut(n as usize) {
+        if let Some((e, last, r)) = self.nodes[n as usize].gps.error.as_mut() {
             // A Gauss-Markov step from the last draw (`scenario::Gps`).
             let tau = self.gps.error_correlation_s.max(1e-9);
             let rho = (-(self.now.since(*last).as_micros() as f64 / 1e6) / tau).exp();
@@ -2039,12 +2055,12 @@ impl Sim {
 
     /// Position on the local grid.
     pub fn xy(&self, node: u32) -> Xy {
-        self.xy[node as usize]
+        self.nodes[node as usize].xy
     }
 
     /// Where a node's antenna is.
     pub fn site(&self, node: u32) -> Site {
-        self.sites[node as usize]
+        self.nodes[node as usize].site
     }
 
     /// A sleepy node's anchor now, as a node index.
@@ -2057,20 +2073,21 @@ impl Sim {
     /// When a node was switched on, if it has been.
     pub fn switched_on(&self, node: u32) -> Option<Instant> {
         let i = node as usize;
-        (!self.pending_boot[i] && self.nodes[i].alive).then_some(self.boot_at[i])
+        let st = &self.nodes[i];
+        (!st.power.pending_boot && st.alive).then_some(st.power.boot_at)
     }
 
     /// Where a node is now.
     pub fn place(&self, node: u32) -> Xy {
         match self.walks.as_ref().and_then(|w| w.walker(node)) {
             Some(k) => k.at(self.now),
-            None => self.xy[node as usize],
+            None => self.nodes[node as usize].xy,
         }
     }
 
     /// A node's ID.
     pub fn node_id(&self, node: u32) -> NodeId {
-        self.ids[node as usize]
+        self.nodes[node as usize].id
     }
 
     // ---- People and their contacts (`contacts.rs`) ----------------------
@@ -2101,11 +2118,10 @@ impl Sim {
             return;
         }
         self.nodes[node as usize].alive = true;
-        self.boot_at[node as usize] = self.now;
+        self.nodes[node as usize].power.boot_at = self.now;
         if let Some(mean_up) = self.availability.map(|a| a.0) {
             if node >= self.relays() {
-                let li = (node - self.relays()) as usize;
-                let first = secs(self.avail_rng[li].exponential(mean_up));
+                let first = secs(self.avail_rng(node).exponential(mean_up));
                 self.push(self.now + first, Ev::Availability(node));
             }
         }
@@ -2120,7 +2136,7 @@ impl Sim {
     /// Watch the boot of `node` (`boots.rs`). A scripted boot's application
     /// offers a text at once if `text` ([`Sim::boot_text`]).
     fn watch_boot(&mut self, node: u32, kind: BootKind, text: bool) {
-        self.booted_at[node as usize] = self.now;
+        self.nodes[node as usize].power.booted_at = self.now;
         let sleepy = self.relays[node as usize].sleepy();
         let in_range: Vec<u32> = if sleepy {
             Vec::new()
@@ -2151,9 +2167,9 @@ impl Sim {
     pub(crate) fn store_writes(&self) -> crate::summary::StoreWrites {
         let window = self.end().since(self.settle).as_micros() as f64 / 86_400e6;
         let per_day = |r: std::ops::Range<usize>| {
-            let w: Vec<f64> = self.store_writes[r]
+            let w: Vec<f64> = self.nodes[r]
                 .iter()
-                .map(|w| w.settled as f64 / window.max(1e-9))
+                .map(|st| st.power.writes.settled as f64 / window.max(1e-9))
                 .collect();
             let mean = w.iter().sum::<f64>() / w.len().max(1) as f64;
             (mean, w.iter().cloned().fold(0.0, f64::max))
@@ -2162,7 +2178,7 @@ impl Sim {
         crate::summary::StoreWrites {
             relays_per_day: per_day(0..n),
             sleepy_per_day: per_day(n..self.node_count()),
-            total: self.store_writes.iter().map(|w| w.all as u64).sum(),
+            total: self.nodes.iter().map(|st| st.power.writes.all as u64).sum(),
         }
     }
 
@@ -2186,17 +2202,19 @@ impl Sim {
 
     /// Tell `node`'s battery and its core its power.
     pub(crate) fn tell_power(&mut self, node: u32, external: bool) {
-        let local = self.clocks[node as usize].local(self.now);
-        self.batteries[node as usize].power(external, local);
-        self.powered[node as usize] = true;
+        let st = &mut self.nodes[node as usize];
+        let local = st.clock.local(self.now);
+        st.power.battery.power(external, local);
+        st.power.told = true;
         self.deliver(node, Event::Platform(Platform::Power { external }));
         self.battery_kept(node);
     }
 
     /// `node` writes `record`, what it keeps across a reboot.
     fn keep(&mut self, node: u32, record: bark_node::store::Stored) {
-        self.stored[node as usize] = Some(record);
-        let w = &mut self.store_writes[node as usize];
+        let p = &mut self.nodes[node as usize].power;
+        p.stored = Some(record);
+        let w = &mut p.writes;
         w.all += 1;
         w.settled += u32::from(self.now >= self.settle);
     }
@@ -2204,33 +2222,41 @@ impl Sim {
     /// `node`'s battery may keep something new: written with the core's
     /// part, once the core has given one.
     pub(crate) fn battery_kept(&mut self, node: u32) {
-        let battery = self.batteries[node as usize].kept();
-        if let Some(r) = self.stored[node as usize].filter(|r| r.battery != battery) {
+        let p = &self.nodes[node as usize].power;
+        let battery = p.battery.kept();
+        if let Some(r) = p.stored.filter(|r| r.battery != battery) {
             self.keep(node, bark_node::store::Stored { battery, ..r });
         }
     }
 
     /// `node` boots: its battery as its flash keeps it.
     pub(crate) fn battery_boots(&mut self, node: u32) {
-        let s = self.stored[node as usize];
+        let p = &mut self.nodes[node as usize].power;
+        let s = p.stored;
         let kept = s.map(|s| s.battery).unwrap_or_default();
-        self.batteries[node as usize] = Battery::at_boot(kept, self.levels, s.map(|s| s.core.role));
+        p.battery = Battery::at_boot(kept, self.levels, s.map(|s| s.core.role));
+    }
+
+    /// The draws of sleepy `node`'s availability process.
+    fn avail_rng(&mut self, node: u32) -> &mut Stream {
+        let r = self.nodes[node as usize].avail_rng.as_mut();
+        r.expect("a sleepy node of a scenario with availability")
     }
 
     /// Whether `node` is on external power now (`power.rs`).
     fn external(&self, node: u32) -> bool {
-        self.external[node as usize]
+        self.nodes[node as usize].power.external
     }
 
     /// The `count` sleepy nodes of the first `n` that do not walk nearest
     /// to the node `near`, nearest first; `None` if there are fewer.
     fn nearest_still_sleepy(&self, near: u32, count: u32, n: u32) -> Option<Vec<u32>> {
-        let at = self.xy[near as usize];
+        let at = self.nodes[near as usize].xy;
         let mut c: Vec<u32> = (self.relays()..n)
             .filter(|&i| !self.walks.as_ref().is_some_and(|w| w.walks(i)))
             .collect();
         c.sort_by(|&a, &b| {
-            let d = |i: u32| self.xy[i as usize].dist(at);
+            let d = |i: u32| self.nodes[i as usize].xy.dist(at);
             d(a).total_cmp(&d(b)).then(a.cmp(&b))
         });
         c.truncate(count as usize);
@@ -2246,7 +2272,7 @@ impl Sim {
     /// As [`Sim::restart`], with the node's stored state erased: a fresh
     /// board in its place.
     pub fn wipe(&mut self, node: u32) {
-        self.stored[node as usize] = None;
+        self.nodes[node as usize].power.stored = None;
         self.reboot(node, BootKind::Wipe, true);
     }
 
@@ -2277,7 +2303,7 @@ impl Sim {
         // reboot group's may be the node's own.
         let config = Config {
             node: NodeFacts {
-                stored: self.stored[node as usize].map(|s| s.core),
+                stored: self.nodes[node as usize].power.stored.map(|s| s.core),
                 own_reboot: kind == BootKind::Own,
                 ..r.config().node
             },
@@ -2437,7 +2463,6 @@ impl Sim {
 
     fn availability_toggle(&mut self, n: u32) {
         let (mean_up, mean_dark) = self.availability.expect("availability configured");
-        let li = (n - self.relays()) as usize;
         // A node in its swap goes on: it comes back as it would be.
         let swapping = self.install.as_ref().is_some_and(|m| m.swapping(n));
         if !self.nodes[n as usize].alive && !swapping {
@@ -2446,9 +2471,9 @@ impl Sim {
         let dark = !self.nodes[n as usize].avail_dark;
         self.nodes[n as usize].avail_dark = dark;
         let next = if dark {
-            self.avail_rng[li].exponential(mean_dark)
+            self.avail_rng(n).exponential(mean_dark)
         } else {
-            self.avail_rng[li].exponential(mean_up)
+            self.avail_rng(n).exponential(mean_up)
         };
         self.set_presence(n);
         self.push(self.now + secs(next), Ev::Availability(n));
@@ -2471,7 +2496,7 @@ impl Sim {
     pub(crate) fn set_presence(&mut self, n: u32) {
         let st = &self.nodes[n as usize];
         // A node on USB does not go dark (`power.rs`).
-        let dark = st.avail_dark && !self.external[n as usize];
+        let dark = st.avail_dark && !st.power.external;
         let present = !dark && st.group_dark == 0;
         let with = st.group_together.filter(|_| !dark && st.group_dark == 1);
         if !st.alive {
@@ -2667,7 +2692,7 @@ mod tests {
             let mut sim = Sim::new(&sc).unwrap();
             sim.run();
             let n = sim.metrics.research.gps_nodes[0][0];
-            let moved = sim.relay(n).config().node.position != sim.positions[n as usize];
+            let moved = sim.relay(n).config().node.position != sim.nodes[n as usize].position;
             (sim.metrics.research.fixes[0], moved)
         };
         let (f, moved) = fault(FaultKind::Jump, false);

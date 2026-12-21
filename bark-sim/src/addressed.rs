@@ -230,7 +230,7 @@ impl Sim {
     /// earliest phase seen, so a first heartbeat that was late shows the
     /// ones before the earliest as later than they were, by its lateness.
     fn note_heartbeat_phase(&mut self, src: u32, start: Instant, id: NodeId) {
-        let local = self.clocks[src as usize].local(start);
+        let local = self.nodes[src as usize].clock.local(start);
         let interval = bark_proto::node::heartbeat_interval(id, self.relay(src).config());
         let grid = &mut self.addressed.hb_grid;
         if grid.len() <= src as usize {

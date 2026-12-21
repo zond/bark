@@ -342,7 +342,8 @@ impl Sim {
         let Some(walks) = &mut self.walks else {
             return;
         };
-        let extra = walks.links_from(src, start, ch, &self.xy, &self.sites);
+        let extra = walks.links_from(src, start, ch);
+
         for l in &extra {
             if !self.reach(src, l.rx) {
                 continue;

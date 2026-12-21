@@ -166,8 +166,11 @@ impl Sim {
                         max: *payload_max,
                         dest: destination.clone(),
                     });
-                    self.traffic.people_xy =
-                        self.people.iter().map(|&i| self.xy[i as usize]).collect();
+                    self.traffic.people_xy = self
+                        .people
+                        .iter()
+                        .map(|&i| self.nodes[i as usize].xy)
+                        .collect();
                     if let Destination::Within { radius_m } = destination {
                         self.traffic.people_grid =
                             Some(Grid::new(&self.traffic.people_xy, *radius_m));
@@ -214,7 +217,11 @@ impl Sim {
                     // A person's turns come at the whole rate; at each one
                     // they begin a text unless replies fill it (`contacts_arrival`).
                     let begin_gap_s = 3600.0 / per_person_per_hour;
-                    let xy: Vec<Xy> = self.people.iter().map(|&i| self.xy[i as usize]).collect();
+                    let xy: Vec<Xy> = self
+                        .people
+                        .iter()
+                        .map(|&i| self.nodes[i as usize].xy)
+                        .collect();
                     self.traffic.contacts = Some(Box::new(crate::contacts::Contacts::draw(
                         &xy,
                         *contacts,
@@ -394,7 +401,8 @@ impl Sim {
         } else {
             self.relays[src as usize].address()
         };
-        let relay_at = |p: Position| (0..self.relays()).find(|&r| self.positions[r as usize] == p);
+        let relay_at =
+            |p: Position| (0..self.relays()).find(|&r| self.nodes[r as usize].position == p);
         let (src_relay, dst_relay) = (src_pos.and_then(relay_at), relay_at(dst_pos));
         self.texts.records.push(OriginRecord {
             src,
@@ -442,7 +450,8 @@ impl Sim {
             reply,
             carried: None,
             written_from: self.own_address(src),
-            written_s: (self.clocks[src as usize].local(self.now).as_micros() / 1_000_000) as u32,
+            written_s: (self.nodes[src as usize].clock.local(self.now).as_micros() / 1_000_000)
+                as u32,
         });
         self.metrics.app.originated += 1;
         self.metrics.nodes[src as usize].originated += 1;
@@ -481,7 +490,7 @@ impl Sim {
         let again = match why {
             Why::Busy => {
                 let patience = self.relays[node as usize].config().numbers.delivery_ttl;
-                let local = self.clocks[node as usize].local(self.now);
+                let local = self.nodes[node as usize].clock.local(self.now);
                 let wait = retry_at.since(local);
                 // Told to wait past its patience, the application gives up
                 // at once.
@@ -587,7 +596,7 @@ impl Sim {
         let position = self.relays[node as usize].address()?;
         Some(Address {
             position,
-            node: self.ids[node as usize],
+            node: self.nodes[node as usize].id,
         })
     }
 
@@ -631,7 +640,7 @@ impl Sim {
         if self.walks.as_ref().is_some_and(|w| w.walks(relay)) {
             self.relays[relay as usize].config().node.position
         } else {
-            self.positions[relay as usize]
+            self.nodes[relay as usize].position
         }
     }
 }
@@ -686,7 +695,7 @@ mod tests {
         assert!(to_them > 0, "nothing was sent to the people's relays");
         let moved = people
             .iter()
-            .filter(|&&i| sim.relay_position(i) != sim.positions[i as usize])
+            .filter(|&&i| sim.relay_position(i) != sim.nodes[i as usize].position)
             .count();
         assert!(moved > 0, "no walking relay took a fix");
     }

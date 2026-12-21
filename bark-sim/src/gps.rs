@@ -41,7 +41,7 @@ impl Sim {
     pub(crate) fn locate(&mut self, node: u32, until: Instant) {
         let now = self.now;
         if until <= now {
-            let r = self.receivers[node as usize];
+            let r = self.nodes[node as usize].gps.receiver;
             if r.on.is_some() && now >= self.settle && !r.relay {
                 self.metrics.nodes[node as usize].gps.ended += 1;
             }
@@ -51,7 +51,7 @@ impl Sim {
         let sky = self.hears_sky(node);
         let settled = now >= self.settle;
         let relay = !self.relay(node).sleepy();
-        let r = &mut self.receivers[node as usize];
+        let r = &mut self.nodes[node as usize].gps.receiver;
         match r.on {
             Some((since, _)) => r.on = Some((since, until)),
             None => {
@@ -67,7 +67,7 @@ impl Sim {
                 }
             }
         }
-        let r = &mut self.receivers[node as usize];
+        let r = &mut self.nodes[node as usize].gps.receiver;
         let run = r.run;
         if sky && !r.pending {
             r.pending = true;
@@ -83,10 +83,10 @@ impl Sim {
     /// sky starts on its fix once under the sky, and one whose fix was on
     /// the way loses the sky indoors.
     pub(crate) fn gps_moved(&mut self, node: u32) {
-        let r = self.receivers[node as usize];
+        let r = self.nodes[node as usize].gps.receiver;
         let Some(_) = r.on else { return };
         let sky = self.hears_sky(node);
-        let r = &mut self.receivers[node as usize];
+        let r = &mut self.nodes[node as usize].gps.receiver;
         match (sky, r.pending) {
             (true, false) => {
                 r.pending = true;
@@ -103,7 +103,7 @@ impl Sim {
     /// The fix of search `run` comes, if it still runs, has not ended and
     /// still hears the sky.
     pub(crate) fn gps_fix(&mut self, node: u32, run: u32) {
-        let r = self.receivers[node as usize];
+        let r = self.nodes[node as usize].gps.receiver;
         let Some((_, until)) = r.on.filter(|_| r.run == run && r.pending) else {
             return;
         };
@@ -111,8 +111,8 @@ impl Sim {
             return;
         }
         if self.fix_now(node) {
-            self.receivers[node as usize].fixed_at = Some(self.now);
-            let relay = self.receivers[node as usize].relay;
+            self.nodes[node as usize].gps.receiver.fixed_at = Some(self.now);
+            let relay = self.nodes[node as usize].gps.receiver.relay;
             self.gps_off(node);
             if self.now >= self.settle {
                 let g = &mut self.metrics.nodes[node as usize].gps;
@@ -129,7 +129,7 @@ impl Sim {
 
     /// Search `run` reaches its end, unless it was moved.
     pub(crate) fn gps_end(&mut self, node: u32, run: u32) {
-        let r = self.receivers[node as usize];
+        let r = self.nodes[node as usize].gps.receiver;
         if r.run == run && r.on.is_some_and(|(_, until)| self.now >= until) {
             self.gps_off(node);
         }
@@ -137,7 +137,7 @@ impl Sim {
 
     /// The search ends now: its time after the settle time is counted.
     pub(crate) fn gps_off(&mut self, node: u32) {
-        let r = &mut self.receivers[node as usize];
+        let r = &mut self.nodes[node as usize].gps.receiver;
         let Some((since, _)) = r.on.take() else {
             return;
         };
@@ -155,28 +155,28 @@ impl Sim {
         let i = node as usize;
         let core = self.relay(node);
         let state = (self.nodes[i].alive && !core.sleepy()).then(|| {
-            let on = core.gps_tracks() || self.receivers[i].on.is_some();
-            (!self.external[i], on)
+            let on = core.gps_tracks() || self.nodes[i].gps.receiver.on.is_some();
+            (!self.nodes[i].power.external, on)
         });
-        let r = &mut self.receivers[i];
+        let r = &mut self.nodes[i].gps.receiver;
         if r.acct.map(|(_, b, on)| (b, on)) == state {
             return;
         }
         let rests = r.acct.is_some_and(|a| a.2) && state.is_some_and(|s| !s.1);
         if rests && self.hears_sky(node) {
             // It had its fixes until now: its next start is hot.
-            self.receivers[i].fixed_at = Some(self.now);
+            self.nodes[i].gps.receiver.fixed_at = Some(self.now);
         }
         self.gps_flush(node);
         let now = self.now;
-        self.receivers[i].acct = state.map(|(battery, on)| (now, battery, on));
+        self.nodes[i].gps.receiver.acct = state.map(|(battery, on)| (now, battery, on));
     }
 
     /// The time `node`'s receiver ran after the settle time, a search
     /// still under way counted to now.
     pub(crate) fn gps_on_us(&self, node: u32) -> u64 {
         let done = self.metrics.nodes[node as usize].gps.on_us;
-        let r = &self.receivers[node as usize];
+        let r = &self.nodes[node as usize].gps.receiver;
         let open = r.on.filter(|_| !r.relay).map_or(0, |(since, _)| {
             self.now.since(since.max(self.settle)).as_micros()
         });
@@ -187,7 +187,9 @@ impl Sim {
     /// settle time, to now.
     pub(crate) fn relay_gps_on_us(&self, node: u32) -> u64 {
         let g = &self.metrics.nodes[node as usize].gps;
-        let open = self.receivers[node as usize]
+        let open = self.nodes[node as usize]
+            .gps
+            .receiver
             .acct
             .filter(|a| a.2 && self.now > self.settle)
             .map_or(0, |(since, _, _)| {
@@ -199,7 +201,7 @@ impl Sim {
     /// Count `node`'s time as a relay up to now (`gps_account`), as at
     /// a change of its state and at the end of the run.
     pub(crate) fn gps_flush(&mut self, node: u32) {
-        if let Some((since, battery, on)) = self.receivers[node as usize].acct.as_mut() {
+        if let Some((since, battery, on)) = self.nodes[node as usize].gps.receiver.acct.as_mut() {
             if self.now > self.settle {
                 let us = self.now.since((*since).max(self.settle)).as_micros();
                 let g = &mut self.metrics.nodes[node as usize].gps;
@@ -216,13 +218,15 @@ impl Sim {
     fn hears_sky(&mut self, node: u32) -> bool {
         let site = match self.walks.as_ref().and_then(|w| w.walker(node)) {
             Some(k) => k.site(),
-            None => self.sites[node as usize],
+            None => self.nodes[node as usize].site,
         };
         if site != Site::Indoor {
             return true;
         }
         let (seed, no_sky) = (self.seed, self.gps.no_sky);
-        *self.receivers[node as usize]
+        *self.nodes[node as usize]
+            .gps
+            .receiver
             .sky_indoors
             .get_or_insert_with(|| !Stream::new(seed, Purpose::GpsSky, node as u64).chance(no_sky))
     }

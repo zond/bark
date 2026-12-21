@@ -83,7 +83,7 @@ impl Sim {
             .map(|i| {
                 let mut r = Stream::new(seed, Purpose::Battery, i as u64);
                 let capacity = p.capacity_mah * draw(&mut r, p.cell);
-                let start = if self.external[i as usize] {
+                let start = if self.nodes[i as usize].power.external {
                     p.charge_on_usb
                 } else {
                     p.charge_on_battery
@@ -117,7 +117,7 @@ impl Sim {
     /// The grid goes down, taking USB from every node on it, or comes back.
     pub(crate) fn grid(&mut self, on: bool) {
         let on_usb: Vec<u32> = (0..self.node_count() as u32)
-            .filter(|&i| self.external[i as usize])
+            .filter(|&i| self.nodes[i as usize].power.external)
             .collect();
         let Some(m) = self.battery.as_mut() else {
             return;
@@ -157,7 +157,7 @@ impl Sim {
             if !self.nodes[i].alive {
                 continue;
             }
-            if self.external[i] {
+            if self.nodes[i].power.external {
                 c.charge = (c.charge + m.p.charge_ma * dt_h - used).min(c.capacity);
             } else {
                 c.charge = (c.charge - used).max(0.0);
@@ -168,7 +168,7 @@ impl Sim {
             .cells
             .iter()
             .enumerate()
-            .filter(|&(i, _)| !self.external[i] && self.nodes[i].alive)
+            .filter(|&(i, _)| !self.nodes[i].power.external && self.nodes[i].alive)
             .map(|(i, c)| {
                 let v = cell_v(c.charge / c.capacity) * c.gain;
                 (i as u32, (v * 1000.0).round() as u16)
@@ -178,8 +178,8 @@ impl Sim {
         // Put back first: a reading may turn a node, which is counted.
         self.battery = Some(m);
         for (i, millivolts) in readings {
-            let local = self.clocks[i as usize].local(self.now);
-            let b = &mut self.batteries[i as usize];
+            let local = self.nodes[i as usize].clock.local(self.now);
+            let b = &mut self.nodes[i as usize].power.battery;
             let running = b.running(&self.relays[i as usize]);
             if let Some(r) = b.read(millivolts, running, local) {
                 let (level, low) = (r.level, r.low);
@@ -245,7 +245,7 @@ impl Sim {
             } else {
                 relays.0 += 1;
                 relays.1 += u32::from(r.leaving());
-                relays.2 += u32::from(!self.external[i]);
+                relays.2 += u32::from(!self.nodes[i].power.external);
             }
         }
         let mean = |v: &[f64]| v.iter().sum::<f64>() / v.len().max(1) as f64;
@@ -253,7 +253,7 @@ impl Sim {
         let min = |v: &[f64]| v.iter().copied().fold(f64::NAN, f64::min);
         let p10 = sc.get(sc.len() / 10).copied().unwrap_or(f64::NAN);
         let flat = m.cells.iter().filter(|c| c.flat).count();
-        let usb = self.external.iter().filter(|&&e| e).count();
+        let usb = self.nodes.iter().filter(|st| st.power.external).count();
         let s = |us: u64| us as f64 / 1e6;
         m.rows.push_str(&format!(
             "{:.0},{usb},{},{},{},{sleepy},{anchorless},{:.4},{:.4},{:.4},{:.4},{:.4},{flat},{},{},{:.1},{:.1},{:.1},{:.1},{:.1},{:.1},{:.1},{:.1}\n",

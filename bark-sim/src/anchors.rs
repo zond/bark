@@ -188,8 +188,8 @@ impl Sim {
         let n = self.relays() as usize;
         let mut at: Vec<u64> = self.anchors.first[n..]
             .iter()
-            .zip(&self.boot_at[n..])
-            .filter_map(|(t, b)| t.map(|t| t.since(*b).as_micros()))
+            .zip(&self.nodes[n..])
+            .filter_map(|(t, st)| t.map(|t| t.since(st.power.boot_at).as_micros()))
             .collect();
         at.sort_unstable();
         let never = (self.anchors.first.len() - n - at.len()) as u64;
