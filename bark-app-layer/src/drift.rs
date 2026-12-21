@@ -1,5 +1,5 @@
 //! The mailbox's index of its ring is a second copy of what the flash
-//! holds (`mailbox.rs`, `Index`): this property test lets it stay. After
+//! holds (`mailbox/store.rs`, `Index`): this property test lets it stay. After
 //! every random step, with ops still queued or not, the running mailbox's
 //! answers are those of a mailbox built afresh from the same flash and the
 //! same queue, and that one's are what reading every item gives. The
