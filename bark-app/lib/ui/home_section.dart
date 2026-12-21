@@ -12,9 +12,12 @@ import '../link.dart';
 import '../nodes.dart';
 import '../outgoing.dart';
 import 'common.dart';
+import 'help_sheet.dart';
+import 'home_lines.dart';
 import 'people.dart';
 import 'scan_screen.dart';
 import 'settings_parts.dart';
+import 'time_words.dart';
 
 class HomeSection extends StatelessWidget {
   final AppModel app;

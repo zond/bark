@@ -12,6 +12,8 @@ import '../link.dart';
 import '../releases.dart';
 import '../updater.dart';
 import 'common.dart';
+import 'help_sheet.dart';
+import 'time_words.dart';
 
 class UpdateScreen extends StatefulWidget {
   final AppModel app;

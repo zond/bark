@@ -13,6 +13,7 @@ import '../node_admin.dart';
 import '../outgoing.dart';
 import '../session.dart';
 import 'common.dart';
+import 'time_words.dart';
 import 'update_screen.dart';
 
 class DebugScreen extends StatelessWidget {

@@ -12,6 +12,7 @@ import 'archived_screen.dart';
 import 'common.dart';
 import 'scan_screen.dart';
 import 'thread_screen.dart';
+import 'time_words.dart';
 
 class ContactsScreen extends StatelessWidget {
   final AppModel app;

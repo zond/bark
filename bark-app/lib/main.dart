@@ -8,7 +8,7 @@ import 'package:sodium/sodium.dart';
 
 import 'app.dart';
 import 'l10n.dart';
-import 'ui/common.dart' show Seconds;
+import 'ui/time_words.dart' show Seconds;
 import 'ui/conversations_screen.dart';
 import 'ui/thread_screen.dart';
 

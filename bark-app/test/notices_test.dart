@@ -14,7 +14,7 @@ import 'package:bark_app/l10n.dart';
 import 'package:bark_app/link.dart';
 import 'package:bark_app/outgoing.dart';
 import 'package:bark_app/session.dart';
-import 'package:bark_app/ui/common.dart';
+import 'package:bark_app/ui/sent_marks.dart';
 import 'package:fake_async/fake_async.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:sodium/sodium.dart';
