@@ -61,7 +61,7 @@ class Mailbox extends ChangeNotifier {
   final NodeRecord? Function() guestHere;
 
   /// Runs a round of the search now and waits for its errand
-  /// (`Links.roundNow`).
+  /// (`Search.roundNow`).
   final Future<void> Function() roundNow;
 
   /// When Android should wake the phone for a round of the search, on
