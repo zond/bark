@@ -4,7 +4,7 @@
 //! (`crate::node_id`).
 //!
 //! Its application is the phone link (`ble/`) and the update over the
-//! mesh (`update/mesh.rs`). The node's place comes
+//! mesh (`update/mesh/`). The node's place comes
 //! from `BARK_LAT` and `BARK_LON` (degrees) at build time, or from a map
 //! point the phone sets (spec "Node identity", "Position"). Built without
 //! them, and with no place stored as a fixed node, the node has none: it

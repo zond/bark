@@ -967,7 +967,7 @@ commit once it is on USB or charged. The node reads its battery as the
 core does, calibrated; the console, without a core, uncalibrated.
 
 **Over the mesh** (spec "Updates over the mesh"; roadmap D151, D153):
-`src/update/mesh.rs`, a task of its own, which starts once the image has
+`src/update/mesh/`, a task of its own, which starts once the image has
 confirmed itself.
 
 - *What it holds.* The record keeps the header of the image swapped in,
@@ -2043,7 +2043,7 @@ worked out from the bus and the datasheets):
 | the phone link's host while a phone is linked | 1.4 to 1.75 ms a poll, measured | not yet known what |
 | a phone link's slot while a phone is linked | up to 9 ms a poll, measured | not yet known what |
 | the screen's pictures at boot | 0.9 and 3.3 ms, measured | the first two of a boot; no other was drawn in 2 h |
-| the end of the running image's hash at boot (`update/mesh.rs`, `finish`): the last block, the entries' hash, the firmware's hash | some ten blocks of SHA-256, up to 2.7 ms, worked out | once a boot |
+| the end of the running image's hash at boot (`update/mesh/served.rs`, `finish`): the last block, the entries' hash, the firmware's hash | some ten blocks of SHA-256, up to 2.7 ms, worked out | once a boot |
 | the GPS's line on a first fix whose satellites give no C/N0 | about 0.3 ms, worked out | once a search, only on a sky that gives none |
 | the MPSL's interrupt (RTC0) | 10.6 ms, measured, once as a board finished its image | most likely an erase part of the internal flash (below) |
 | the mailbox's opening at boot (`mailbox.rs`, `open`), in the main task | every slot read, about 2.1 s, measured, and each item's number, up to 85 ms more, worked out | before the node's loop and the phone link start; it builds the index the rest reads instead |

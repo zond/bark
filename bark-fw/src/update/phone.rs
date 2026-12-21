@@ -49,7 +49,7 @@ pub fn power() -> Power {
 }
 
 /// Whether the phone's update holds the staged slot: an image staged or
-/// committed, which the mesh's update leaves alone (`mesh.rs`).
+/// committed, which the mesh's update leaves alone (`mesh/`).
 static TAKEN: Mutex<CriticalSectionRawMutex, core::cell::Cell<bool>> =
     Mutex::new(core::cell::Cell::new(false));
 
