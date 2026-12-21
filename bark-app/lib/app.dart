@@ -2,9 +2,10 @@
 // take what they use by their constructors: the person (`me.dart`), their
 // contacts, the session with the node, the messages sealed and opened
 // (`messenger.dart`), how the phone reaches a node over Bluetooth
-// (`links.dart`), the home and its owner (`mailbox.dart`), moving to a new
-// phone (`moving.dart`), a node's install (`installs.dart`), and the
-// updates of the node and the app. The model composes them, and says
+// (`links.dart`), the fetches from the home (`mailbox.dart`), the home
+// (`home.dart`), the leave of the one before (`old_home.dart`) and its
+// owner (`owner.dart`), moving to a new phone (`moving.dart`), a node's
+// install (`installs.dart`), and the updates of the node and the app. The model composes them, and says
 // what the link's notification and the first screen say of them.
 
 import 'dart:async';
@@ -24,10 +25,13 @@ import 'installs.dart';
 import 'l10n.dart';
 import 'links.dart';
 import 'link.dart';
+import 'home.dart';
 import 'mailbox.dart';
 import 'me.dart';
 import 'messenger.dart';
 import 'moving.dart';
+import 'old_home.dart';
+import 'owner.dart';
 import 'phone_notifier.dart';
 import 'phone_place.dart';
 import 'releases.dart';
@@ -55,8 +59,13 @@ class AppModel {
   /// The identity file and the 12 words: moving to another phone.
   late final Moving moving;
 
-  /// The person's home and its owner.
+  /// The fetches from the person's home.
   late final Mailbox mailbox;
+
+  /// The person's home, the one they leave, and its owner.
+  late final Home home;
+  late final OldHome oldHome;
+  late final Owner owner;
 
   /// A node's install, which the search waits for.
   late final Installs installs = Installs(
@@ -111,20 +120,58 @@ class AppModel {
     // First of the session's listeners, so that the card's node is kept
     // before anything else hears of the link.
     session.addListener(_nodeAddress);
+    // The parts of the home in this order, each the session's listener as
+    // it is made: the fetches see the link first, the owner what Phones
+    // says, and the leave of an old home last.
     mailbox = Mailbox(
-      sodium: sodium,
       session: session,
       me: me,
-      contacts: contacts,
       messenger: messenger,
       now: now,
       mono: this.mono,
       wakeIn: (after) => unawaited(notifier.wakeIn(after)),
       guestHere: () => links.guestHere,
-      connect: (n) => links.connect(n),
       roundNow: () => links.roundNow(),
       lookAt: () => links.lookAt(),
     );
+    owner = Owner(
+      sodium: sodium,
+      session: session,
+      me: me,
+      contacts: contacts,
+      messenger: messenger,
+      mailbox: mailbox,
+    );
+    oldHome = OldHome(
+      sodium: sodium,
+      session: session,
+      me: me,
+      messenger: messenger,
+      now: now,
+    );
+    home = Home(
+      session: session,
+      me: me,
+      contacts: contacts,
+      messenger: messenger,
+      mailbox: mailbox,
+      owner: owner,
+      oldHome: oldHome,
+      guestHere: () => links.guestHere,
+      connect: (n) => links.connect(n),
+    );
+    // What a fetch brings: the rounds of an old home are its leave's; of
+    // the rest, the rules and Check now hear first, then the home, which
+    // hands a command's answer to the owner.
+    messenger
+      ..summarised = (round, s) async {
+        if (oldHome.answered(round, s) case final left?) return left;
+        mailbox.answered(round, s);
+        await home.answered(round, s);
+      }
+      ..itemCame = (round, place, fresh) {
+        if (!oldHome.itemCame(round)) mailbox.itemCame(round, place, fresh);
+      };
     notifier.onWake(mailbox.woken);
     // Made before the links, so that the node's reboot is waited for
     // before the search hears its link ended.
@@ -233,6 +280,8 @@ class AppModel {
   Listenable get changes => Listenable.merge([
     links,
     mailbox,
+    home,
+    owner,
     installs,
     session,
     contacts,
@@ -472,6 +521,9 @@ class AppModel {
     }
     links.removeListener(mailbox.fetchWhenDue);
     links.dispose();
+    home.dispose();
+    oldHome.dispose();
+    owner.dispose();
     mailbox.dispose();
     installs.dispose();
     updater.dispose();

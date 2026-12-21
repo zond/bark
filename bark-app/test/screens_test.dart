@@ -894,7 +894,7 @@ void main() {
     final app = await model(t);
     await app.connectFake();
     final f = app.fakeNode!;
-    await t.runAsync(() => app.mailbox.makeHome(app.session.address!));
+    await t.runAsync(() => app.home.makeHome(app.session.address!));
     await app.session.disconnect();
     f.flashFails = true;
     await app.connectFake();
@@ -1849,7 +1849,7 @@ void main() {
 
     // At the home its mail comes through its inbox: nothing to check.
     await app.me.setHome(null);
-    await app.mailbox.makeHome(app.session.address!);
+    await app.home.makeHome(app.session.address!);
     await t.pump();
     expect(app.mailbox.atHome, isTrue);
     await settings();
@@ -1962,7 +1962,7 @@ void main() {
     );
     await app.connectFake();
     final f = app.fakeNode!;
-    await t.runAsync(() => app.mailbox.makeHome(app.session.address!));
+    await t.runAsync(() => app.home.makeHome(app.session.address!));
     expect(app.cardUnsent, isFalse);
     // The node takes a new place, and forgets what it stored.
     await app.session.admin.setMapPoint(Position.fromDegrees(50.46, 30.53));
@@ -1971,7 +1971,7 @@ void main() {
     await app.session.disconnect();
     f.homeKey = null;
     await app.connectFake();
-    expect(app.mailbox.homeKeyGone, isTrue);
+    expect(app.home.homeKeyGone, isTrue);
     await t.pumpWidget(MaterialApp(home: SettingsScreen(app)));
     await t.pump();
     const make = 'Set home';
@@ -1998,7 +1998,7 @@ void main() {
     );
     await t.runAsync(() => Future<void>.delayed(Duration.zero));
     await t.pumpAndSettle();
-    expect(app.mailbox.homeKeyGone, isFalse);
+    expect(app.home.homeKeyGone, isFalse);
     expect(app.session.file.outbox.length, sent);
     expect(find.textContaining('new home address'), findsOneWidget);
 

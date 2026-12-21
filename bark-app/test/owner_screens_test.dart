@@ -70,9 +70,9 @@ void main() {
     await t.tapAt(Offset.zero);
     await t.pumpAndSettle();
 
-    await app.mailbox.makeHome(app.session.address!);
+    await app.home.makeHome(app.session.address!);
     await t.pumpAndSettle();
-    expect(app.mailbox.isOwner, isTrue);
+    expect(app.owner.isOwner, isTrue);
     await t.tap(find.byType(PopupMenuButton<void Function()>));
     await t.pumpAndSettle();
     await t.tap(find.text('Share my home node'));
@@ -142,7 +142,7 @@ void main() {
     await t.pump(FakeNode.fetchAnswerAfter);
     await t.pumpAndSettle();
     expect(app.me.home.toString(), away.toString());
-    expect(app.mailbox.isOwner, isTrue);
+    expect(app.owner.isOwner, isTrue);
     await settle(t);
 
     // The owner's list, from away.
@@ -153,7 +153,7 @@ void main() {
     await t.ensureVisible(find.text('Show them'));
     await t.tap(find.text('Show them'));
     // Given back or answered, the home has it within the fake's waits.
-    for (var i = 0; i < 40 && app.mailbox.listed == null; i++) {
+    for (var i = 0; i < 40 && app.owner.listed == null; i++) {
       await t.pump(const Duration(seconds: 1));
     }
     await t.pumpAndSettle();
@@ -230,7 +230,7 @@ void main() {
     expect(find.text('Show them'), findsNothing);
     await settle(t);
     await app.connectFake();
-    for (var i = 0; i < 40 && app.mailbox.listed == null; i++) {
+    for (var i = 0; i < 40 && app.owner.listed == null; i++) {
       await t.pump(const Duration(seconds: 1));
     }
     await t.pumpAndSettle();

@@ -293,7 +293,7 @@ void main() {
     fakeAsync((async) {
       final n = WakeNotifier();
       final app = open(async, fake, notifier: n);
-      app.mailbox.makeHome(app.session.address!);
+      app.home.makeHome(app.session.address!);
       async.flushMicrotasks();
       async.elapse(const Duration(minutes: 20));
       expect(app.mailbox.atHome, isTrue);

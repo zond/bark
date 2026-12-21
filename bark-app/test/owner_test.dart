@@ -79,12 +79,12 @@ void main() {
       'contact, then the contact is sent it; asked again, the same key', () {
     run((async, app) {
       final f = app.fakeNode!;
-      said(async, app.mailbox.makeHome(app.session.address!));
+      said(async, app.home.makeHome(app.session.address!));
       final home = app.me.home!;
-      expect(app.mailbox.isOwner, isTrue);
+      expect(app.owner.isOwner, isTrue);
       final friend = app.contacts.list.single;
       expect(
-        said(async, app.mailbox.shareHome(friend)),
+        said(async, app.owner.shareHome(friend)),
         'Sent to your home; its answer comes with your mail',
       );
       final share = app.contacts.byKey(friend.key)!.share!;
@@ -110,7 +110,7 @@ void main() {
       );
 
       // A lost answer: asked again, the same key, which the home holds.
-      said(async, app.mailbox.shareHome(friend));
+      said(async, app.owner.shareHome(friend));
       async.elapse(answered);
       expect(outcomes(f), [Outcome.ok, Outcome.already]);
       expect(hex(app.contacts.byKey(friend.key)!.share!.key), hex(share.key));
@@ -123,9 +123,9 @@ void main() {
       'the contact is sent the home once', () {
     run((async, app) {
       final f = app.fakeNode!;
-      said(async, app.mailbox.makeHome(app.session.address!));
+      said(async, app.home.makeHome(app.session.address!));
       final friend = app.contacts.list.single;
-      said(async, app.mailbox.shareHome(friend));
+      said(async, app.owner.shareHome(friend));
       // The summary is kept, and the link fails before its confirmation.
       f.nextConfirmFault = StateError('the link ended');
       async.elapse(answered);
@@ -147,38 +147,38 @@ void main() {
       final f = app.fakeNode!;
       app.me.setHome(away);
       async.flushMicrotasks();
-      expect(app.mailbox.isOwner, isFalse);
+      expect(app.owner.isOwner, isFalse);
       // The summary says so.
       said(async, app.mailbox.checkNow());
       async.elapse(answered);
-      expect(app.mailbox.isOwner, isTrue);
+      expect(app.owner.isOwner, isTrue);
       f.homeRecords.addAll([
         FakeHomeRecord(2, List.filled(32, 2), tag: 5, name: 'Bo'),
         FakeHomeRecord(3, List.filled(32, 3), tag: 6, name: 'Cy'),
       ]);
-      said(async, app.mailbox.askList());
+      said(async, app.owner.askList());
       async.elapse(answered);
-      expect(app.mailbox.listed!.map((r) => (r.name, r.mine, r.owner)), [
+      expect(app.owner.listed!.map((r) => (r.name, r.mine, r.owner)), [
         ('Me', true, true),
         ('Bo', false, false),
         ('Cy', false, false),
       ]);
-      final [_, bo, cy] = app.mailbox.listed!;
+      final [_, bo, cy] = app.owner.listed!;
 
-      said(async, app.mailbox.removeHome(cy));
+      said(async, app.owner.removeHome(cy));
       async.elapse(answered);
       expect(news(app), 'Removed from your home');
-      expect(app.mailbox.listed!.map((r) => r.name), ['Me', 'Bo']);
+      expect(app.owner.listed!.map((r) => r.name), ['Me', 'Bo']);
       expect(f.homeRecords.map((r) => r.name), ['Me', 'Bo']);
 
-      said(async, app.mailbox.handOver(bo));
+      said(async, app.owner.handOver(bo));
       async.elapse(answered);
       expect(news(app), 'Bo is your home\'s owner now');
-      expect(app.mailbox.isOwner, isFalse);
+      expect(app.owner.isOwner, isFalse);
       expect(f.homeRecords.map((r) => r.owner), [false, true]);
 
       // A command now is refused: the mark has gone.
-      said(async, app.mailbox.removeHome(bo));
+      said(async, app.owner.removeHome(bo));
       async.elapse(answered);
       expect(news(app), 'Your home says you are not its owner');
       expect(f.homeRecords.length, 2);
@@ -189,7 +189,7 @@ void main() {
       'that key goes, and the home before is left', () {
     run((async, app) {
       final f = app.fakeNode!;
-      said(async, app.mailbox.makeHome(app.session.address!));
+      said(async, app.home.makeHome(app.session.address!));
       final before = app.me.home!;
       final friend = app.contacts.list.single;
       final given = Address(Position.fromDegrees(50.6, 30.6), [
@@ -224,7 +224,7 @@ void main() {
       final cards = app.session.file.outbox.whereType<OutCard>();
       final sent = cards.length;
       expect(
-        said(async, app.mailbox.useGift(app.contacts.byKey(friend.key)!)),
+        said(async, app.home.useGift(app.contacts.byKey(friend.key)!)),
         '${nodeLabel(given.id)} is your home. Your old home sends you its '
         'mail, then forgets you.',
       );
@@ -245,7 +245,7 @@ void main() {
       k.dispose();
       async.elapse(const Duration(minutes: 3));
       expect(toGiven.single.answered, isTrue);
-      expect(app.mailbox.isOwner, isFalse);
+      expect(app.owner.isOwner, isFalse);
       expect(app.me.leaving, isNull);
       // Kept with the person, for the next start.
       expect((app.me.store as MemoryStore).state!['homeKey'], hex(key));
@@ -258,22 +258,22 @@ void main() {
       final f = app.fakeNode!;
       f.homeAnswers = false;
       expect(
-        said(async, app.mailbox.tryHome(away)),
+        said(async, app.home.tryHome(away)),
         'Asking ${nodeLabel(away.id)} for your mail',
       );
-      expect(app.mailbox.tried!.over, isFalse);
+      expect(app.home.tried!.over, isFalse);
       async.elapse(Sending.fetchAnswerWait);
       async.elapse(const Duration(seconds: 1));
-      expect(app.mailbox.tried!.over, isTrue);
+      expect(app.home.tried!.over, isTrue);
       expect(app.me.home, isNull);
 
       f.homeAnswers = true;
-      said(async, app.mailbox.tryHome(away));
+      said(async, app.home.tryHome(away));
       async.elapse(answered);
       expect(app.me.home.toString(), away.toString());
       expect(app.me.givenKey, isNull);
-      expect(app.mailbox.isOwner, isTrue);
-      expect(app.mailbox.tried, isNull);
+      expect(app.owner.isOwner, isTrue);
+      expect(app.home.tried, isNull);
       expect(news(app), '${nodeLabel(away.id)} is your home');
     });
   });
@@ -287,9 +287,9 @@ void main() {
       final waits =
           'Waiting for a node to ask ${nodeLabel(away.id)} for your '
           'mail';
-      expect(said(async, app.mailbox.tryHome(away)), waits);
+      expect(said(async, app.home.tryHome(away)), waits);
       expect(fetches, isEmpty);
-      final t = app.mailbox.tried!;
+      final t = app.home.tried!;
       expect(
         (t.home.toString(), t.waits, t.over),
         (away.toString(), true, false),
@@ -297,10 +297,10 @@ void main() {
       app.connectFake();
       async.flushMicrotasks();
       expect(fetches.single.dst.toString(), away.toString());
-      expect(app.mailbox.tried!.waits, isFalse);
+      expect(app.home.tried!.waits, isFalse);
       async.elapse(answered);
       expect(app.me.home.toString(), away.toString());
-      expect(app.mailbox.tried, isNull);
+      expect(app.home.tried, isNull);
       expect(news(app), '${nodeLabel(away.id)} is your home');
     });
   });
@@ -313,7 +313,7 @@ void main() {
       async.flushMicrotasks();
       said(async, app.mailbox.checkNow());
       async.elapse(answered);
-      expect(app.mailbox.isOwner, isTrue);
+      expect(app.owner.isOwner, isTrue);
       f.homeRecords.add(
         FakeHomeRecord(2, List.filled(32, 2), tag: 5, name: 'Bo'),
       );
@@ -322,7 +322,7 @@ void main() {
       final fetches = app.session.file.outbox.whereType<OutFetch>();
       final before = fetches.length;
       expect(
-        said(async, app.mailbox.askList()),
+        said(async, app.owner.askList()),
         'Your request waits for a node, then goes to your home',
       );
       // Check now too waits, in the same fetch.
@@ -338,7 +338,7 @@ void main() {
         (false, false, false),
       );
       async.elapse(answered);
-      expect(app.mailbox.listed!.map((r) => r.name), ['Me', 'Bo']);
+      expect(app.owner.listed!.map((r) => r.name), ['Me', 'Bo']);
       expect(fetches.length, before + 1);
     });
   });
@@ -362,11 +362,11 @@ void main() {
 
       // A home named, then one set another way.
       unlinked();
-      said(async, app.mailbox.tryHome(away));
-      expect(app.mailbox.tried!.waits, isTrue);
+      said(async, app.home.tryHome(away));
+      expect(app.home.tried!.waits, isTrue);
       app.me.setHome(other);
       async.flushMicrotasks();
-      expect(app.mailbox.tried, isNull);
+      expect(app.home.tried, isNull);
       expect(app.mailbox.commandWaits, isFalse);
       app.connectFake();
       async.flushMicrotasks();
@@ -378,7 +378,7 @@ void main() {
 
       // A command for a home the person no longer has.
       unlinked();
-      said(async, app.mailbox.askList());
+      said(async, app.owner.askList());
       expect(app.mailbox.commandWaits, isTrue);
       app.me.setHome(away);
       async.flushMicrotasks();
@@ -394,11 +394,11 @@ void main() {
       unlinked();
       app.me.setHome(null);
       async.flushMicrotasks();
-      said(async, app.mailbox.tryHome(away));
-      expect(app.mailbox.tried!.waits, isTrue);
+      said(async, app.home.tryHome(away));
+      expect(app.home.tried!.waits, isTrue);
       app.me.restore(Uint8List.fromList(List.filled(16, 3)));
       async.flushMicrotasks();
-      expect(app.mailbox.tried, isNull);
+      expect(app.home.tried, isNull);
       app.connectFake();
       async.flushMicrotasks();
       expect(fetches, isEmpty);
@@ -428,10 +428,10 @@ void main() {
     run((async, app) {
       final f = app.fakeNode!;
       f.removedRecords.add(f.homeRecords.removeAt(0));
-      said(async, app.mailbox.tryHome(away));
+      said(async, app.home.tryHome(away));
       async.elapse(answered);
       expect(app.me.home, isNull);
-      expect(app.mailbox.tried, isNull);
+      expect(app.home.tried, isNull);
       expect(
         app.session.notice?.text,
         '${nodeLabel(away.id)} does not keep your mail. Nothing changed.',
@@ -484,14 +484,14 @@ void main() {
       'the seat', () {
     run((async, app) {
       final f = app.fakeNode!;
-      said(async, app.mailbox.makeHome(app.session.address!));
+      said(async, app.home.makeHome(app.session.address!));
       f.mineOwner = false;
       f.changed();
       async.flushMicrotasks();
-      expect(app.mailbox.isOwner, isFalse);
-      expect(said(async, app.mailbox.becomeOwner()), 'You are its owner');
+      expect(app.owner.isOwner, isFalse);
+      expect(said(async, app.owner.becomeOwner()), 'You are its owner');
       expect(f.mineOwner, isTrue);
-      expect(app.mailbox.isOwner, isTrue);
+      expect(app.owner.isOwner, isTrue);
       expect(app.me.owner, isTrue);
     });
   });

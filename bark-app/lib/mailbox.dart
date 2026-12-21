@@ -1,26 +1,22 @@
-// The person's home and its owner (spec "Mailbox"; "Phone link", The
-// node's owner): the home's mailbox key, the fetches from it, by
-// themselves (`fetch_rules.dart`) and on the person's word, the leave of
-// the home before, the offer of a guest's node as the home (roadmap
-// D165), and the owner's commands on a fetch from anywhere.
+// The fetches from the person's home (spec "Mailbox", When the app
+// fetches): by themselves, as the rules say (`fetch_rules.dart`), with
+// their timer and Android's wake; on the person's word, Check now; and
+// what the person asks of a home, a home named or the owner's command,
+// sent from the node the phone is on or the next. The home itself is
+// `home.dart`'s, the owner's commands `owner.dart`'s.
 
 import 'dart:async';
 
 import 'package:flutter/foundation.dart';
-import 'package:sodium/sodium.dart';
 
 import 'app_layer.dart';
-import 'ble_link.dart';
-import 'contacts.dart';
 import 'fetch_rules.dart';
 import 'l10n.dart';
 import 'link.dart';
 import 'me.dart';
 import 'messenger.dart';
-import 'node_admin.dart';
 import 'nodes.dart';
 import 'outgoing.dart';
-import 'sending.dart';
 import 'session.dart';
 
 /// A fetch the person asked for with no node linked to send it from: to
@@ -33,10 +29,8 @@ typedef _Ask = ({
 });
 
 class Mailbox extends ChangeNotifier {
-  final Sodium sodium;
   final Session session;
   final Me me;
-  final Contacts contacts;
   final Messenger messenger;
   final DateTime Function() now;
 
@@ -51,10 +45,6 @@ class Mailbox extends ChangeNotifier {
   /// it (`Links.guestHere`).
   final NodeRecord? Function() guestHere;
 
-  /// Connects to a node as the person's tap does, pairing with it
-  /// (`Links.connect`).
-  final Future<void> Function(FoundNode) connect;
-
   /// Runs a round of the search now and waits for its errand
   /// (`Links.roundNow`).
   final Future<void> Function() roundNow;
@@ -64,41 +54,26 @@ class Mailbox extends ChangeNotifier {
   final Duration? Function() lookAt;
 
   Mailbox({
-    required this.sodium,
     required this.session,
     required this.me,
-    required this.contacts,
     required this.messenger,
     required this.now,
     required this.mono,
     this.wakeIn = _noWake,
     required this.guestHere,
-    required this.connect,
     required this.roundNow,
     required this.lookAt,
   }) {
-    messenger
-      ..summarised = _answered
-      ..itemCame = _itemCame
-      ..fetchNoWay = _fetchNoWay;
+    messenger.fetchNoWay = _fetchNoWay;
     session.sending
       ..fetchTaken = _fetchTaken
       ..fetchNeedless = _fetchNeedless;
-    session.addListener(_sessionChanged);
-  }
-
-  void _sessionChanged() {
-    fetchWhenDue();
-    _ownerSeen();
-    _leftHere();
-    // Leaving a home waits for a node with a place for the answers.
-    _leaveNow();
+    session.addListener(fetchWhenDue);
   }
 
   @override
   void dispose() {
-    session.removeListener(_sessionChanged);
-    _leaveTimer?.cancel();
+    session.removeListener(fetchWhenDue);
     _rulesTimer?.cancel();
     super.dispose();
   }
@@ -287,31 +262,6 @@ class Mailbox extends ChangeNotifier {
     return n != null && messenger.isHome(n.id);
   }
 
-  /// The connected node holds a mailbox key the phone can clear, is not
-  /// the person's home and is not one the app is leaving by itself
-  /// ([_leftHere]): the app does not know why it holds it, so the person
-  /// says whether it forgets them.
-  bool get holdsOtherKey {
-    final h = session.admin.nodeHome, n = session.node;
-    final leaving =
-        n != null && hex(me.leaving?.home.id ?? const []) == hex(n.id);
-    return !atHome && h != null && h.mine && !leaving;
-  }
-
-  /// The connected node, not the person's home, is someone else's. Only
-  /// its keeper, or a removal by the code on its screen, takes that key.
-  bool get othersHome {
-    final h = session.admin.nodeHome;
-    return !atHome && h != null && !h.mine && h.set;
-  }
-
-  /// The person's home does not hold their mailbox key now: a phone
-  /// paired with it may have removed it ([NodeAdmin.homeRemoved]).
-  bool get homeKeyGone =>
-      atHome &&
-      session.admin.nodeHome?.mine == false &&
-      session.admin.homeRemoved;
-
   /// Check now: fetches to the node's address at once, as the person
   /// asks, beside the fetches the app makes by itself; returns what to
   /// tell the person. With no node linked it goes from the next.
@@ -345,6 +295,17 @@ class Mailbox extends ChangeNotifier {
 
   /// Check now was pressed with a node linked, and waits for [sendFetch].
   bool _checkAsked = false;
+
+  /// Fetches from the home to the node the phone is on, or, with none
+  /// linked, queues the fetch as Check now does (`Home.useGift`).
+  Future<void> fetchHereOrNext() async {
+    final here = session.connected ? session.address : null;
+    if (here == null) {
+      await me.setFetchQueued(true);
+    } else {
+      await _fetch(here);
+    }
+  }
 
   /// Fetches from the home, or `to`, to `here`, `checked` on the person's
   /// word; the news of the fetch before is old then. The rules learn of a
@@ -381,8 +342,8 @@ class Mailbox extends ChangeNotifier {
   /// search's next errand.
   bool get fetchDue => _loaded && _rulesNow()?.due() != null;
 
-  /// What the person asked of a home while no node was linked ([tryHome],
-  /// [_command]), sent from the next ([sendFetch]). Kept only in
+  /// What the person asked of a home while no node was linked ([ask]),
+  /// sent from the next ([sendFetch]). Kept only in
   /// this run of the app; one at a time, as no second is offered while it
   /// waits.
   _Ask? _ask;
@@ -401,13 +362,25 @@ class Mailbox extends ChangeNotifier {
   /// meanwhile.
   bool get commandWaits => _waiting?.command != null;
 
-  /// Sends `a` from the node the phone is on, or, with none linked, keeps
-  /// it for the next ([sendFetch]); says `sent` or `waits`.
-  Future<String> _askHome(
-    _Ask a, {
+  /// The home the person named (`Home.tryHome`) while its fetch waits for
+  /// a node.
+  Address? get namedWaits {
+    final a = _waiting;
+    return a != null && a.command == null ? a.home : null;
+  }
+
+  /// Asks `home` for the mail, with `command` (`Owner`) or none (a home
+  /// named, `Home.tryHome`), from the node the phone is on, or, with none
+  /// linked, keeps the ask for the next ([sendFetch]); says `sent` or
+  /// `waits`.
+  Future<String> ask(
+    Address home, {
+    Command? command,
+    String? about,
     required String sent,
     required String waits,
   }) async {
+    final a = (identity: me.key, home: home, command: command, about: about);
     if (!session.connected) {
       _ask = a;
       notifyListeners();
@@ -498,331 +471,31 @@ class Mailbox extends ChangeNotifier {
   /// The fetch being sent, which a guest's errand waits for.
   Future<void>? _fetchSend;
 
-  /// Makes the connected node, at `a`, the person's home: it is given the
-  /// mailbox key and is the home only if it then says it holds one. The
-  /// home before is left ([_leave]). The new card goes to every contact
-  /// if its address changed. Returns what to tell the person.
-  Future<String> makeHome(Address a) async {
-    final n = session.node;
-    if (n == null) return tr.mailboxNotConnected;
-    final h = await session.admin.writeHome(me.keys.mailbox.extractBytes());
-    if (!h.mine) return tr.mailboxRefused;
-    final left = !atHome && await _leave();
-    if (await me.setHome(a)) await messenger.sendCardToAll();
-    _ownerSeen();
-    return left ? tr.mailboxIsHomeLeft : tr.mailboxIsHome;
-  }
-
-  /// Removes the home. Connected to the home, it forgets the mailbox key;
-  /// elsewhere the home is left ([_leave]).
-  Future<String> noHome() async {
-    if (me.home == null) return tr.mailboxNoHome;
-    final at = atHome;
-    final h = at ? await session.admin.writeHome(null) : null;
-    if (h != null && h.mine) return tr.mailboxRefusedStillHome;
-    final left = !at && await _leave();
-    if (await me.setHome(null)) await messenger.sendCardToAll();
-    return left ? tr.mailboxHomeRemovedLeft : tr.mailboxHomeRemoved;
-  }
-
-  /// Makes the home that `c`, its owner, gave the person theirs, with the
-  /// key they were given; the home before is left ([_leave]). A fetch
-  /// from the node the phone is on, or the next one, shows the home holds
-  /// the key. Nothing goes back to `c`.
-  Future<String> useGift(Contact was) async {
-    final c = contacts.byKey(was.key) ?? was;
-    final g = c.gift;
-    if (g == null) return tr.mailboxNoGift;
-    final left =
-        me.home != null && hex(me.home!.id) != hex(g.home.id) && await _leave();
-    if (await me.setHome(g.home, key: g.key)) await messenger.sendCardToAll();
-    await contacts.put(c.copyWith(gift: null));
-    final here = session.connected ? session.address : null;
-    if (here == null) {
-      await me.setFetchQueued(true);
-    } else {
-      await _fetch(here);
-    }
-    final home = nodeLabel(g.home.id);
-    return left ? tr.mailboxNodeIsHomeLeft(home) : tr.mailboxNodeIsHome(home);
-  }
-
-  /// The person declines the home `c` gave them.
-  Future<void> declineGift(Contact c) => contacts.put(c.copyWith(gift: null));
-
-  /// The person's home is `a`, they say, as after their identity came
-  /// back from its words: a fetch to it with the key their identity makes,
-  /// from the node the phone is on or the next, makes it the home once its
-  /// summary comes ([_answered]); without one nothing changes.
-  Future<String> tryHome(Address a) async {
-    if (me.home != null) return tr.mailboxHasHome;
-    final node = nodeLabel(a.id);
-    return _askHome(
-      (identity: me.key, home: a, command: null, about: null),
-      sent: tr.mailboxAsking(node),
-      waits: tr.homeAskWaits(node),
-    );
-  }
-
-  /// The home the person named last ([tryHome]) while it has not
-  /// answered: whether it waits for a node to be asked from, whether its
-  /// wait is over, as it did not answer, and whether that is for the
-  /// network finding no way there.
-  ({Address home, bool waits, bool over, bool noWay})? get tried {
-    if (me.home != null) return null;
-    if (_waiting case final a?) {
-      return (home: a.home, waits: true, over: false, noWay: false);
-    }
-    final o = session.file.outbox.whereType<OutFetch>().lastOrNull;
-    final l = me.leaving?.home;
-    if (o == null || o.answered || o.command != null) return null;
-    if (l != null && hex(l.id) == hex(o.dst.id)) return null;
-    return (
-      home: o.dst,
-      waits: false,
-      over: session.sending.fetchWaiting != o,
-      noWay: o.noWay,
-    );
-  }
-
-  /// A summary of the fetch of `round` came: from the home being left, of
-  /// a home the person named, or of a command.
-  Future<void> _answered(int round, RoundSummary s) async {
-    final l = me.leaving;
-    if (l != null && (round == l.round || round == l.leaveRound)) {
-      return _leavingAnswered(l, round, s);
-    }
-    if (me.home != null && me.rounds.contains(round)) {
-      _rulesNow()?.reply(round, items: s.items);
-      if (round == _checked && s.nothingNew && s.outcome == null) {
-        news = tr.sessionNoNewMail;
-        notifyListeners();
-      }
-      fetchWhenDue();
-    }
-    final o = session.file.outbox
-        .whereType<OutFetch>()
-        .where((o) => o.sent == round)
-        .firstOrNull;
-    if (o == null) return;
-    if (s.outcome == Outcome.removed) return _homeRemoved(o);
-    if (me.home == null && o.command == null) {
-      if (await me.setHome(o.dst)) await messenger.sendCardToAll();
-      // Its summary is now the home's: what it keeps, its owner, what it
-      // reads.
-      await me.gotSummary(round, s);
-      session.note('Home: ${nodeName(o.dst.id)} answered, now the home');
-      news = tr.mailboxNodeIsHome(nodeLabel(o.dst.id));
-      notifyListeners();
-      return;
-    }
-    await _obeyed(o, s);
-  }
-
-  /// The node the fetch `o` went to says it no longer keeps the person's
-  /// mail (spec "Mailbox", The answer). If it is the home, the person has
-  /// none now, and the card without it goes to the contacts, as for No
-  /// home node; a home they named ([tryHome]) changes nothing.
-  Future<void> _homeRemoved(OutFetch o) async {
-    final h = me.home;
-    session.note('Home: ${nodeName(o.dst.id)} says the home was removed');
-    if (h == null || hex(h.id) != hex(o.dst.id)) {
-      session.tellIn((w) => w.mailboxKeepsNot(nodeLabel(o.dst.id)));
-      return;
-    }
-    if (await me.setHome(null)) await messenger.sendCardToAll();
-    session.tellIn((w) => w.mailboxHomeGone);
-  }
-
   /// The home has not answered for 32 minutes since the first fetch of an
   /// unanswered run ([FetchRules.silent]): it is off or out of reach, or
   /// has forgotten the person, and Settings says so.
   bool get homeSilent => _rules?.silent ?? false;
 
-  /// Leaves the person's home, which is about to change: the app fetches
-  /// the mail it keeps and then tells it to forget the person, by itself
-  /// ([_leaveStep]). Whether there was one.
-  Future<bool> _leave() async {
-    final h = me.home;
-    if (h == null) return false;
-    final was = me.leaving;
-    if (was != null) {
-      session.note('Leaving: ${nodeName(was.home.id)} given up for another');
-      await me.addLeft(LeftHome(was.home, was.key));
-    }
-    await me.setLeaving(Leaving(h, me.mailboxKey.extractBytes()));
-    session.note('Leaving: ${nodeName(h.id)}');
-    unawaited(_leaveStep());
-    return true;
-  }
-
-  /// The step of leaving under way, one at a time.
-  Future<void>? _leaving;
-
-  /// Rounds in a row, each waited out, that took nothing, after which the
-  /// app gives up fetching from the home it leaves (spec "Mailbox", What
-  /// came; roadmap D296).
-  static const leaveAfterQuiet = 2;
-
-  /// Takes the next step of leaving the old home, once the phone is on a
-  /// node with a place for the answers: a fetch, again while the home
-  /// keeps more than a batch once every item of the last has come, or
-  /// once the last's wait is over, until [leaveAfterQuiet] rounds in a row
-  /// took nothing; then the leave. The leave's answer may be lost, and a
-  /// leave asked again is not answered, as the home no longer holds the
-  /// key, so it is sent once and the old home forgotten when its answer
-  /// comes or its wait is over.
-  Future<void> _leaveStep() => _leaving ??= _stepLeaving().whenComplete(() {
-    _leaving = null;
-    _leftHere();
-    _leaveLater();
-  });
-
-  /// On a home left whose leave was not answered, takes the leave up
-  /// again if the node, read afresh, still holds the key, once no other
-  /// leave is under way: the home was off or out of reach when the person
-  /// left. A node that no longer holds the key, or is the home again, is
-  /// forgotten as left; one whose flash fails is not, as it reads as no
-  /// home while it keeps the key (spec "Phone link", Home). Once a connection: a node that holds the key and
-  /// does not answer a leave on its own link is not asked over and over.
-  void _leftHere() {
-    final n = session.node;
-    if (n == null || !session.connected) {
-      _takenUp = false;
-      return;
-    }
-    if (_readingLeft || _takenUp) return;
-    final l = me.leftAt(n.id);
-    if (l == null || me.leaving != null) return;
-    _readingLeft = true;
-    unawaited(
-      _takeUp(l)
-          .whenComplete(() => _readingLeft = false)
-          .catchError((Object e) {
-            session.note('Leaving: $e');
-          }),
-    );
-  }
-
-  bool _readingLeft = false;
-  bool _takenUp = false;
-
-  Future<void> _takeUp(LeftHome l) async {
-    final link = session.link;
-    final h = await session.admin.readHomeAgain();
-    if (h == null || link == null || me.leaving != null) return;
-    if (!h.mine && (await session.admin.readNode(link)).flashFails) return;
-    final holds = h.mine && !messenger.isHome(l.home.id);
-    await me.dropLeft(l.home.id);
-    if (!holds) return;
-    _takenUp = true;
-    session.note('Leaving: ${nodeName(l.home.id)} still holds the key');
-    await me.setLeaving(Leaving(l.home, l.key));
-    unawaited(_leaveStep());
-  }
-
-  /// Wakes the leave once the wait of its fetch or of the leave is over.
-  Timer? _leaveTimer;
-
-  /// Takes the next step of leaving, if there is one to take now.
-  void _leaveNow() {
-    if (me.leaving != null) unawaited(_leaveStep());
-  }
-
-  /// Takes the next step once the wait of the step under way is over; a
-  /// wait already over waits for the phone to be on a node instead.
-  void _leaveLater() {
-    _leaveTimer?.cancel();
-    final l = me.leaving;
-    final at = l?.leaveAt ?? l?.at;
-    if (at == null) return;
-    final wait = at.add(Sending.fetchAnswerWait).difference(now());
-    if (wait > Duration.zero) _leaveTimer = Timer(wait, _leaveNow);
-  }
-
-  Future<void> _stepLeaving() async {
-    final l = me.leaving;
-    if (l == null) return;
-    final t = now();
-    bool over(DateTime? at) =>
-        at != null && t.difference(at) >= Sending.fetchAnswerWait;
-    if (l.leaveRound != null) {
-      if (!over(l.leaveAt)) return;
-      session.note('Leaving: ${nodeName(l.home.id)} did not answer the leave');
-      // On the node itself it is not taken up again in this connection.
-      final n = session.node;
-      if (n != null && hex(n.id) == hex(l.home.id)) _takenUp = true;
-      await me.addLeft(LeftHome(l.home, l.key));
-      await me.setLeaving(null);
-      return;
-    }
-    final here = session.connected ? session.address : null;
-    if (here == null) return;
-    final got = l.items != null && l.got >= l.items!;
-    if (!got && l.round != null && !over(l.at)) return;
-    // A round waited out that took nothing is quiet; the second in a row
-    // ends the fetches, as the first may have been lost whole on the air.
-    final quiet = !got && l.round != null && l.places == 0 ? l.quiet + 1 : 0;
-    final fetch =
-        l.round == null || (got ? l.remaining > 0 : quiet < leaveAfterQuiet);
-    final key = SecureKey.fromList(sodium, l.key);
-    try {
-      if (fetch) {
-        l.round = await messenger.fetchFrom(l.home, key, here);
-        l.at = t;
-        l.items = null;
-        l.places = 0;
-        l.quiet = quiet;
-      } else {
-        l.leaveRound = await messenger.fetchFrom(
-          l.home,
-          key,
-          here,
-          command: const LeaveCommand(),
-        );
-        l.leaveAt = t;
-      }
-    } finally {
-      key.dispose();
-    }
-    session.note(
-      'Leaving: ${fetch ? 'a fetch' : 'the leave'} to ${nodeName(l.home.id)}',
-    );
-    await me.leavingChanged();
-  }
-
-  Future<void> _leavingAnswered(Leaving l, int round, RoundSummary s) async {
-    // A home that says it was removed has forgotten the person already.
-    if (round == l.leaveRound || s.outcome == Outcome.removed) {
-      session.note('Leaving: ${nodeName(l.home.id)} forgot the person');
-      await me.setLeaving(null);
-      return;
-    }
-    l.items = s.items;
-    l.remaining = s.remaining;
-    await me.leavingChanged();
-    unawaited(_leaveStep());
-  }
-
-  /// An item of the fetch of `round` was taken at `place`, `fresh` if it
-  /// was new to the app, its place kept ([Me.took]): one more of the old
-  /// home's, or of the home's.
-  void _itemCame(int round, int place, bool fresh) {
-    final l = me.leaving;
-    if (l != null && round == l.round) {
-      unawaited(_leaveStep());
-      return;
-    }
+  /// A summary of the fetch of `round` came, other than the home being
+  /// left's (`OldHome.answered`): one of the home's tells the rules, and
+  /// the answer to Check now that brought nothing new is told.
+  void answered(int round, RoundSummary s) {
     if (me.home == null || !me.rounds.contains(round)) return;
-    _rulesNow()?.reply(round, place: place, fresh: fresh);
+    _rulesNow()?.reply(round, items: s.items);
+    if (round == _checked && s.nothingNew && s.outcome == null) {
+      news = tr.sessionNoNewMail;
+      notifyListeners();
+    }
     fetchWhenDue();
   }
 
-  /// Takes the mailbox key from a connected node that is not the home,
-  /// on the person's word ([holdsOtherKey]).
-  Future<String> clearKey() async {
-    final h = await session.admin.writeHome(null);
-    return h.mine ? tr.mailboxRefusedStillKeeps : tr.mailboxForgotYou;
+  /// An item of the fetch of `round` was taken at `place`, `fresh` if it
+  /// was new to the app, its place kept ([Me.took]), other than the home
+  /// being left's (`OldHome.itemCame`): one more of the home's.
+  void itemCame(int round, int place, bool fresh) {
+    if (me.home == null || !me.rounds.contains(round)) return;
+    _rulesNow()?.reply(round, place: place, fresh: fresh);
+    fetchWhenDue();
   }
 
   /// The node the phone uses as a guest is the person's home, as after
@@ -830,186 +503,5 @@ class Mailbox extends ChangeNotifier {
   bool get guestAtHome {
     final a = guestHere()?.asGuest?.address;
     return a != null && messenger.isHome(a.id);
-  }
-
-  /// Whether the first screen offers the public node the phone uses as a
-  /// guest ([guestHere]) as the home, while none is set, once it has a
-  /// place and if it can be a home and takes a pairing. Not again in the
-  /// app's run once the person said not now.
-  bool get offerHome {
-    if (_homeNotNow || me.home != null) return false;
-    final g = guestHere()?.asGuest;
-    return g != null && g.address != null && g.homeable && g.room != 0;
-  }
-
-  /// The person declined the offer of the home in this run of the app.
-  bool _homeNotNow = false;
-
-  /// The person declines the offer of the home.
-  void notHome() {
-    _homeNotNow = true;
-    notifyListeners();
-  }
-
-  /// Makes the node the phone is on the person's home ([makeHome]). A
-  /// public node it uses as a guest is paired with first, by the code its
-  /// screen shows ([connect]), as only the paired phone may give a node
-  /// the mailbox key (spec "Phone link", Pairing); a pairing that fails
-  /// throws, and the phone goes on using the node as a guest. Returns what
-  /// to tell the person.
-  Future<String> homeHere() async {
-    final g = guestHere();
-    if (g != null && g.asGuest!.room == 0) return tr.fullNode;
-    if (g != null) await connect(g.heard!);
-    final s = session;
-    final a = s.address;
-    if (!s.connected || s.guest || a == null) return tr.mailboxNotPaired;
-    if (!canBeHome(s.status, s.node)) {
-      return s.node?.flashFails ?? false
-          ? tr.homeNeedsFlash
-          : tr.mailboxNeedsPower;
-    }
-    return makeHome(a);
-  }
-
-  // The owner.
-
-  /// The person's record at their home, as Phones lists it while the
-  /// phone is paired there; null elsewhere.
-  PhoneRecord? get _ownRecord {
-    if (!atHome || session.guest) return null;
-    return session.admin.phones?.where((r) => r.mine).firstOrNull;
-  }
-
-  /// The home holds the person's key as its owner's: as Phones says it at
-  /// the home, else as its last summary said.
-  bool get isOwner => _ownRecord?.owner ?? me.owner;
-
-  /// Keeps what Phones says at the home, so that it holds away from it.
-  void _ownerSeen() {
-    final r = _ownRecord;
-    if (r != null) unawaited(me.setOwner(r.owner));
-  }
-
-  /// The home's records as the owner's list last gave them, for the
-  /// person away from it; at a node, Phones gives its records. Kept only
-  /// in this run of the app, as a list is asked for when wanted.
-  List<PhoneRecord>? get listed {
-    final l = _listed, h = me.home;
-    return l != null && h != null && l.home == hex(h.id) ? l.records : null;
-  }
-
-  ({String home, List<PhoneRecord> records})? _listed;
-
-  void _list(Outgoing o, List<PhoneRecord> records) =>
-      _listed = (home: hex(o.dst.id), records: records);
-
-  /// Sends `c` to the home on a fetch, from the node the phone is on or
-  /// the next, its answer coming with the mail; what to tell the person.
-  Future<String> _command(Command c, {String? about}) async {
-    final h = me.home;
-    if (h == null) return tr.mailboxNoHomeNode;
-    return _askHome(
-      (identity: me.key, home: h, command: c, about: about),
-      sent: tr.mailboxSentHome,
-      waits: tr.homeCommandWaits,
-    );
-  }
-
-  /// At the home, with no owner, takes the seat: the key written to Home
-  /// again takes an empty one (spec "Phone link", Settings).
-  Future<String> becomeOwner() async {
-    if (!atHome) return tr.mailboxNotAtHome;
-    await session.admin.writeHome(me.mailboxKey.extractBytes());
-    return isOwner ? tr.mailboxYouOwner : tr.mailboxNotTaken;
-  }
-
-  /// Asks the home for the people whose home it is.
-  Future<String> askList() => _command(const ListCommand());
-
-  /// Asks the home to stop keeping the mail of `r`'s person.
-  Future<String> removeHome(PhoneRecord r) => _command(RemoveCommand(r.number));
-
-  /// Asks the home to make `r`'s person its owner.
-  Future<String> handOver(PhoneRecord r) => _command(HandOverCommand(r.number));
-
-  /// Gives `c` a home at the person's: a key made for them, their tag
-  /// there and their card's name go to the home, and once it has them `c`
-  /// is sent the home and the key ([_obeyed]). The key is kept for that
-  /// home, so that asking again after a lost answer adds no second record.
-  Future<String> shareHome(Contact was) async {
-    final c = contacts.byKey(was.key) ?? was;
-    final h = me.home;
-    if (h == null) return tr.mailboxNoHomeNode;
-    if (!isOwner) return tr.mailboxOnlyOwner;
-    var share = c.share;
-    if (share == null || hex(share.home.id) != hex(h.id)) {
-      share = (home: h, key: sodium.randombytes.buf(keyLen));
-      await contacts.put(c.copyWith(share: share));
-    }
-    final add = AddCommand(
-      share.key,
-      recipientTag(sodium, c.card.identity, h.id),
-      c.card.name,
-    );
-    return _command(add, about: c.key);
-  }
-
-  /// What the home did with the command of the fetch `o`, which `s`
-  /// answers; told to the person once.
-  Future<void> _obeyed(OutFetch o, RoundSummary s) async {
-    final bytes = o.command;
-    final outcome = s.outcome;
-    if (bytes == null || outcome == null) return;
-    final Command c;
-    try {
-      c = Command.decode(bytes);
-    } on BadPayload {
-      return;
-    }
-    String? name(int number) {
-      final r = listed?.where((r) => r.number == number).firstOrNull;
-      return r == null || r.name.isEmpty ? null : r.name;
-    }
-
-    final String? news;
-    switch ((c, outcome)) {
-      case (_, Outcome.notAllowed):
-        news = tr.mailboxNotOwner;
-      case (AddCommand(), Outcome.ok || Outcome.already):
-        final to = contacts.byKey(o.about);
-        final share = to?.share;
-        if (to == null || share == null) {
-          news = null;
-        } else {
-          await messenger.sendHome(to, share);
-          news = tr.mailboxShared(to.name);
-        }
-      case (AddCommand(), Outcome.full):
-        news = tr.mailboxHomeFull;
-      case (ListCommand(), Outcome.ok):
-        _list(o, s.list ?? const []);
-        news = null;
-      case (RemoveCommand(:final number), Outcome.ok):
-        news = tr.mailboxRemoved;
-        if (listed case final l?) {
-          _list(o, [...l.where((r) => r.number != number)]);
-        }
-      case (HandOverCommand(:final number), Outcome.ok):
-        news = switch (name(number)) {
-          null => tr.mailboxNewOwner,
-          final n => tr.mailboxIsOwner(n),
-        };
-        if (listed case final l?) {
-          _list(o, [for (final r in l) r.copyWith(owner: r.number == number)]);
-        }
-      case (RemoveCommand() || HandOverCommand(), Outcome.noSuchHome):
-        news = tr.mailboxGone;
-      default:
-        news = null;
-    }
-    session.note('Command ${c.runtimeType}: ${outcome.name}');
-    if (news != null) this.news = news;
-    notifyListeners();
   }
 }

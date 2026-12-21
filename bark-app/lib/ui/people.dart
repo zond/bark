@@ -93,7 +93,7 @@ List<RecordAction> actionsOn(
   required bool atNode,
 }) {
   // From away, one command waits for a node at a time.
-  if (!atNode && (!app.mailbox.isOwner || app.mailbox.commandWaits)) {
+  if (!atNode && (!app.owner.isOwner || app.mailbox.commandWaits)) {
     return const [];
   }
   return [
@@ -133,7 +133,7 @@ Future<void> act(
     case RecordAction.makeOwner:
       title = named ? tr.peopleMakeOwnerTitle(name) : tr.peopleMakeThemOwner;
       body = [
-        !r.mine && app.mailbox.isOwner && !atNode
+        !r.mine && app.owner.isOwner && !atNode
             ? tr.peopleOwnerChoosesNotYou
             : tr.peopleOwnerChooses,
       ];
@@ -168,8 +168,8 @@ Future<void> act(
   if (!atNode) {
     await trySay(context, () async {
       final s = await (a == RecordAction.remove
-          ? app.mailbox.removeHome(r)
-          : app.mailbox.handOver(r));
+          ? app.owner.removeHome(r)
+          : app.owner.handOver(r));
       if (context.mounted) say(context, s);
     }, tr.sendFailed);
     return;
@@ -187,7 +187,7 @@ Future<void> act(
 /// takes: the node's at it, else the owner's list; with no list, as once
 /// the link ended, it is not known to have gone.
 bool _listed(AppModel app, PhoneRecord r, bool atNode) =>
-    (atNode ? app.session.admin.phones : app.mailbox.listed)?.any(
+    (atNode ? app.session.admin.phones : app.owner.listed)?.any(
       (x) =>
           x.number == r.number &&
           (x.paired || !r.paired) &&
@@ -214,7 +214,7 @@ Future<(T?, bool)> _whileListed<T>(
     if (c != null && c.mounted) Navigator.pop(c);
   }
 
-  app.mailbox.addListener(check);
+  app.owner.addListener(check);
   app.session.addListener(check);
   try {
     final v = await showDialog<T>(
@@ -226,7 +226,7 @@ Future<(T?, bool)> _whileListed<T>(
     );
     return (v, gone);
   } finally {
-    app.mailbox.removeListener(check);
+    app.owner.removeListener(check);
     app.session.removeListener(check);
   }
 }
