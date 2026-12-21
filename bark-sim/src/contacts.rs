@@ -685,7 +685,7 @@ impl Sim {
 mod tests {
     use super::*;
     use crate::scenario::TrafficSpec;
-    use crate::testing::block;
+    use crate::testing::{block, file};
     use crate::texts::{Fate, OriginRecord};
     use crate::Sim;
     use bark_proto::{NodeId, Position};
@@ -921,6 +921,58 @@ mod tests {
         assert_eq!(
             own, 0,
             "{own} of {cards} card addresses are no relay's position"
+        );
+    }
+
+    /// A reply goes to the address its text carried only while that text is
+    /// under `fresh_s` old, counted from when it was written: the app knows
+    /// it from the text's `sent` (phone-link.md, "The payload"). A text read
+    /// late through a fetch is answered at the stable address, or not at all.
+    /// Replies to a fixed relay at the address its card gave are not carried
+    /// addresses, and are left out.
+    #[test]
+    fn replies_use_a_carried_address_only_while_it_is_fresh() {
+        let sc = file("review-s4-small.toml");
+        let fresh = bark_proto::Duration::from_secs(600);
+        let mut sim = Sim::new(&sc).unwrap();
+        sim.run();
+        let old: Vec<_> = sim
+            .texts
+            .records
+            .iter()
+            .filter(|o| o.reply && !o.to_home && o.dst_sleepy)
+            .filter(|o| o.address_age.is_some_and(|a| a > fresh))
+            .collect();
+        assert!(
+            old.is_empty(),
+            "{} replies to a carried address older than fresh_s",
+            old.len()
+        );
+    }
+
+    /// With `hold_rate = "all"` the people write at the scenario's rate even
+    /// where only some can begin a text: here S4's cut with its sparse homes
+    /// only, a tenth of the people homed.
+    #[test]
+    fn stable_senders_keep_the_scenarios_load() {
+        let mut sc = file("review-s4-small.toml");
+        sc.homes_of_people.share = 0.107;
+        sc.homes_of_people.people_per_node = 0.0;
+        for t in sc.traffic.iter_mut() {
+            if let crate::scenario::TrafficSpec::Contacts { hold_rate, .. } = t {
+                *hold_rate = crate::scenario::HoldRate::All;
+            }
+        }
+        let mut sim = Sim::new(&sc).unwrap();
+        sim.run();
+        let c = sim.contacts_summary().unwrap();
+        assert!(
+            c.per_person_hour > 0.9 * c.rate,
+            "{:.3} texts a person an hour against the scenario's {:.3}; {} of {} people can begin",
+            c.per_person_hour,
+            c.rate,
+            c.able,
+            sim.people.len()
         );
     }
 }

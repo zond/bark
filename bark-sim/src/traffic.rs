@@ -722,4 +722,35 @@ mod tests {
         assert_eq!(sim.texts.records[0].src, me);
         assert!(sim.held_tags().contains(&0), "held by its node");
     }
+
+    /// No scenario with movers or power switching gives people's texts the
+    /// destination's address as of the instant of sending (`Sim::address_of`).
+    #[test]
+    fn no_scenario_with_movers_uses_the_address_oracle() {
+        let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../scenarios");
+        let mut oracle = Vec::new();
+        for e in std::fs::read_dir(&dir).unwrap() {
+            let p = e.unwrap().path();
+            if p.extension().is_none_or(|x| x != "toml") {
+                continue;
+            }
+            let sc = crate::Scenario::load(&p).unwrap();
+            let moves = sc.movement.fraction > 0.0
+                || sc.movement.relay_fraction > 0.0
+                || sc.power.fraction > 0.0
+                || sc.power.walkers;
+            let poisson = sc
+                .traffic
+                .iter()
+                .any(|t| matches!(t, crate::scenario::TrafficSpec::Poisson { .. }));
+            if moves && poisson {
+                oracle.push(p.file_name().unwrap().to_string_lossy().into_owned());
+            }
+        }
+        oracle.sort();
+        assert!(
+            oracle.is_empty(),
+            "movers with oracle addresses: {oracle:?}"
+        );
+    }
 }
