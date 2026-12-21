@@ -9,8 +9,9 @@ use bark_link::update::{Command, Piece, Progress, Refusal, State as UpdateState}
 use bark_link::Clock;
 use sha2::{Digest, Sha256};
 
+use crate::connect::{self, Select};
 use crate::link::{id_text, Char, Error, Link, Result, Transport};
-use crate::phone::{self, Select};
+use crate::phone;
 use crate::state::State;
 
 /// Pieces written between two reads of Update: the node's host queues 8
@@ -114,7 +115,7 @@ pub fn update<T: Transport>(
     clock: Clock,
     say: &mut dyn FnMut(String),
 ) -> Result<()> {
-    let (n, mut l) = phone::paired_link(t, state, sel, clock)?;
+    let (n, mut l) = connect::paired_link(t, state, sel, clock)?;
     let version = image.fields.version;
     if version <= n.image {
         return Err(Error::Other(format!(
@@ -204,8 +205,8 @@ pub fn update<T: Transport>(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::connect::SCAN_TIME;
     use crate::fake::{FakeNode, FakeRadio};
-    use crate::phone::SCAN_TIME;
     use bark_proto::NodeId;
 
     const CLOCK: Clock = Clock {
@@ -229,7 +230,7 @@ mod tests {
     fn paired() -> (FakeRadio, State) {
         let mut radio = FakeRadio::new(vec![FakeNode::new(NodeId::from_u64(0x3112)).image(46)]);
         let mut state = State::in_memory();
-        phone::pair(
+        connect::pair(
             &mut radio,
             &mut state,
             &"3112".parse().unwrap(),

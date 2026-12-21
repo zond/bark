@@ -9,9 +9,10 @@ use bark_link::Clock;
 use bark_link::{Kind, Why};
 use bark_proto::WireId;
 
+use crate::connect::{self, Select};
 use crate::link::{id_text, Error, Result, Transport};
 use crate::person::{self, hex, Contact, Opened};
-use crate::phone::{self, Select};
+use crate::phone;
 use crate::show::utc;
 use crate::state::State;
 
@@ -63,7 +64,7 @@ pub fn send<T: Transport>(
 ) -> Result<()> {
     let i = state.contact(to)?;
     let owned = state.pick(sel).is_ok();
-    let (n, mut l) = phone::connect(t, state, sel, time, clock)?;
+    let (n, mut l) = connect::connect(t, state, sel, time, clock)?;
     let now_s = u64::from(clock.utc_s);
     let c = &state.contacts[i];
     let dst = c.destination(person::sent_of(now_s)).ok_or_else(|| {
@@ -175,7 +176,7 @@ pub fn inbox<T: Transport>(
     say: &mut dyn FnMut(String),
 ) -> Result<()> {
     let owned = state.pick(sel).is_ok();
-    let (n, mut l) = phone::connect(t, state, sel, time, clock)?;
+    let (n, mut l) = connect::connect(t, state, sel, time, clock)?;
     let mine = |id| owned || state.sent_here(n.id, id);
     let said = std::cell::Cell::new(false);
     let mut say = |l: String| {
@@ -303,7 +304,7 @@ pub fn home<T: Transport>(
     on: bool,
     clock: Clock,
 ) -> Result<Vec<String>> {
-    let (n, mut l) = phone::paired_link(t, state, sel, clock)?;
+    let (n, mut l) = connect::paired_link(t, state, sel, clock)?;
     let key = on.then(|| {
         state
             .me
@@ -331,9 +332,9 @@ pub fn home<T: Transport>(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::connect::SCAN_TIME;
     use crate::fake::{FakeNode, FakeRadio};
     use crate::person::Me;
-    use crate::phone::SCAN_TIME;
     use bark_app_layer::seal::{self, Form};
     use bark_app_layer::Address;
     use bark_proto::{NodeId, Position};
@@ -628,7 +629,7 @@ mod tests {
     #[test]
     fn a_message_given_back_shows_with_why() {
         let (mut radio, mut state) = at_node();
-        crate::phone::pair(
+        crate::connect::pair(
             &mut radio,
             &mut state,
             &sel("01"),
@@ -675,7 +676,7 @@ mod tests {
     #[test]
     fn notices_show_newest_first() {
         let (mut radio, mut state) = at_node();
-        crate::phone::pair(
+        crate::connect::pair(
             &mut radio,
             &mut state,
             &sel("01"),
@@ -769,7 +770,7 @@ mod tests {
     #[test]
     fn a_paired_phone_confirms_each_message_and_answers_in_a_box() {
         let (mut radio, mut state) = at_node();
-        crate::phone::pair(
+        crate::connect::pair(
             &mut radio,
             &mut state,
             &sel("01"),
@@ -808,7 +809,7 @@ mod tests {
     #[test]
     fn a_home_goes_on_the_card() {
         let (mut radio, mut state) = at_node();
-        crate::phone::pair(
+        crate::connect::pair(
             &mut radio,
             &mut state,
             &sel("01"),
@@ -846,7 +847,7 @@ mod tests {
     #[test]
     fn a_node_with_no_place_is_refused_as_a_home() {
         let (mut radio, mut state) = at_node();
-        crate::phone::pair(
+        crate::connect::pair(
             &mut radio,
             &mut state,
             &sel("01"),

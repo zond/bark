@@ -259,3 +259,19 @@ pub trait Link {
     fn pair(&mut self, code: Option<u32>) -> Result<()>;
     fn disconnect(self) -> Result<()>;
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use bark_link::att;
+
+    /// An ATT error is told in plain words, its code beside them.
+    #[test]
+    fn an_att_error_says_what_it_means() {
+        assert_eq!(
+            Error::Att(att::NO_AIRTIME).to_string(),
+            "the node has no airtime for it now; it refills within a minute (ATT error 0x83)"
+        );
+        assert!(Error::Att(att::UNLIKELY).to_string().contains("in time"));
+    }
+}

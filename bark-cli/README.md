@@ -173,9 +173,10 @@ fails exits non-zero and prints one line on stderr saying why.
 ## How it is built
 
 `src/link.rs` is what the tool needs of Bluetooth: scan, connect, pair,
-read, write and subscribe. `src/phone.rs` is what the tool does above it,
-the app's steps, and is tested against a fake node (`src/fake.rs`) built
-on `bark-link`'s codecs, as the firmware is. `src/bluez.rs` is the
+read, write and subscribe. Above it are the app's steps: `src/connect.rs`
+finds a node and sets a link up, and `src/phone.rs` uses the link. They
+are tested against a fake node (`src/fake.rs`) built on `bark-link`'s
+codecs, as the firmware is. `src/bluez.rs` is the
 transport: BlueZ, over the system D-Bus, with a D-Bus library written in
 Rust, so the build needs no system libraries.
 
