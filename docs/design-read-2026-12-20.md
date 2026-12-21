@@ -111,7 +111,11 @@ The bench's whole round is run again before the next release.
    and needs the records to say when one changed, since a round is
    forgotten at the change, not when next used. A piece of work of its
    own, after the release.
-6. The driver's receiver as a type of its own (V1).
+6. Done 2026-12-21: the driver's receiver a type of its own
+   (`bark-driver/src/receiver.rs`, V1), which holds no radio: the loop
+   asks it what to start and tells it what the radio did, and each
+   transition has a test. The simulator does not run the driver, so
+   the driver's own tests against a made-up radio are what hold it.
 7. The simulator: a node as one struct (X2), the receive logic once
    (X4), and the model's gaps a reader listed on 2026-12-20: when the
    home channel's level is read, interferers and nodes that boot
