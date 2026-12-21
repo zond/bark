@@ -62,8 +62,38 @@ type Objects = HashMap<OwnedObjectPath, Interfaces>;
 /// A signal BlueZ sent: an object added, or its properties changed.
 enum Signal {
     Added(OwnedObjectPath, Interfaces),
-    Changed(OwnedObjectPath, String, Props),
+    Changed(OwnedObjectPath, String, Props, Option<Sent>),
 }
+
+/// Where a message stands among those its sender sent: a connection
+/// numbers each message it sends with a serial, counting up (D-Bus
+/// Specification, "Message Format"), so that of two from one sender the
+/// lower was sent first.
+#[derive(Clone, Debug, PartialEq, Eq)]
+struct Sent {
+    sender: String,
+    serial: u32,
+}
+
+impl Sent {
+    fn of(m: &zbus::Message) -> Option<Sent> {
+        Some(Sent {
+            sender: m.header().sender()?.to_string(),
+            serial: m.primary_header().serial_num().get(),
+        })
+    }
+
+    /// Whether this was sent before `other`, by the same sender. The
+    /// serial wraps after 2^32 messages; a difference read as signed is
+    /// right across the wrap.
+    fn before(&self, other: &Sent) -> bool {
+        self.sender == other.sender && (other.serial.wrapping_sub(self.serial) as i32) > 0
+    }
+}
+
+/// The bus's own name, which answers for it as a sender: an error the bus
+/// sends in BlueZ's place is no answer of BlueZ's.
+const BUS_NAME: &str = "org.freedesktop.DBus";
 
 struct Bus {
     conn: Connection,
@@ -72,6 +102,9 @@ struct Bus {
     /// 1 logs the steps and the nodes; 2 every device heard too.
     verbose: u8,
     signals: Receiver<Signal>,
+    /// BlueZ's answer to the last call, a value or an error: a signal
+    /// BlueZ sent before it tells of a time before that call.
+    answered: std::cell::RefCell<Option<Sent>>,
 }
 
 impl Bus {
@@ -108,7 +141,13 @@ impl Bus {
         B: serde::ser::Serialize + zbus::zvariant::DynamicType,
     {
         self.say(1, || format!("call {iface}.{method}({shown}) on {path}"));
-        match conn.call_method(Some(BLUEZ), path, Some(iface), method, body) {
+        let r = conn.call_method(Some(BLUEZ), path, Some(iface), method, body);
+        if let Ok(m) | Err(zbus::Error::MethodError(_, _, m)) = &r {
+            if let Some(sent) = Sent::of(m).filter(|s| s.sender != BUS_NAME) {
+                *self.answered.borrow_mut() = Some(sent);
+            }
+        }
+        match r {
             Ok(m) => Ok(m),
             Err(e) => {
                 self.say(1, || {
@@ -319,6 +358,7 @@ impl Bluez {
             connecting,
             verbose,
             signals: rx,
+            answered: Default::default(),
         });
         let mut adapters: Vec<(String, Props)> = bus
             .objects()?
@@ -406,7 +446,7 @@ impl Bluez {
 
     /// Logs a change of the device's link, with the seconds since `start`.
     fn progress(&self, device: &str, start: Instant, s: Signal) -> Option<Props> {
-        let Signal::Changed(path, iface, p) = s else {
+        let Signal::Changed(path, iface, p, _) = s else {
             return None;
         };
         if path.as_str() != device || iface != DEVICE {
@@ -597,7 +637,7 @@ fn listen(conn: &Connection, tx: mpsc::Sender<Signal>) -> Result<()> {
                         let path = h.path().map(|p| OwnedObjectPath::from(p.to_owned()));
                         match (path, m.body().deserialize::<(String, Props, Vec<String>)>()) {
                             (Some(p), Ok((iface, props, _))) => {
-                                Some(Signal::Changed(p, iface, props))
+                                Some(Signal::Changed(p, iface, props, Sent::of(&m)))
                             }
                             _ => None,
                         }
@@ -697,10 +737,10 @@ impl Transport for Bluez {
                         self.seen(&mut devices, path, &p);
                     }
                 }
-                Some(Signal::Changed(path, iface, p)) if iface == DEVICE => {
+                Some(Signal::Changed(path, iface, p, _)) if iface == DEVICE => {
                     self.seen(&mut devices, path, &p);
                 }
-                Some(Signal::Changed(path, iface, p))
+                Some(Signal::Changed(path, iface, p, _))
                     if iface == ADAPTER && path.as_str() == self.adapter =>
                 {
                     self.bus.say(1, || format!("adapter changed {}", shown(&p)));
@@ -875,10 +915,14 @@ impl Link for BluezLink {
             .map(|_| ())
     }
 
+    /// BlueZ tells a value as a change of the characteristic's Value
+    /// property, for a notification and for the answer to a read alike,
+    /// and the tool's queue holds every signal since it began: one BlueZ
+    /// sent before its last answer is from before the last request.
     fn notified(&mut self, wait: Duration) -> Result<Option<(Char, Vec<u8>)>> {
         let deadline = Instant::now() + wait;
         while let Some(s) = self.bus.next(deadline) {
-            let Signal::Changed(path, iface, p) = s else {
+            let Signal::Changed(path, iface, p, sent) = s else {
                 continue;
             };
             if path.as_str() == self.device
@@ -899,6 +943,15 @@ impl Link for BluezLink {
                 .iter()
                 .find(|(_, cp)| cp.as_str() == path.as_str())
             {
+                let answered = self.bus.answered.borrow();
+                if let (Some(sent), Some(answered)) = (&sent, answered.as_ref()) {
+                    if sent.before(answered) {
+                        self.bus.say(1, || {
+                            format!("skipped {c:?}, sent before the last answer: {}", hex(&v))
+                        });
+                        continue;
+                    }
+                }
                 self.bus.say(1, || format!("notified {c:?}: {}", hex(&v)));
                 return Ok(Some((c, v)));
             }
@@ -1140,6 +1193,21 @@ mod tests {
             ),
         ]));
         assert_eq!(d.found().unwrap().public, Reach::Private);
+    }
+
+    /// Of one sender's messages the lower serial came first, across the
+    /// serial's wrap too; another sender's are not ordered.
+    #[test]
+    fn a_serial_orders_one_senders_messages() {
+        let sent = |sender: &str, serial| Sent {
+            sender: sender.into(),
+            serial,
+        };
+        assert!(sent(":1.5", 7).before(&sent(":1.5", 8)));
+        assert!(!sent(":1.5", 8).before(&sent(":1.5", 8)));
+        assert!(!sent(":1.5", 9).before(&sent(":1.5", 8)));
+        assert!(sent(":1.5", u32::MAX).before(&sent(":1.5", 1)));
+        assert!(!sent(":1.5", 7).before(&sent(":1.6", 8)));
     }
 
     /// The log never shows the mailbox key a Home write holds.

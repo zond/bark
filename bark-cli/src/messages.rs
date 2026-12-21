@@ -9,9 +9,10 @@ use bark_link::Clock;
 use bark_link::{Kind, Why};
 use bark_proto::WireId;
 
+use crate::connect::{self, Select};
 use crate::link::{id_text, Error, Result, Transport};
 use crate::person::{self, hex, Contact, Opened};
-use crate::phone::{self, Select};
+use crate::phone;
 use crate::show::utc;
 use crate::state::State;
 
@@ -63,7 +64,7 @@ pub fn send<T: Transport>(
 ) -> Result<()> {
     let i = state.contact(to)?;
     let owned = state.pick(sel).is_ok();
-    let (n, mut l) = phone::connect(t, state, sel, time, clock)?;
+    let (n, mut l) = connect::connect(t, state, sel, time, clock)?;
     let now_s = u64::from(clock.utc_s);
     let c = &state.contacts[i];
     let dst = c.destination(person::sent_of(now_s)).ok_or_else(|| {
@@ -80,7 +81,7 @@ pub fn send<T: Transport>(
     // before the node takes a message, so that no `sent` is used twice.
     state.save()?;
     for (k, (payload, sent)) in sealed.iter().enumerate() {
-        let id = phone::send(&mut l, dst, payload, true).map_err(|e| match k {
+        let id = phone::send(&mut l, dst, payload, true, !owned).map_err(|e| match k {
             0 => e,
             _ => Error::Other(format!(
                 "part {} of {} not sent ({e}); those above went, and sending the text again sends them again",
@@ -175,7 +176,7 @@ pub fn inbox<T: Transport>(
     say: &mut dyn FnMut(String),
 ) -> Result<()> {
     let owned = state.pick(sel).is_ok();
-    let (n, mut l) = phone::connect(t, state, sel, time, clock)?;
+    let (n, mut l) = connect::connect(t, state, sel, time, clock)?;
     let mine = |id| owned || state.sent_here(n.id, id);
     let said = std::cell::Cell::new(false);
     let mut say = |l: String| {
@@ -303,7 +304,7 @@ pub fn home<T: Transport>(
     on: bool,
     clock: Clock,
 ) -> Result<Vec<String>> {
-    let (n, mut l) = phone::paired_link(t, state, sel, clock)?;
+    let (n, mut l) = connect::paired_link(t, state, sel, clock)?;
     let key = on.then(|| {
         state
             .me
@@ -331,9 +332,9 @@ pub fn home<T: Transport>(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::connect::SCAN_TIME;
     use crate::fake::{FakeNode, FakeRadio};
     use crate::person::Me;
-    use crate::phone::SCAN_TIME;
     use bark_app_layer::seal::{self, Form};
     use bark_app_layer::Address;
     use bark_proto::{NodeId, Position};
@@ -450,6 +451,8 @@ mod tests {
         )
         .unwrap();
         assert_eq!(radio.nodes[0].borrow().sent.len(), 1);
+        // Ready came as the guest read why: it asked again at once.
+        assert_eq!(radio.clock.get(), Duration::ZERO);
     }
 
     /// A part the node does not take is told, and the parts before it,
@@ -553,7 +556,7 @@ mod tests {
         assert!(lines[0].contains("\"two\""), "{lines:?}");
         assert_eq!(state.ring(node), Some(WireId(0x22)));
         // Nothing of this computer's confirmed in the node's records.
-        assert_eq!(radio.nodes[0].borrow().confirmed, 0);
+        assert_eq!(radio.nodes[0].borrow().my_read(), None);
         state.set_ring(node, WireId(0x99));
         let lines = inbox_lines(&mut radio, &mut state).unwrap();
         assert_eq!(lines.len(), 2, "{lines:?}");
@@ -628,7 +631,7 @@ mod tests {
     #[test]
     fn a_message_given_back_shows_with_why() {
         let (mut radio, mut state) = at_node();
-        crate::phone::pair(
+        crate::connect::pair(
             &mut radio,
             &mut state,
             &sel("01"),
@@ -645,11 +648,13 @@ mod tests {
                 "given_back 00000042 wait_s 0 why no-neighbour",
             ),
         ] {
-            radio.nodes[0].borrow_mut().given_back = Some(bark_link::GivenBack {
-                msg_id: WireId(0x42),
-                wait_s,
-                why,
-            });
+            radio.nodes[0]
+                .borrow_mut()
+                .give_back_mine(bark_link::GivenBack {
+                    msg_id: WireId(0x42),
+                    wait_s,
+                    why,
+                });
             let lines = inbox_lines(&mut radio, &mut state).unwrap();
             assert_eq!(lines, [text]);
             // Nothing is sent again by itself.
@@ -675,7 +680,7 @@ mod tests {
     #[test]
     fn notices_show_newest_first() {
         let (mut radio, mut state) = at_node();
-        crate::phone::pair(
+        crate::connect::pair(
             &mut radio,
             &mut state,
             &sel("01"),
@@ -686,7 +691,7 @@ mod tests {
         .unwrap();
         {
             let mut n = radio.nodes[0].borrow_mut();
-            n.given_back = Some(bark_link::GivenBack {
+            n.give_back_mine(bark_link::GivenBack {
                 msg_id: WireId(0x42),
                 wait_s: 0,
                 why: Why::NoNeighbour,
@@ -696,7 +701,7 @@ mod tests {
                 (0x41, Kind::NotThere),
                 (0x43, Kind::Arrived),
             ] {
-                n.notices.told(bark_link::Notice {
+                n.told_mine(bark_link::Notice {
                     msg_id: WireId(id),
                     kind,
                 });
@@ -733,26 +738,35 @@ mod tests {
         let mine = bark_link::Send::decode(&sent[0]).unwrap().msg_id();
         assert!(lines[0].starts_with(&format!("sent {}", msg(mine))));
         // Another guest's message given back, of the same tag's bit.
-        radio.nodes[0].borrow_mut().given_back = Some(bark_link::GivenBack {
-            msg_id: WireId(0x41),
-            wait_s: 0,
-            why: Why::NoNeighbour,
-        });
+        let node = NodeId::from_u64(0xfa4e_0000_0001);
+        let tag = person::tag(state.me.as_ref().unwrap(), node);
+        radio.nodes[0].borrow_mut().give_back_guest(
+            tag ^ 0x40,
+            bark_link::GivenBack {
+                msg_id: WireId(0x41),
+                wait_s: 0,
+                why: Why::NoNeighbour,
+            },
+        );
         let lines = inbox_lines(&mut radio, &mut state).unwrap();
         assert_eq!(lines, ["inbox empty"]);
         {
             let mut n = radio.nodes[0].borrow_mut();
-            n.given_back = Some(bark_link::GivenBack {
-                msg_id: mine,
-                wait_s: 40,
-                why: Why::Busy,
-            });
+            n.give_back_guest(
+                tag,
+                bark_link::GivenBack {
+                    msg_id: mine,
+                    wait_s: 40,
+                    why: Why::Busy,
+                },
+            );
             for (id, kind) in [
                 (mine, Kind::NoWay),
                 (WireId(0x41), Kind::Arrived),
                 (mine, Kind::Arrived),
             ] {
-                n.notices.told(bark_link::Notice { msg_id: id, kind });
+                n.guests_notices
+                    .told(bark_link::Notice { msg_id: id, kind });
             }
         }
         let lines = inbox_lines(&mut radio, &mut state).unwrap();
@@ -769,7 +783,7 @@ mod tests {
     #[test]
     fn a_paired_phone_confirms_each_message_and_answers_in_a_box() {
         let (mut radio, mut state) = at_node();
-        crate::phone::pair(
+        crate::connect::pair(
             &mut radio,
             &mut state,
             &sel("01"),
@@ -783,7 +797,7 @@ mod tests {
         radio.nodes[0].borrow_mut().ring = vec![(7, WireId(0x77), p)];
         let lines = inbox_lines(&mut radio, &mut state).unwrap();
         assert!(lines[0].starts_with("message 00000077"), "{lines:?}");
-        assert_eq!(radio.nodes[0].borrow().confirmed, 7);
+        assert_eq!(radio.nodes[0].borrow().my_read(), Some(7));
         // The friend's message showed they hold the person's card.
         sent_lines(
             &mut radio,
@@ -808,7 +822,7 @@ mod tests {
     #[test]
     fn a_home_goes_on_the_card() {
         let (mut radio, mut state) = at_node();
-        crate::phone::pair(
+        crate::connect::pair(
             &mut radio,
             &mut state,
             &sel("01"),
@@ -819,11 +833,91 @@ mod tests {
         .unwrap();
         home(&mut radio, &mut state, &sel("01"), true, CLOCK).unwrap();
         let me = state.me.clone().unwrap();
-        assert_eq!(radio.nodes[0].borrow().home, Some(me.keys().mailbox));
+        assert_eq!(radio.nodes[0].borrow().my_home(), Some(me.keys().mailbox));
         let card = me.card();
         let c = Card::decode(&card).unwrap();
         assert_eq!(c.home.unwrap().node, NodeId::from_u64(0xfa4e_0000_0001));
         assert!(c.now.is_none(), "the home is not named twice");
+    }
+
+    /// A home removed at the node, through Phones, is told at the next
+    /// link; a node whose flash fails is nobody's home as Home reads, and
+    /// that is not told as a home removed (spec "Settings", Home).
+    #[test]
+    fn a_home_removed_is_told_and_a_failed_flash_is_not() {
+        let (mut radio, mut state) = at_node();
+        crate::connect::pair(
+            &mut radio,
+            &mut state,
+            &sel("01"),
+            SCAN_TIME,
+            Some(123_456),
+            CLOCK,
+        )
+        .unwrap();
+        home(&mut radio, &mut state, &sel("01"), true, CLOCK).unwrap();
+        crate::connect::paired_link(&mut radio, &mut state, &sel("01"), CLOCK).unwrap();
+        assert!(radio.warnings.is_empty(), "{:?}", radio.warnings);
+        {
+            let mut n = radio.nodes[0].borrow_mut();
+            let number = n.phones.get(n.mine().unwrap()).unwrap().number;
+            let home = bark_link::phones::Parts {
+                bond: false,
+                home: true,
+            };
+            n.phones.remove(number, home).unwrap();
+        }
+        crate::connect::paired_link(&mut radio, &mut state, &sel("01"), CLOCK).unwrap();
+        assert!(
+            radio.warnings.iter().any(|w| w.contains("no longer keeps")),
+            "{:?}",
+            radio.warnings
+        );
+        home(&mut radio, &mut state, &sel("01"), true, CLOCK).unwrap();
+        radio.nodes[0].borrow_mut().node.faults.flash_fails = true;
+        radio.warnings.clear();
+        crate::connect::paired_link(&mut radio, &mut state, &sel("01"), CLOCK).unwrap();
+        assert!(radio.warnings.is_empty(), "{:?}", radio.warnings);
+    }
+
+    /// A paired phone reads its pairing's Given back and Notices, not the
+    /// guests', though its person's tag has their bit.
+    #[test]
+    fn a_paired_phone_reads_its_own_given_back_and_notices() {
+        let (mut radio, mut state) = at_node();
+        crate::connect::pair(
+            &mut radio,
+            &mut state,
+            &sel("01"),
+            SCAN_TIME,
+            Some(123_456),
+            CLOCK,
+        )
+        .unwrap();
+        let node = NodeId::from_u64(0xfa4e_0000_0001);
+        let tag = person::tag(state.me.as_ref().unwrap(), node);
+        let g = |id| bark_link::GivenBack {
+            msg_id: WireId(id),
+            wait_s: 0,
+            why: Why::NoNeighbour,
+        };
+        {
+            let mut n = radio.nodes[0].borrow_mut();
+            n.give_back_guest(tag, g(0x51));
+            n.guests_notices.told(bark_link::Notice {
+                msg_id: WireId(0x52),
+                kind: Kind::Arrived,
+            });
+        }
+        assert_eq!(
+            inbox_lines(&mut radio, &mut state).unwrap(),
+            ["inbox empty"]
+        );
+        radio.nodes[0].borrow_mut().give_back_mine(g(0x53));
+        assert_eq!(
+            inbox_lines(&mut radio, &mut state).unwrap(),
+            ["given_back 00000053 wait_s 0 why no-neighbour"]
+        );
     }
 
     /// A name with a control character is refused: it would break the
@@ -846,7 +940,7 @@ mod tests {
     #[test]
     fn a_node_with_no_place_is_refused_as_a_home() {
         let (mut radio, mut state) = at_node();
-        crate::phone::pair(
+        crate::connect::pair(
             &mut radio,
             &mut state,
             &sel("01"),
@@ -858,7 +952,7 @@ mod tests {
         radio.nodes[0].borrow_mut().status.address = None;
         let e = home(&mut radio, &mut state, &sel("01"), true, CLOCK).unwrap_err();
         assert!(e.to_string().contains("no place"), "{e}");
-        assert_eq!(radio.nodes[0].borrow().home, None);
+        assert_eq!(radio.nodes[0].borrow().my_home(), None);
         assert_eq!(state.me.as_ref().unwrap().home, None);
     }
 }

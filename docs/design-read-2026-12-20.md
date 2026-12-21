@@ -92,9 +92,13 @@ The bench's whole round is run again before the next release.
    protocol" in `AGENTS.md`.
 2. Done 2026-12-21: the scripts' numbers copied from the Rust code
    (`image.py`, `uf2.py`) are held to it by `bark-image/tests/scripts.rs`.
-3. `bark-app/lib/mailbox.dart` by job, with one state for a fetch that
-   is wanted (D1 to D3, M2); then `links.dart` (M11) and
-   `ui/common.dart` (M8).
+3. Done 2026-12-21: `bark-app/lib/mailbox.dart` by job (`mailbox.dart`
+   the fetches, `home.dart`, `old_home.dart`, `owner.dart`), with one
+   state for a fetch that is wanted and one sender (D1 to D3, M2).
+   Left: `links.dart` (M11) and `ui/common.dart` (M8); and two calls
+   that fetch past the one sender (`Mailbox.fetchHereOrNext`,
+   `Mailbox.ask` with a link up), which may queue a second fetch beside
+   one not yet taken, where the specification allows one.
 4. `bark-fw/src/node.rs` (W2) and `update/mesh.rs` (W6).
 5. `bark-app-layer/src/mailbox.rs` by job, one owner of a person's
    state (A3, A4).
@@ -104,11 +108,15 @@ The bench's whole round is run again before the next release.
    home channel's level is read, interferers and nodes that boot
    later, a sniff during a reception, the base of the delivery ratio.
    The city's figures are run again after.
-8. The laptop client: `phone.rs` split into connecting and commands;
-   its test double made true to the specification (whose home, one
-   give-back a link); the two unclear messages of `update`; old value
-   signals that may end a send's wait early; a guest's send waiting
-   longer than its link lasts.
+8. Done 2026-12-21: the laptop client: connecting in `connect.rs`,
+   what is done over a link in `phone.rs`; its test node true to the
+   phone link (homes, Given back and Notices by the pairing, a guest's
+   link that ends); `update`'s messages; a value from before a request
+   is no answer to it; a guest's wait for the turn within its link.
+   Left: the change to which values BlueZ's queue gives is tried on
+   no adapter yet; the app says "reboot it first" as the tool did
+   (`app_localizations_en.dart`); and the phone link does not say what
+   a guest does whose link ends before it gets the turn.
 9. The bench: `d316-notices.toml` still says it waits for firmware;
    `d293-kept`'s condition on carried texts passes with none carried;
    `a11-upload-left` needs a hand at the laptop; a sleepy board keeps

@@ -12,6 +12,7 @@ import 'package:universal_ble/universal_ble.dart';
 
 import 'ble_link.dart';
 import 'decision.dart';
+import 'fetch_rules.dart';
 import 'installs.dart';
 import 'link.dart';
 import 'me.dart';
@@ -1060,6 +1061,38 @@ class Links extends ChangeNotifier {
     final g = guestNode;
     final r = g == null ? null : nodes[g];
     return r?.asGuest != null && r?.heard != null ? r : null;
+  }
+
+  /// Since when the phone has looked without a wake, and the step of the
+  /// wait reached while no node is in use.
+  ({Duration from, int step})? _look;
+
+  /// When Android should wake the phone for a round of the search
+  /// (`Mailbox.woken`), on [mono], while it scans with no link up: with no
+  /// standing link no node tells the phone of its mail, and with the
+  /// screen off the search's timers do not run. Every [FetchRules.settle],
+  /// the fetch rules' own step, while a public node is in use between
+  /// errands ([guestHere]), so that its inbox is read and a fetch due goes
+  /// within it; Android in Doze delivers an app's inexact alarm at most
+  /// once in each of its maintenance windows, minutes apart
+  /// (`bark-app/README.md`, "Notifications and the background link").
+  /// With none in use, by the steps of [FetchRules.retryWait], each wake
+  /// that finds none taking the next, as a phone out of reach would scan
+  /// for nothing.
+  Duration? lookAt() {
+    if (!lookingNow || session.connected) {
+      _look = null;
+      return null;
+    }
+    final t = mono();
+    final inUse = guestHere != null;
+    Duration wait(int step) =>
+        inUse ? FetchRules.settle : FetchRules.retryWait(step);
+    var l = _look ??= (from: t, step: 1);
+    if (l.from + wait(l.step) <= t) {
+      l = _look = (from: t, step: inUse ? 1 : l.step + 1);
+    }
+    return l.from + wait(l.step);
   }
 
   /// The person stops the search for the paired node, until they connect.

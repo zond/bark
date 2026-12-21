@@ -60,7 +60,7 @@ class HomeSection extends StatelessWidget {
           padding: const EdgeInsets.only(top: 8),
           child: Text(flashFails ? tr.homeNeedsFlash : tr.homeNeedsPower),
         ),
-      if (app.mailbox.homeKeyGone)
+      if (app.home.homeKeyGone)
         Padding(
           padding: const EdgeInsets.only(top: 8),
           child: Text(tr.homeKeyGone),
@@ -70,12 +70,12 @@ class HomeSection extends StatelessWidget {
           padding: const EdgeInsets.only(top: 8),
           child: Text(tr.homeSilent),
         ),
-      if (app.mailbox.holdsOtherKey)
+      if (app.home.holdsOtherKey)
         Padding(
           padding: const EdgeInsets.only(top: 8),
           child: Text(tr.homeHoldsOtherKey),
         ),
-      if (app.mailbox.othersHome)
+      if (app.home.othersHome)
         Padding(
           padding: const EdgeInsets.only(top: 8),
           child: Text(tr.homeOthers),
@@ -92,7 +92,7 @@ class HomeSection extends StatelessWidget {
           if (away) _checkNow(),
           if ((paired || guest != null) &&
               here != null &&
-              (!atHome || app.mailbox.homeKeyGone))
+              (!atHome || app.home.homeKeyGone))
             FilledButton(
               onPressed: homeable && !app.links.connecting && (paired || !full)
                   ? () => _setHome(context, here, pair: !paired)
@@ -104,15 +104,15 @@ class HomeSection extends StatelessWidget {
               onPressed: () => _setHome(context, null),
               child: Text(tr.homeRemove),
             ),
-          if (paired && app.mailbox.holdsOtherKey)
+          if (paired && app.home.holdsOtherKey)
             OutlinedButton(
               onPressed: () => trySay(context, () async {
-                final r = await app.mailbox.clearKey();
+                final r = await app.home.clearKey();
                 if (context.mounted) say(context, r);
               }, tr.failed),
               child: Text(tr.homeForgetMe),
             ),
-          if (home == null && app.mailbox.tried?.over != false)
+          if (home == null && app.home.tried?.over != false)
             OutlinedButton(
               onPressed: () => _tryHome(context),
               child: Text(tr.homeUseExisting),
@@ -120,7 +120,7 @@ class HomeSection extends StatelessWidget {
         ],
       ),
       if (away) _checking(),
-      if (app.mailbox.tried case final t?)
+      if (app.home.tried case final t?)
         Padding(
           padding: const EdgeInsets.only(top: 8),
           child: Text(
@@ -191,8 +191,8 @@ class HomeSection extends StatelessWidget {
   /// The owner's list of the people with a home there, away from it; at
   /// the home, This node lists them as the node's phones.
   List<Widget> _people(BuildContext context, {required bool atHome}) {
-    if (app.me.home == null || !app.mailbox.isOwner || atHome) return [];
-    final rs = app.mailbox.listed?.where((r) => r.home).toList();
+    if (app.me.home == null || !app.owner.isOwner || atHome) return [];
+    final rs = app.owner.listed?.where((r) => r.home).toList();
     return [
       Padding(
         padding: const EdgeInsets.only(top: 16),
@@ -218,7 +218,7 @@ class HomeSection extends StatelessWidget {
           alignment: Alignment.centerLeft,
           child: OutlinedButton(
             onPressed: () => trySay(context, () async {
-              final r = await app.mailbox.askList();
+              final r = await app.owner.askList();
               if (context.mounted) say(context, r);
             }, tr.homeAskFailed),
             child: Text(rs == null ? tr.homeShowThem : tr.askAgain),
@@ -235,7 +235,7 @@ class HomeSection extends StatelessWidget {
     );
     if (a == null || !context.mounted) return;
     await trySay(context, () async {
-      final r = await app.mailbox.tryHome(a);
+      final r = await app.home.tryHome(a);
       if (context.mounted) say(context, r);
     }, tr.homeAskFailed);
   }
@@ -285,7 +285,7 @@ class HomeSection extends StatelessWidget {
       await connect(
         context,
         () async {
-          final r = await app.mailbox.homeHere();
+          final r = await app.home.homeHere();
           if (context.mounted) say(context, r);
         },
         pairs: true,
@@ -294,9 +294,7 @@ class HomeSection extends StatelessWidget {
       return;
     }
     await trySay(context, () async {
-      final r = await (a == null
-          ? app.mailbox.noHome()
-          : app.mailbox.makeHome(a));
+      final r = await (a == null ? app.home.noHome() : app.home.makeHome(a));
       if (context.mounted) say(context, r);
     }, tr.homeSetFailed);
   }

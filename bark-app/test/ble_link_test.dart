@@ -1352,7 +1352,7 @@ void main() {
         expect(app.session.file.nodes.paired, isEmpty);
         expect(app.links.guestNode, nodeName(FakeNode.id));
         // Made the home, it is paired by the code on its screen.
-        expect(app.mailbox.offerHome, isTrue);
+        expect(app.home.offerHome, isTrue);
       });
     });
 
@@ -1598,7 +1598,7 @@ void main() {
         ble.power(false);
         async.elapse(const Duration(seconds: 1));
         expect(app.links.guestNode, isNull);
-        expect(app.mailbox.offerHome, isFalse);
+        expect(app.home.offerHome, isFalse);
         expect(
           connectionLine(app),
           'Not connected. Bluetooth is off: turn it on to reach a public node',
@@ -1613,9 +1613,9 @@ void main() {
         async.elapse(round);
         expect(app.session.connected, isFalse);
         expect(app.links.guestHere?.name, nodeName(strongId));
-        expect(app.mailbox.offerHome, isTrue);
+        expect(app.home.offerHome, isTrue);
         String? told;
-        app.mailbox.homeHere().then((r) => told = r);
+        app.home.homeHere().then((r) => told = r);
         async.elapse(round);
         expect(told, 'This node is your home');
         expect(ble.pairings, 1);
@@ -1624,7 +1624,7 @@ void main() {
         expect(app.links.pairedNodes, contains(nodeName(strongId)));
         expect(ble.nodes[strong]!.homeKey, app.me.keys.mailbox.extractBytes());
         expect(app.me.home?.id, strongId);
-        expect(app.mailbox.offerHome, isFalse);
+        expect(app.home.offerHome, isFalse);
       });
     });
 
@@ -1673,9 +1673,9 @@ void main() {
           ]);
         async.elapse(round);
         expect(app.links.guestHere?.asGuest?.room, 0);
-        expect(app.mailbox.offerHome, isFalse);
+        expect(app.home.offerHome, isFalse);
         String? told;
-        app.mailbox.homeHere().then((r) => told = r);
+        app.home.homeHere().then((r) => told = r);
         async.elapse(round);
         expect(told, english.fullNode);
         expect(ble.pairings, 0);
@@ -1696,7 +1696,7 @@ void main() {
         async.elapse(round);
         ble.wrongCode = true;
         Object? failed;
-        app.mailbox.homeHere().then<void>(
+        app.home.homeHere().then<void>(
           (_) {},
           onError: (Object e) => failed = e,
         );
@@ -1716,7 +1716,7 @@ void main() {
         expect(ble.connects.length, greaterThan(connects));
         expect(ble.connects.last, strong);
         expect(app.links.guestNode, nodeName(strongId));
-        expect(app.mailbox.offerHome, isTrue);
+        expect(app.home.offerHome, isTrue);
       });
     });
 
@@ -1727,24 +1727,24 @@ void main() {
         ble.nodes[weak]!.fixed = false;
         async.elapse(round);
         expect(app.links.guestHere?.asGuest?.homeable, isFalse);
-        expect(app.mailbox.offerHome, isFalse);
+        expect(app.home.offerHome, isFalse);
         ble.inReach.remove(strong);
         async.elapse(guestCheck + round);
         expect(app.links.guestHere?.name, nodeName(weakId));
         expect(app.links.guestHere?.asGuest?.address, isNull);
-        expect(app.mailbox.offerHome, isFalse);
+        expect(app.home.offerHome, isFalse);
       });
     });
 
     test('Not now holds for the app\'s run', () {
       run((async, app, ble) {
         async.elapse(round);
-        expect(app.mailbox.offerHome, isTrue);
-        app.mailbox.notHome();
-        expect(app.mailbox.offerHome, isFalse);
+        expect(app.home.offerHome, isTrue);
+        app.home.notHome();
+        expect(app.home.offerHome, isFalse);
         async.elapse(guestCheck * 3);
         expect(app.links.guestNode, nodeName(strongId));
-        expect(app.mailbox.offerHome, isFalse);
+        expect(app.home.offerHome, isFalse);
       });
     });
 
@@ -1932,7 +1932,7 @@ void main() {
         app.links.stopLooking();
         async.flushMicrotasks();
         String? told;
-        app.mailbox.tryHome(home).then((t) => told = t);
+        app.home.tryHome(home).then((t) => told = t);
         async.flushMicrotasks();
         expect(
           told,
@@ -1947,12 +1947,12 @@ void main() {
         expect(f.command, isNull);
         expect(f.state, OutState.taken);
         expect(app.session.connected, isFalse);
-        expect(app.mailbox.tried!.waits, isFalse);
+        expect(app.home.tried!.waits, isFalse);
 
         // A command to the home, likewise.
         app.me.setHome(home);
         async.flushMicrotasks();
-        app.mailbox.askList().then((t) => told = t);
+        app.owner.askList().then((t) => told = t);
         async.flushMicrotasks();
         expect(told, 'Your request waits for a node, then goes to your home');
         expect(app.mailbox.commandWaits, isTrue);

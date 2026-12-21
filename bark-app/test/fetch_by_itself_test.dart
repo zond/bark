@@ -1,6 +1,7 @@
 // The app's fetches by itself through its mailbox, against the fake node:
-// Check now beside a fetch of the app's own, a reason that comes while a
-// fetch waits for its node, a restart with an unanswered fetch, a home
+// Check now beside a fetch of the app's own, what the person wants made
+// with no node linked, a reason that comes while a fetch waits for its
+// node, a restart with an unanswered fetch, a home
 // changed during a run, the fetches kept in the queue, Android's wakes,
 // and a guest of public nodes away from its home.
 
@@ -131,6 +132,100 @@ void main() {
       async.flushMicrotasks();
       expect(told, 'Still waiting for an answer');
       expect(fetches(app).length, 1);
+      app.disposeWithNode();
+    });
+  });
+
+  /// The app's link ended, as the person is out of reach of every node.
+  void unlink(FakeAsync async, AppModel app) {
+    app.session.disconnect();
+    async.flushMicrotasks();
+    expect(app.session.connected, isFalse);
+  }
+
+  /// The app links to its fake node again.
+  void relink(FakeAsync async, AppModel app) {
+    app.connectFake();
+    async.elapse(const Duration(seconds: 1));
+    expect(app.session.connected, isTrue);
+  }
+
+  test('Check now and a command, both made with no node linked: one fetch '
+      'from the next node carries both, and nothing stays queued', () {
+    fakeAsync((async) {
+      final app = open(async, fake);
+      app.fakeNode!.busyEvery = 0;
+      app.me.setHome(away);
+      async.flushMicrotasks();
+      unlink(async, app);
+      String? told;
+      app.mailbox.checkNow().then((t) => told = t);
+      async.flushMicrotasks();
+      expect(told, 'Waiting for a node to ask your home');
+      app.owner.askList();
+      async.flushMicrotasks();
+      expect(app.me.fetchQueued, isTrue);
+      expect(app.mailbox.commandWaits, isTrue);
+      relink(async, app);
+      expect(fetches(app).single.command, isNotNull);
+      expect(app.me.fetchQueued, isFalse);
+      expect(app.mailbox.commandWaits, isFalse);
+      expect(log(app), contains('Fetch: sent, asked while no node was linked'));
+      expect(
+        log(app),
+        isNot(contains('Fetch: sent, queued while no node was linked')),
+      );
+      app.disposeWithNode();
+    });
+  });
+
+  test('a command made with no node linked, its home changed since: it is '
+      'dropped, and Check now queued beside it goes to the new home', () {
+    fakeAsync((async) {
+      final app = open(async, fake);
+      app.fakeNode!.busyEvery = 0;
+      app.me.setHome(away);
+      async.flushMicrotasks();
+      unlink(async, app);
+      app.owner.askList();
+      app.mailbox.checkNow();
+      async.flushMicrotasks();
+      app.me.setHome(other);
+      async.flushMicrotasks();
+      expect(app.mailbox.commandWaits, isFalse);
+      relink(async, app);
+      final f = fetches(app).single;
+      expect(f.command, isNull);
+      expect(f.dst.toString(), other.toString());
+      expect(app.me.fetchQueued, isFalse);
+      expect(
+        log(app),
+        contains('Fetch: an ask dropped, as the home or identity changed'),
+      );
+      expect(
+        log(app),
+        contains('Fetch: sent, queued while no node was linked'),
+      );
+      app.disposeWithNode();
+    });
+  });
+
+  test('Check now queued away from the home, the next node the home: no '
+      'fetch, as the mail is in its inbox there, and nothing stays queued', () {
+    fakeAsync((async) {
+      final app = open(async, fake);
+      app.fakeNode!.busyEvery = 0;
+      app.home.makeHome(app.session.address!);
+      async.flushMicrotasks();
+      expect(app.mailbox.atHome, isTrue);
+      unlink(async, app);
+      app.mailbox.checkNow();
+      async.flushMicrotasks();
+      expect(app.me.fetchQueued, isTrue);
+      relink(async, app);
+      expect(app.mailbox.atHome, isTrue);
+      expect(fetches(app), isEmpty);
+      expect(app.me.fetchQueued, isFalse);
       app.disposeWithNode();
     });
   });
@@ -293,7 +388,7 @@ void main() {
     fakeAsync((async) {
       final n = WakeNotifier();
       final app = open(async, fake, notifier: n);
-      app.mailbox.makeHome(app.session.address!);
+      app.home.makeHome(app.session.address!);
       async.flushMicrotasks();
       async.elapse(const Duration(minutes: 20));
       expect(app.mailbox.atHome, isTrue);
