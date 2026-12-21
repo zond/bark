@@ -92,9 +92,13 @@ The bench's whole round is run again before the next release.
    protocol" in `AGENTS.md`.
 2. Done 2026-12-21: the scripts' numbers copied from the Rust code
    (`image.py`, `uf2.py`) are held to it by `bark-image/tests/scripts.rs`.
-3. `bark-app/lib/mailbox.dart` by job, with one state for a fetch that
-   is wanted (D1 to D3, M2); then `links.dart` (M11) and
-   `ui/common.dart` (M8).
+3. Done 2026-12-21: `bark-app/lib/mailbox.dart` by job (`mailbox.dart`
+   the fetches, `home.dart`, `old_home.dart`, `owner.dart`), with one
+   state for a fetch that is wanted and one sender (D1 to D3, M2).
+   Left: `links.dart` (M11) and `ui/common.dart` (M8); and two calls
+   that fetch past the one sender (`Mailbox.fetchHereOrNext`,
+   `Mailbox.ask` with a link up), which may queue a second fetch beside
+   one not yet taken, where the specification allows one.
 4. `bark-fw/src/node.rs` (W2) and `update/mesh.rs` (W6).
 5. `bark-app-layer/src/mailbox.rs` by job, one owner of a person's
    state (A3, A4).
