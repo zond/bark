@@ -1434,8 +1434,9 @@ impl Node {
             }
         }
         if a.fresh && a.acts() && !self.sleepy() {
-            // A sleepy node's own message taken: a return of it needs the
-            // node's window, which its beats will give (spec "Heard table").
+            // A sleepy node's own message taken: a return of it is held
+            // for the node, which no beat may have told of yet (spec
+            // "Heard table").
             self.heard.own_taken(d.src_hop, d.sender_home, now);
         }
         if a.copy {
