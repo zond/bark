@@ -88,11 +88,15 @@ read:
   (spec "Delivery"). Before, it waited for the beat. The node is in
   duty-cycled receive on the channel its DATA named, so the frame can
   reach it; one unanswered marks it out of reach until it beats, as
-  now. A return still goes only in the window.
+  now. With the second change a return and a notice go the same way.
 - **The table when full.** A newcomer takes the oldest entry's place.
   An own message taken makes a newcomer where a beat did before; the
   node's next beat would have taken the place anyway, at most a beat
-  period later. Only a DATA addressed to this node with count 0 makes
+  period later, when it beats on this relay's channel. A node that
+  sent through a relay it does not beat to, one that answered its
+  burst, holds a place there for 600 s that a heard node may lose,
+  with a return or notice held for it: rare, and the table is sized
+  for every node in reach. Only a DATA addressed to this node with count 0 makes
   an entry, so the DATA of relays overheard fills nothing.
 - **Status and asks.** The count of heard nodes shown to a phone
   rises by the node 85 s sooner. The answer to a sleepy node's ask
@@ -117,6 +121,25 @@ sender" (`aux` of a DATA). Each is read whole before the text changes.
    (entering, each entry), "Return to parent" (a sleepy parent),
    "Delivery" (the holder), "Notices" (two mentions), and roadmap D322.
 3. Two reviewers on the text, apart: one to break it, one to edit it.
+   Done 2026-12-21. Neither found a message lost, sent twice or held
+   for ever. Corrected from them: the text no longer says the return
+   waits for the first beat, which the second change made false; a
+   carried relay has a heard table; the holder is whoever holds
+   anything for a node in its heard table; a window is also opened by
+   a message taken; a return whose node is not in the table is dropped
+   as before; "Hop count" says who sends 1. Found for the measurement:
+   the second change moves notices more than returns, since every text
+   a person writes asks for one and its arrived notice is held at the
+   sender's relay: 255 ms with the long preamble against 22 ms in the
+   window, and 3.15 s of listening at the node for each. Step 6 counts
+   returns and notices apart, and may keep one and not the other.
+   Found for step 4: the entry is made where the DATA is taken, not
+   where any DATA heard renews one, and not listening. Found in the
+   code as it stands, apart from this change: a return held across an
+   install's reboot has no entry in the heard table, which the reboot
+   empties, and nothing drops it until some node beats; and the room
+   for the long frame is checked for the frame's own length where the
+   specification says a full one.
 4. The code: `tables/heard.rs` (an entry from an own message),
    `node/relay.rs` (where a DATA is taken), the tests of both, and
    `bench/d246-wake.toml` with a second case for a node whose anchor
