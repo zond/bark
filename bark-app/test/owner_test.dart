@@ -234,6 +234,9 @@ void main() {
       expect(app.contacts.byKey(friend.key)!.gift, isNull);
       expect(cards.length, sent + 1);
       expect(app.me.leaving!.home.toString(), before.toString());
+      // The fetch from the home given goes once the node has taken the
+      // fetch to the home before: the app holds at most one it has not.
+      async.elapse(const Duration(seconds: 5));
       final toGiven = app.session.file.outbox.whereType<OutFetch>().where(
         (o) => o.dst.toString() == given.toString(),
       );
@@ -340,6 +343,87 @@ void main() {
       async.elapse(answered);
       expect(app.owner.listed!.map((r) => r.name), ['Me', 'Bo']);
       expect(fetches.length, before + 1);
+    });
+  });
+
+  test('a command while a fetch waits for its node to take it waits too, '
+      'said so, and goes once the node has taken the fetch before', () {
+    run((async, app) {
+      final f = app.fakeNode!;
+      app.me.setHome(away);
+      async.flushMicrotasks();
+      said(async, app.mailbox.checkNow());
+      async.elapse(answered);
+      expect(app.owner.isOwner, isTrue);
+      f.homeRecords.add(
+        FakeHomeRecord(2, List.filled(32, 2), tag: 5, name: 'Bo'),
+      );
+      final fetches = app.session.file.outbox.whereType<OutFetch>();
+      // The node takes nothing while it hears no neighbour: Check now's
+      // fetch is not taken.
+      f.loseNeighbours();
+      async.flushMicrotasks();
+      said(async, app.mailbox.checkNow());
+      async.elapse(const Duration(seconds: 5));
+      final untaken = app.session.sending.fetchUntaken;
+      expect(untaken, isNotNull);
+      final before = fetches.length;
+      expect(
+        said(async, app.owner.askList()),
+        'Your request waits for a node, then goes to your home',
+      );
+      async.elapse(const Duration(seconds: 5));
+      // The app holds at most one fetch its node has not taken.
+      expect(fetches.length, before);
+      expect(fetches.where((o) => o.command != null), isEmpty);
+      expect(app.mailbox.commandWaits, isTrue);
+      f.hearNeighbour();
+      async.elapse(answered);
+      expect(untaken!.state, OutState.taken);
+      expect(fetches.where((o) => o.command != null), hasLength(1));
+      expect(app.mailbox.commandWaits, isFalse);
+      expect(app.owner.listed!.map((r) => r.name), ['Me', 'Bo']);
+    });
+  });
+
+  test('a home given while a fetch waits for its node to take it: the '
+      'fetch from the new home waits, and goes once the node has taken '
+      'the fetch before', () {
+    run((async, app) {
+      final f = app.fakeNode!;
+      final given = Address(Position.fromDegrees(50.6, 30.6), [
+        7,
+        7,
+        7,
+        7,
+        7,
+        7,
+      ]);
+      final key = Uint8List.fromList(List.filled(32, 0x42));
+      final friend = app.contacts.list.single;
+      app.contacts.put(friend.copyWith(gift: (home: given, key: key)));
+      async.flushMicrotasks();
+      final fetches = app.session.file.outbox.whereType<OutFetch>();
+      Iterable<OutFetch> toGiven() =>
+          fetches.where((o) => o.dst.toString() == given.toString());
+      // A home named, whose fetch the node does not take while it hears no
+      // neighbour.
+      f.loseNeighbours();
+      async.flushMicrotasks();
+      said(async, app.home.tryHome(away));
+      async.elapse(const Duration(seconds: 5));
+      final untaken = app.session.sending.fetchUntaken;
+      expect(untaken?.dst.toString(), away.toString());
+      said(async, app.home.useGift(app.contacts.byKey(friend.key)!));
+      async.elapse(const Duration(seconds: 5));
+      // The app holds at most one fetch its node has not taken.
+      expect(toGiven(), isEmpty);
+      expect(app.me.fetchQueued, isTrue);
+      f.hearNeighbour();
+      async.elapse(answered);
+      expect(untaken!.state, OutState.taken);
+      expect(toGiven(), hasLength(1));
+      expect(app.me.fetchQueued, isFalse);
     });
   });
 

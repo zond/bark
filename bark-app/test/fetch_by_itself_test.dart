@@ -170,7 +170,7 @@ void main() {
       expect(fetches(app).single.command, isNotNull);
       expect(app.me.fetchQueued, isFalse);
       expect(app.mailbox.commandWaits, isFalse);
-      expect(log(app), contains('Fetch: sent, asked while no node was linked'));
+      expect(log(app), contains('Fetch: sent what the person asked of a home'));
       expect(
         log(app),
         isNot(contains('Fetch: sent, queued while no node was linked')),
