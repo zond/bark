@@ -505,6 +505,40 @@ mod tests {
         assert_eq!(radio.nodes[0].borrow().bursts, 1);
     }
 
+    /// The node notified ready as the tool subscribed, and the turn went
+    /// to another phone before the tool wrote: that ready is from before
+    /// the write it answered not ready, and ends no wait.
+    #[test]
+    fn a_ready_from_before_the_write_ends_no_wait() {
+        let mut radio = FakeRadio::new(vec![FakeNode::new(id(1))]);
+        let mut state = State::in_memory();
+        pair(
+            &mut radio,
+            &mut state,
+            &sel("1"),
+            SCAN_TIME,
+            Some(123_456),
+            CLOCK,
+        )
+        .unwrap();
+        let (_, mut l) = paired_link(&mut radio, &mut state, &sel("1"), CLOCK).unwrap();
+        {
+            let mut n = radio.nodes[0].borrow_mut();
+            n.turn_passes = true;
+            n.takes = Some(0);
+        }
+        let dst = Address {
+            position: Position::from_degrees(50.4, 30.6),
+            node: id(3),
+        };
+        let e = send(&mut l, dst, &[0x20, 0], true).unwrap_err();
+        assert!(e.to_string().contains("other phones hold its turn"), "{e}");
+        // Every ask waited for its whole time, less what the computer's
+        // clock ran between.
+        let waited = READY_WAIT * SEND_ASKS as u32;
+        assert!(waited - radio.clock.get() < Duration::from_millis(100));
+    }
+
     #[test]
     fn a_ping_waits_for_the_answers_of_a_burst() {
         assert_eq!(PING_WAIT, Duration::from_micros(4_040_880));

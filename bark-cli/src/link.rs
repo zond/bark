@@ -251,7 +251,10 @@ pub trait Link {
     fn write_command(&mut self, c: Char, value: &[u8]) -> Result<()>;
     /// Subscribes to the characteristic's notifications.
     fn subscribe(&mut self, c: Char) -> Result<()>;
-    /// The next value notified within `wait`, if any.
+    /// The next value notified within `wait`, if any, of those the node
+    /// sent after the answer to the link's last request: a value from
+    /// before, which the transport may still hold, says nothing of what
+    /// that request changed.
     fn notified(&mut self, wait: Duration) -> Result<Option<(Char, Vec<u8>)>>;
     /// Pairs over this link by passkey entry: the node shows the code and
     /// this side types it (spec "Phone link", Pairing). `code` is the

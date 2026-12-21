@@ -2,7 +2,7 @@
 //! `bark-link`'s codecs as the firmware is, and a radio that hears a few
 //! of them, for the tests of everything above the transport.
 
-use std::cell::RefCell;
+use std::cell::{Cell, RefCell};
 use std::collections::{HashSet, VecDeque};
 use std::rc::Rc;
 use std::time::Duration;
@@ -71,6 +71,10 @@ pub struct FakeNode {
     /// Sends it takes before it answers every later one not ready, its
     /// turn never coming.
     pub takes: Option<usize>,
+    /// The turn comes to a phone as it subscribes to Status, and is
+    /// notified, and passes to another phone before the phone writes, as
+    /// after a ban (spec "Sending", Turns).
+    pub turn_passes: bool,
     /// Given back, kept by the message's sender (spec "Sending", Given
     /// back): a pairing's by its record's place, and the guests' by their
     /// recipient tag's bit.
@@ -130,6 +134,7 @@ impl FakeNode {
             sent: Vec::new(),
             busy: 0,
             takes: None,
+            turn_passes: false,
             given_back: [None; RECORDS],
             guests_given_back: [None; GuestBits::COUNT as usize],
             notices: [Notices::EMPTY; RECORDS],
@@ -332,6 +337,9 @@ pub struct FakeRadio {
     /// Of each address, whether the radio has seen the public node's UUID
     /// and the service's, kept for ever as BlueZ keeps them.
     pub uuids: std::collections::HashMap<String, (bool, bool)>,
+    /// The time the links have waited for notifications, which pass at
+    /// once: a wait with nothing notified takes all its time.
+    pub clock: Rc<Cell<Duration>>,
 }
 
 impl FakeRadio {
@@ -352,6 +360,7 @@ impl FakeRadio {
             others: false,
             warnings: Vec::new(),
             uuids: Default::default(),
+            clock: Rc::default(),
         }
     }
 
@@ -443,6 +452,7 @@ impl Transport for FakeRadio {
             ended: ending,
             subscribed: HashSet::new(),
             queue: VecDeque::new(),
+            clock: self.clock.clone(),
             neighbours_from: 0,
             phones_from: 0,
             tag: None,
@@ -486,7 +496,10 @@ pub struct FakeLink {
     paired: bool,
     ended: bool,
     subscribed: HashSet<Char>,
+    /// What the node notified since the link's last request was answered
+    /// ([`Link::notified`]).
     queue: VecDeque<(Char, Vec<u8>)>,
+    clock: Rc<Cell<Duration>>,
     neighbours_from: u8,
     phones_from: u8,
     /// The recipient tag the link wrote.
@@ -530,6 +543,13 @@ impl FakeLink {
         }
     }
 
+    /// A request on the link, which is answered after what the node
+    /// notified before it.
+    fn request(&mut self, c: Char) -> Result<()> {
+        self.queue.clear();
+        self.allowed(c)
+    }
+
     fn allowed(&self, c: Char) -> Result<()> {
         if self.ended {
             return Err(Error::Ended);
@@ -552,7 +572,7 @@ impl Link for FakeLink {
     }
 
     fn read(&mut self, c: Char) -> Result<Vec<u8>> {
-        self.allowed(c)?;
+        self.request(c)?;
         let n = self.node.borrow();
         match c {
             Char::Node => Ok(n.node.encode().to_vec()),
@@ -666,7 +686,7 @@ impl Link for FakeLink {
     }
 
     fn write(&mut self, c: Char, v: &[u8]) -> Result<()> {
-        self.allowed(c)?;
+        self.request(c)?;
         let mut n = self.node.borrow_mut();
         match c {
             Char::Public => match taken(PublicWrite::decode(v))? {
@@ -877,7 +897,7 @@ impl Link for FakeLink {
     }
 
     fn write_command(&mut self, c: Char, v: &[u8]) -> Result<()> {
-        self.allowed(c)?;
+        self.request(c)?;
         let mut n = self.node.borrow_mut();
         if c != Char::Image {
             return Err(Error::Other(format!("the fake takes no command on {c:?}")));
@@ -910,16 +930,29 @@ impl Link for FakeLink {
     }
 
     fn subscribe(&mut self, c: Char) -> Result<()> {
-        self.allowed(c)?;
+        self.request(c)?;
         self.subscribed.insert(c);
+        let n = self.node.borrow();
+        if c == Char::Status && n.turn_passes {
+            let ready = Status {
+                ready: true,
+                ..n.status
+            };
+            self.queue
+                .push_back((Char::Status, ready.encode().to_vec()));
+        }
         Ok(())
     }
 
-    fn notified(&mut self, _: Duration) -> Result<Option<(Char, Vec<u8>)>> {
+    fn notified(&mut self, wait: Duration) -> Result<Option<(Char, Vec<u8>)>> {
         if self.ended {
             return Err(Error::Ended);
         }
-        Ok(self.queue.pop_front())
+        let v = self.queue.pop_front();
+        if v.is_none() {
+            self.clock.set(self.clock.get() + wait);
+        }
+        Ok(v)
     }
 
     fn pair(&mut self, code: Option<u32>) -> Result<()> {
