@@ -9,11 +9,11 @@ use std::time::Duration;
 
 use bark_link::home::{Home, SetHome};
 use bark_link::neighbours::{self, Neighbour};
-use bark_link::phones::{Keys, Phones, PhonesWrite};
+use bark_link::phones::{Keys, Paired, Phones, PhonesWrite, RECORDS};
 use bark_link::update::{Command, Piece, Progress, Refusal, State as UpdateState};
 use bark_link::{
-    Answer, Ask, Clock, Confirm, GivenBack, MapPoint, Message, Node, NodeTime, Notices, Public,
-    PublicWrite, Recipient, Send, Status, TimeSource,
+    Answer, Ask, Clock, Confirm, GivenBack, GuestBits, MapPoint, Message, Node, NodeTime, Notices,
+    Public, PublicWrite, Recipient, Send, Status, TimeSource,
 };
 use bark_proto::{NodeId, Position};
 
@@ -37,12 +37,17 @@ fn keys(addr: [u8; 6]) -> Keys {
 #[derive(Clone, Debug)]
 pub struct FakeNode {
     pub rssi: i16,
-    pub public: bool,
     pub node: Node,
     pub status: Status,
-    /// The passkey it shows when a pairing asks.
+    /// The passkey it shows when a pairing asks, and the code it draws for
+    /// a change to its records.
     pub code: u32,
+    /// Its records, which say too whether it is public (spec "Public
+    /// nodes").
     pub phones: Phones,
+    /// A code for a change to the records is drawn and not yet tried
+    /// (spec "Phones").
+    code_drawn: bool,
     pub floor_dbm: i8,
     /// Its neighbour table, a neighbour a slot.
     pub neighbours: Vec<Neighbour>,
@@ -54,8 +59,6 @@ pub struct FakeNode {
     /// The ring: each item's number, the message ID it arrived with and its
     /// payload (spec "Mailbox", The ring).
     pub ring: Vec<(u32, bark_proto::WireId, Vec<u8>)>,
-    /// The number of the last of this computer's items it confirmed.
-    pub confirmed: u32,
     /// Items the ring drops, oldest first, as each confirmation comes: a
     /// ring that wraps between a read and its confirmation.
     pub wraps: usize,
@@ -68,18 +71,26 @@ pub struct FakeNode {
     /// Sends it takes before it answers every later one not ready, its
     /// turn never coming.
     pub takes: Option<usize>,
-    /// The message it gave back, if any, until it takes another.
-    pub given_back: Option<GivenBack>,
-    /// What became of the messages sent through it: the one list every
-    /// link reads here, a pairing's or the guests'.
-    pub notices: Notices,
-    pub home: Option<[u8; 32]>,
+    /// Given back, kept by the message's sender (spec "Sending", Given
+    /// back): a pairing's by its record's place, and the guests' by their
+    /// recipient tag's bit.
+    pub given_back: [Option<GivenBack>; RECORDS],
+    pub guests_given_back: [Option<GivenBack>; GuestBits::COUNT as usize],
+    /// What became of the messages sent through it: a list for each
+    /// pairing, by its record's place, and one for the guests (spec
+    /// "Sending", Notices).
+    pub notices: [Notices; RECORDS],
+    pub guests_notices: Notices,
     /// Where an update from the phone stands, and the bytes held.
     pub update: Progress,
     pub staged: Vec<u8>,
     staging: u32,
     /// Pieces it drops, as a full host queue does.
     pub drops: usize,
+    /// After this many more pieces, Update reads this, the image taking
+    /// them gone: a flash failed under a piece, or another phone's begin
+    /// took its place (spec "Updates from the phone").
+    pub interrupt: Option<(usize, Progress)>,
 }
 
 impl FakeNode {
@@ -88,7 +99,6 @@ impl FakeNode {
     pub fn new(id: NodeId) -> FakeNode {
         let mut n = FakeNode {
             rssi: -60,
-            public: true,
             node: Node {
                 version: bark_link::VERSION,
                 oldest: bark_link::OLDEST,
@@ -108,25 +118,27 @@ impl FakeNode {
             },
             code: 123_456,
             phones: Phones::EMPTY,
+            code_drawn: false,
             floor_dbm: -110,
             neighbours: Vec::new(),
             answers: Vec::new(),
             bursts: 0,
             clock: None,
             ring: Vec::new(),
-            confirmed: 0,
             wraps: 0,
             late: 0,
             sent: Vec::new(),
             busy: 0,
             takes: None,
-            given_back: None,
-            notices: Notices::EMPTY,
-            home: None,
+            given_back: [None; RECORDS],
+            guests_given_back: [None; GuestBits::COUNT as usize],
+            notices: [Notices::EMPTY; RECORDS],
+            guests_notices: Notices::EMPTY,
             update: Progress::IDLE,
             staged: Vec::new(),
             staging: 0,
             drops: 0,
+            interrupt: None,
         };
         n.node.room = n.phones.room();
         n
@@ -137,9 +149,24 @@ impl FakeNode {
         self
     }
 
+    /// Made private by a phone paired with it, another's before this
+    /// computer if none is: a node nobody has paired with is public
+    /// (spec "Public nodes").
     pub fn private(mut self) -> FakeNode {
-        self.public = false;
+        self.make_private();
         self
+    }
+
+    /// See [`FakeNode::private`].
+    pub fn make_private(&mut self) {
+        if self.phones.paired() == 0 {
+            self.add_other_phone();
+        }
+        self.phones.set_private(true);
+    }
+
+    pub fn public(&self) -> bool {
+        self.phones.public()
     }
 
     pub fn image(mut self, image: u32) -> FakeNode {
@@ -155,13 +182,17 @@ impl FakeNode {
 
     /// Another phone paired with it before this computer.
     pub fn with_other_phone(mut self) -> FakeNode {
+        self.add_other_phone();
+        self
+    }
+
+    fn add_other_phone(&mut self) {
         self.phones
             .pair(keys([9, 9, 9, 9, 9, 0xc9]), 0)
             .expect("room");
         self.phones
             .set_recipient(0, 0x42, bark_link::phones::Name::new(b"Olga").unwrap());
         self.node.room = self.phones.room();
-        self
     }
 
     /// `n` neighbours, the ones with an even ID answering asks.
@@ -194,15 +225,48 @@ impl FakeNode {
         self
     }
 
-    /// The record of this computer's bond, if the node holds it.
-    fn mine(&self) -> Option<usize> {
+    /// The place of the record of this computer's bond, if the node holds
+    /// it.
+    pub fn mine(&self) -> Option<usize> {
         self.phones.with_phone(1, &ME)
+    }
+
+    /// The mailbox key of this computer's record, if it holds a home, not
+    /// removed.
+    pub fn my_home(&self) -> Option<[u8; 32]> {
+        self.phones.get(self.mine()?)?.key.home()
+    }
+
+    /// The last of this computer's items it confirmed, kept in its record
+    /// (spec "Receiving").
+    pub fn my_read(&self) -> Option<u32> {
+        Some(self.phones.get(self.mine()?)?.read)
+    }
+
+    /// Gives back a message of this computer's pairing (spec "Sending",
+    /// Given back).
+    pub fn give_back_mine(&mut self, g: GivenBack) {
+        let i = self.mine().expect("paired");
+        self.given_back[i] = Some(g);
+    }
+
+    /// Gives back a message of a guest whose recipient tag is `tag`, or
+    /// that shares its bit.
+    pub fn give_back_guest(&mut self, tag: u8, g: GivenBack) {
+        self.guests_given_back[usize::from(GuestBits::bit(tag))] = Some(g);
+    }
+
+    /// Puts a notice in this computer's pairing's list (spec "Sending",
+    /// Notices).
+    pub fn told_mine(&mut self, n: bark_link::Notice) {
+        let i = self.mine().expect("paired");
+        self.notices[i].told(n);
     }
 
     /// What a link without a bond may use on a public node
     /// (spec "Phone link", Public): the rest needs a bond.
     fn open(&self, c: Char) -> bool {
-        self.public
+        self.public()
             && matches!(
                 c,
                 Char::Node
@@ -217,8 +281,30 @@ impl FakeNode {
 
     fn relisted(&mut self) {
         self.node.room = self.phones.room();
-        self.status.phones = self.phones.listed();
     }
+
+    fn given_back_of(&self, s: Sender) -> &Option<GivenBack> {
+        match s {
+            Sender::Pairing(i) => &self.given_back[i],
+            Sender::Guest(bit) => &self.guests_given_back[bit],
+        }
+    }
+
+    fn given_back_of_mut(&mut self, s: Sender) -> &mut Option<GivenBack> {
+        match s {
+            Sender::Pairing(i) => &mut self.given_back[i],
+            Sender::Guest(bit) => &mut self.guests_given_back[bit],
+        }
+    }
+}
+
+/// Whose a message is, by the sender tag the node keeps with it (spec
+/// "Sending", Given back): a pairing's, by its record's place, or the
+/// guests' of a recipient tag's bit.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Sender {
+    Pairing(usize),
+    Guest(usize),
 }
 
 /// The radio: the nodes in reach, shared with their links, and the bonds
@@ -303,7 +389,7 @@ impl Transport for FakeRadio {
         for (i, n) in self.nodes.clone().iter().enumerate() {
             self.held.insert(Self::address(i));
             // What it advertises now joins what was seen before.
-            let public = n.borrow().public;
+            let public = n.borrow().public();
             let seen = self.uuids.entry(Self::address(i)).or_default();
             seen.0 |= public;
             seen.1 |= !public;
@@ -359,7 +445,6 @@ impl Transport for FakeRadio {
             queue: VecDeque::new(),
             neighbours_from: 0,
             phones_from: 0,
-            code_drawn: false,
             tag: None,
             place: 0,
         })
@@ -404,8 +489,6 @@ pub struct FakeLink {
     queue: VecDeque<(Char, Vec<u8>)>,
     neighbours_from: u8,
     phones_from: u8,
-    /// A code for a change to the phones is drawn and not yet tried.
-    code_drawn: bool,
     /// The recipient tag the link wrote.
     tag: Option<u8>,
     /// A guest's place on this link: the last of its items it
@@ -421,14 +504,30 @@ impl FakeLink {
         &self,
         n: &'a FakeNode,
     ) -> impl Iterator<Item = &'a (u32, bark_proto::WireId, Vec<u8>)> + 'a {
-        let place = match self.paired {
-            true => n.confirmed,
-            false => self.place,
+        let place = match self.record(n) {
+            Some(i) => n.phones.get(i).map_or(0, |r| r.read),
+            None => self.place,
         };
         let tag = self.tag;
         n.ring.iter().filter(move |i| {
             tag.is_some() && i.0 > place && bark_app_layer::seal::recipient_of(&i.2) == tag
         })
+    }
+
+    /// The place of the record whose bond this link is encrypted with:
+    /// none on a guest's link.
+    fn record(&self, n: &FakeNode) -> Option<usize> {
+        self.paired.then(|| n.mine()).flatten()
+    }
+
+    /// Whose Given back this link reads and its messages set: its
+    /// pairing's, or, once it has written Recipient, the guests' of its
+    /// tag's bit; none before.
+    fn sender(&self, n: &FakeNode) -> Option<Sender> {
+        match self.record(n) {
+            Some(i) => Some(Sender::Pairing(i)),
+            None => Some(Sender::Guest(usize::from(GuestBits::bit(self.tag?)))),
+        }
     }
 
     fn allowed(&self, c: Char) -> Result<()> {
@@ -457,8 +556,23 @@ impl Link for FakeLink {
         let n = self.node.borrow();
         match c {
             Char::Node => Ok(n.node.encode().to_vec()),
-            Char::Status => Ok(n.status.encode().to_vec()),
-            Char::Public => Ok(Public(n.public).encode().to_vec()),
+            // The messages not yet confirmed and the mark of the records
+            // are the paired phone's; 0 on a guest's link.
+            Char::Status => Ok(match self.record(&n) {
+                Some(_) => Status {
+                    inbox: self.ours(&n).count().min(255) as u8,
+                    phones: n.phones.listed(),
+                    ..n.status
+                },
+                None => Status {
+                    inbox: 0,
+                    phones: 0,
+                    ..n.status
+                },
+            }
+            .encode()
+            .to_vec()),
+            Char::Public => Ok(Public(n.public()).encode().to_vec()),
             Char::Clock => Ok(match n.clock {
                 Some(c) => NodeTime {
                     utc_s: c.utc_s,
@@ -498,19 +612,33 @@ impl Link for FakeLink {
                 Ok(b[..len].to_vec())
             }
             Char::Update => Ok(n.update.encode().to_vec()),
-            Char::GivenBack => Ok(n.given_back.map_or(Vec::new(), |g| g.encode().to_vec())),
-            Char::Notices => Ok(n
-                .notices
-                .encode(bark_link::value_room(bark_link::ATT_MTU))
-                .to_vec()),
-            Char::Home => Ok(Home {
-                set: n.home.is_some(),
-                mine: n.home.is_some(),
-                oldest: n.ring.first().map_or(0, |i| i.0),
-                newest: n.ring.last().map_or(0, |i| i.0),
+            Char::GivenBack => {
+                let g = self.sender(&n).and_then(|s| *n.given_back_of(s));
+                Ok(g.map_or(Vec::new(), |g| g.encode().to_vec()))
             }
-            .encode()
-            .to_vec()),
+            Char::Notices => {
+                let list = match self.record(&n) {
+                    Some(i) => &n.notices[i],
+                    None => &n.guests_notices,
+                };
+                Ok(list
+                    .encode(bark_link::value_room(bark_link::ATT_MTU))
+                    .to_vec())
+            }
+            // Anyone's home, and this phone's person's; a node whose flash
+            // does not work is nobody's (spec "Settings", Home).
+            Char::Home => {
+                let works = !n.node.faults.flash_fails;
+                let home = |i: usize| n.phones.get(i).is_some_and(|r| r.key.home().is_some());
+                Ok(Home {
+                    set: works && (0..RECORDS).any(home),
+                    mine: works && self.record(&n).is_some_and(home),
+                    oldest: n.ring.first().map_or(0, |i| i.0),
+                    newest: n.ring.last().map_or(0, |i| i.0),
+                }
+                .encode()
+                .to_vec())
+            }
             Char::Inbox => {
                 let Some((_, id, p)) = self.ours(&n).next() else {
                     return Ok(Vec::new());
@@ -542,7 +670,7 @@ impl Link for FakeLink {
         let mut n = self.node.borrow_mut();
         match c {
             Char::Public => match taken(PublicWrite::decode(v))? {
-                PublicWrite::Set(p) => n.public = p.0,
+                PublicWrite::Set(p) => n.phones.set_private(!p.0),
                 PublicWrite::Unpair => {
                     let i = n.mine().expect("a paired phone's link");
                     n.phones.unpair(i);
@@ -562,25 +690,37 @@ impl Link for FakeLink {
             Char::Neighbours => self.neighbours_from = taken(neighbours::decode_from(v))?,
             Char::Phones => match taken(PhonesWrite::decode(v))? {
                 PhonesWrite::From(s) => self.phones_from = s,
-                PhonesWrite::Code => self.code_drawn = true,
-                PhonesWrite::Remove { .. } | PhonesWrite::Owner { .. } if !self.code_drawn => {
-                    return Err(Error::Att(bark_link::att::REFUSED));
-                }
-                w @ (PhonesWrite::Remove { code, .. } | PhonesWrite::Owner { code, .. }) => {
-                    // One try for each code drawn.
-                    self.code_drawn = false;
-                    if code != n.code {
+                PhonesWrite::Code => n.code_drawn = true,
+                w @ (PhonesWrite::Remove { number, code, .. }
+                | PhonesWrite::Owner { number, code }) => {
+                    // A part the record does not hold is answered before
+                    // the code is tried, and the code stays; one try for
+                    // each code drawn.
+                    let parts = match w {
+                        PhonesWrite::Remove { parts, .. } => parts,
+                        _ => bark_link::phones::Parts {
+                            bond: false,
+                            home: true,
+                        },
+                    };
+                    if n.phones.holding(number, parts).is_none() {
+                        return Err(Error::Att(bark_link::att::VALUE_NOT_ALLOWED));
+                    }
+                    if !std::mem::take(&mut n.code_drawn) || code != n.code {
                         return Err(Error::Att(bark_link::att::REFUSED));
                     }
-                    let done = match w {
-                        PhonesWrite::Remove { number, parts, .. } => {
-                            n.phones.remove(number, parts).is_some()
+                    match w {
+                        PhonesWrite::Remove { parts, .. } => {
+                            let mine = n.mine();
+                            let removed = n.phones.remove(number, parts).expect("held");
+                            // A removed bond's link ends (spec "Phones").
+                            if removed.bond.is_some() && Some(removed.index) == mine {
+                                self.ended = true;
+                            }
                         }
-                        PhonesWrite::Owner { number, .. } => n.phones.make_owner(number).is_some(),
-                        _ => unreachable!("a change"),
-                    };
-                    if !done {
-                        return Err(Error::Att(bark_link::att::VALUE_NOT_ALLOWED));
+                        _ => {
+                            n.phones.make_owner(number).expect("held");
+                        }
                     }
                     n.relisted();
                 }
@@ -599,6 +739,11 @@ impl Link for FakeLink {
                         }
                         if word(8) <= n.node.image {
                             return refuse(&mut n, Refusal::Version);
+                        }
+                        // A swap asked for already, or an image from the
+                        // mesh about to be installed.
+                        if n.update.state == UpdateState::Committed || n.status.installing != 0 {
+                            return refuse(&mut n, Refusal::Busy);
                         }
                         n.staged.clear();
                         n.staging = word(12);
@@ -661,8 +806,11 @@ impl Link for FakeLink {
                     return Err(Error::Att(bark_link::att::NOT_READY));
                 }
                 n.sent.push(v.to_vec());
-                // What it gave back before is over (spec "Sending").
-                n.given_back = None;
+                // What it gave back before with this sender is over (spec
+                // "Sending", Given back).
+                if let Some(s) = self.sender(&n) {
+                    *n.given_back_of_mut(s) = None;
+                }
             }
             Char::Inbox => {
                 let Confirm(id) = taken(Confirm::decode(v))?;
@@ -678,27 +826,31 @@ impl Link for FakeLink {
                 let Some(number) = self.ours(&n).find(|i| i.1 == id).map(|i| i.0) else {
                     return Err(Error::Att(bark_link::att::VALUE_NOT_ALLOWED));
                 };
-                match self.paired {
-                    true => n.confirmed = number,
-                    false => self.place = number,
+                match self.record(&n) {
+                    Some(i) => {
+                        let fetch = n.phones.get(i).map_or(0, |r| r.last_fetch);
+                        n.phones.progress(i, number, fetch);
+                    }
+                    None => self.place = number,
                 }
             }
-            Char::Home => match taken(SetHome::decode(v))? {
-                SetHome::Set { key, sent } => {
-                    n.home = Some(key);
-                    if let Some(i) = n.mine() {
+            Char::Home => {
+                let i = self.record(&n).expect("a paired phone's link");
+                match taken(SetHome::decode(v))? {
+                    // A node whose flash does not work keeps no mailbox
+                    // (spec "Settings", Home).
+                    SetHome::Set { .. } if n.node.faults.flash_fails => {
+                        return Err(Error::Att(bark_link::att::NOT_READY));
+                    }
+                    SetHome::Set { key, sent } => {
                         n.phones.set_home(i, Some(key), sent);
-                        n.relisted();
                     }
-                }
-                SetHome::Clear => {
-                    n.home = None;
-                    if let Some(i) = n.mine() {
+                    SetHome::Clear => {
                         n.phones.set_home(i, None, 0);
-                        n.relisted();
                     }
                 }
-            },
+                n.relisted();
+            }
             Char::Ask => match taken(Ask::decode(v))? {
                 Ask::Neighbour(id) => {
                     let answer = n.answers.iter().find(|a| a.0 == id);
@@ -733,6 +885,16 @@ impl Link for FakeLink {
         if n.drops > 0 {
             n.drops -= 1;
             return Ok(());
+        }
+        if let Some((pieces, p)) = n.interrupt {
+            match pieces {
+                0 => {
+                    n.interrupt = None;
+                    n.update = p;
+                    n.staged.clear();
+                }
+                _ => n.interrupt = Some((pieces - 1, p)),
+            }
         }
         let piece = taken(Piece::decode(v))?;
         // A piece only where the bytes held end
@@ -770,10 +932,20 @@ impl Link for FakeLink {
                 "org.bluez.Error.AuthenticationFailed Authentication Failed".into(),
             ));
         }
-        if n.phones.pair(keys(ME), 0).is_err() {
-            return Err(Error::Transport(
-                "org.bluez.Error.AuthenticationFailed Authentication Failed".into(),
-            ));
+        let newest = n.ring.last().map_or(0, |i| i.0);
+        match n.phones.pair(keys(ME), newest) {
+            // A record that changes hands takes nothing of its pairing
+            // before (spec "Sending", Given back).
+            Ok(Paired::Added(i) | Paired::Took(i)) => {
+                n.given_back[i] = None;
+                n.notices[i] = Notices::EMPTY;
+            }
+            Ok(_) => {}
+            Err(_) => {
+                return Err(Error::Transport(
+                    "org.bluez.Error.AuthenticationFailed Authentication Failed".into(),
+                ))
+            }
         }
         n.relisted();
         self.bonds.borrow_mut().insert(self.address.clone());

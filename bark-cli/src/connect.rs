@@ -618,7 +618,7 @@ mod tests {
     fn a_node_made_private_since_refuses_the_guest() {
         let mut radio = FakeRadio::new(vec![FakeNode::new(id(1))]);
         guest(&mut radio, &sel("1"), SCAN_TIME).unwrap();
-        radio.nodes[0].borrow_mut().public = false;
+        radio.nodes[0].borrow_mut().make_private();
         let mut l = guest(&mut radio, &sel("1"), SCAN_TIME).unwrap();
         let e = node_status(&mut l).unwrap_err();
         assert!(e.to_string().contains("private now"), "{e}");
@@ -720,7 +720,8 @@ mod tests {
         assert!(e.to_string().contains("newer firmware"), "{e}");
     }
 
-    /// A radio with one private node, paired with.
+    /// A radio with one private node, which another phone made private,
+    /// paired with.
     fn paired() -> (FakeRadio, State) {
         let mut radio = FakeRadio::new(vec![FakeNode::new(id(0xbae6_e6cb_f4f5)).private()]);
         let mut state = State::in_memory();
@@ -733,7 +734,7 @@ mod tests {
             CLOCK,
         )
         .unwrap();
-        assert_eq!(n.room, bark_link::phones::RECORDS as u8 - 1);
+        assert_eq!(n.room, bark_link::phones::RECORDS as u8 - 2);
         (radio, state)
     }
 
@@ -792,7 +793,11 @@ mod tests {
     #[test]
     fn a_node_that_lost_the_bond_says_so() {
         let (mut radio, mut state) = paired();
-        radio.nodes[0].borrow_mut().phones.unpair(0);
+        {
+            let mut n = radio.nodes[0].borrow_mut();
+            let i = n.mine().unwrap();
+            n.phones.unpair(i);
+        }
         let e = paired_link(&mut radio, &mut state, &sel("f4f5"), CLOCK)
             .err()
             .unwrap();
@@ -823,7 +828,7 @@ mod tests {
         unpair(&mut radio, &mut state, &sel("f4f5"), CLOCK).unwrap();
         assert!(state.paired.is_empty());
         assert!(radio.bonds.borrow().is_empty());
-        assert_eq!(radio.nodes[0].borrow().phones.paired(), 0);
+        assert_eq!(radio.nodes[0].borrow().mine(), None);
     }
 
     /// A time the node does not take is told, and the command goes on.
