@@ -19,14 +19,29 @@ import 'nodes.dart';
 import 'outgoing.dart';
 import 'session.dart';
 
-/// A fetch the person asked for with no node linked to send it from: to
-/// `home`, with `command` or none, made by the identity `identity`.
-typedef _Ask = ({
-  String identity,
-  Address home,
-  Command? command,
-  String? about,
-});
+/// A fetch the person wants: what they asked of a home with no node
+/// linked, or Check now. With neither, the rules say whether one is due.
+sealed class _Want {
+  const _Want();
+}
+
+/// What the person asked of `home` with no node linked to send it from:
+/// `command` to their home, or none for a home they named; made by the
+/// identity `identity`. It fetches the mail too.
+final class _Ask extends _Want {
+  final String identity;
+  final Address home;
+  final Command? command;
+  final String? about;
+  const _Ask(this.identity, this.home, this.command, this.about);
+}
+
+/// Check now: `queued` while no node was linked, kept across starts
+/// ([Me.fetchQueued]); else pressed with one linked.
+final class _Check extends _Want {
+  final bool queued;
+  const _Check({required this.queued});
+}
 
 class Mailbox extends ChangeNotifier {
   final Session session;
@@ -210,7 +225,7 @@ class Mailbox extends ChangeNotifier {
     // With no link, a round and its errand read the node's inbox and send
     // a fetch due: the search's timers did not run while the phone slept.
     if (!session.connected) await roundNow();
-    await (_fetchSend ?? Future<void>.value());
+    await (_sending ?? Future<void>.value());
     bool writing() {
       final s = session.sending.fetchUntaken?.state;
       return session.connected &&
@@ -274,27 +289,19 @@ class Mailbox extends ChangeNotifier {
     if (atHome || guestAtHome) return tr.mailboxAtHome;
     if (session.sending.fetchUntaken != null) return tr.mailboxStillWaiting;
     if (session.address == null) return tr.mailboxNoPlace;
-    // Through the one path that fetches, so that no second fetch is
-    // made while one waits for its node.
-    _checkAsked = true;
-    await sendFetch();
-    if (_checkAsked) {
-      // A send under way, the app's own, came first: its fetch brings
-      // the mail, and its answer is told.
-      final o = session.sending.fetchUntaken;
-      if (o != null) {
-        _checkAsked = false;
-        _checked = o.sent;
-      } else {
-        await sendFetch();
-      }
+    // A send under way read what was wanted before the press: the fetch it
+    // makes, the app's own, brings the mail, and its answer is told, as
+    // the app holds at most one.
+    for (var s = _sending; s != null; s = _sending) {
+      await s;
     }
-    _checkAsked = false;
+    if (session.sending.fetchUntaken case final o?) {
+      _checked = o.sent;
+    } else {
+      await _sendOne(pressed: true);
+    }
     return tr.mailboxFetching;
   }
-
-  /// Check now was pressed with a node linked, and waits for [sendFetch].
-  bool _checkAsked = false;
 
   /// Fetches from the home to the node the phone is on, or, with none
   /// linked, queues the fetch as Check now does (`Home.useGift`).
@@ -351,7 +358,7 @@ class Mailbox extends ChangeNotifier {
   /// [_ask] while it still means what the person asked: the identity is
   /// the one that asked, and a home named waits while there is none, a
   /// command while the home is the one it was for.
-  _Ask? get _waiting {
+  _Ask? get _asked {
     final a = _ask, h = me.home;
     if (a == null || a.identity != me.key) return null;
     if (a.command == null) return h == null ? a : null;
@@ -360,12 +367,12 @@ class Mailbox extends ChangeNotifier {
 
   /// A command to the home waits for a node; no other is offered
   /// meanwhile.
-  bool get commandWaits => _waiting?.command != null;
+  bool get commandWaits => _asked?.command != null;
 
   /// The home the person named (`Home.tryHome`) while its fetch waits for
   /// a node.
   Address? get namedWaits {
-    final a = _waiting;
+    final a = _asked;
     return a != null && a.command == null ? a.home : null;
   }
 
@@ -380,7 +387,7 @@ class Mailbox extends ChangeNotifier {
     required String sent,
     required String waits,
   }) async {
-    final a = (identity: me.key, home: home, command: command, about: about);
+    final a = _Ask(me.key, home, command, about);
     if (!session.connected) {
       _ask = a;
       notifyListeners();
@@ -388,66 +395,81 @@ class Mailbox extends ChangeNotifier {
     }
     final here = session.address;
     if (here == null) return tr.mailboxNoPlace;
-    await _send(a, here);
+    await _fetchAsked(a, here);
     return sent;
   }
 
   /// A command goes to the home as it is now, which may have moved.
-  Future<void> _send(_Ask a, Address here) => _fetch(
-    here,
-    to: a.command == null ? a.home : null,
-    command: a.command,
-    about: a.about,
-  );
+  Future<void> _fetchAsked(_Ask a, Address here, {bool checked = false}) =>
+      _fetch(
+        here,
+        to: a.command == null ? a.home : null,
+        command: a.command,
+        about: a.about,
+        checked: checked,
+      );
+
+  /// What the person wants fetched, the first first: what they asked of a
+  /// home ([_asked]), which fetches the mail too; else Check now, queued
+  /// while no node was linked or `pressed` with one; else none, and the
+  /// rules say.
+  _Want? _wanted({required bool pressed}) =>
+      _asked ??
+      (me.fetchQueued
+          ? const _Check(queued: true)
+          : pressed
+          ? const _Check(queued: false)
+          : null);
 
   /// Sends what waits for a node once one is linked and has an address,
-  /// from it: what the person asked ([_ask]), which fetches the mail too,
-  /// or else the queued Check now, or else a fetch the rules call for. An
-  /// ask that no longer means what was asked goes; at the home a queued
-  /// Check now goes too, as the mail is in its inbox here. A guest's
+  /// from it: what the person wants ([_wanted]), or else a fetch the rules
+  /// call for. An ask that no longer means what was asked goes; at the
+  /// home Check now goes too, as the mail is in its inbox there. A guest's
   /// errand calls this before it leaves.
-  Future<void> sendFetch() =>
-      _fetchSend ??= _sendFetch().whenComplete(() => _fetchSend = null);
+  Future<void> sendFetch() => _sendOne();
 
-  Future<void> _sendFetch() async {
+  /// The one place that sends what is wanted, one send at a time: a call
+  /// while one is under way waits for it. Check now `pressed` starts one
+  /// only when none is under way ([checkNow]).
+  Future<void> _sendOne({bool pressed = false}) =>
+      _sending ??= _send(pressed).whenComplete(() => _sending = null);
+
+  /// The send under way, which a guest's errand and a wake wait for.
+  Future<void>? _sending;
+
+  Future<void> _send(bool pressed) async {
     if (!session.connected) return;
-    final a = _waiting;
-    if (a == null && _ask != null) {
+    if (_ask != null && _asked == null) {
       _ask = null;
       session.note('Fetch: an ask dropped, as the home or identity changed');
       notifyListeners();
     }
     final here = session.address;
-    if (a != null) {
-      if (here == null) return;
-      _ask = null;
-      await me.setFetchQueued(false);
-      await _send(a, here);
-      session.note('Fetch: sent, asked while no node was linked');
-      notifyListeners();
-      return;
+    switch (_wanted(pressed: pressed)) {
+      case final _Ask a:
+        if (here == null) return;
+        _ask = null;
+        await me.setFetchQueued(false);
+        await _fetchAsked(a, here, checked: pressed);
+        session.note('Fetch: sent, asked while no node was linked');
+        notifyListeners();
+      case _Check(:final queued):
+        if (atHome || guestAtHome || me.home == null) {
+          await me.setFetchQueued(false);
+          return;
+        }
+        if (here == null || session.sending.fetchUntaken != null) return;
+        await me.setFetchQueued(false);
+        await _fetch(here, checked: true);
+        session.note(
+          queued
+              ? 'Fetch: sent, queued while no node was linked'
+              : 'Fetch: Check now',
+        );
+      case null:
+        if (here == null || me.home == null) return;
+        await _byItself(here);
     }
-    final asked = me.fetchQueued || _checkAsked;
-    if (asked && (atHome || guestAtHome || me.home == null)) {
-      _checkAsked = false;
-      await me.setFetchQueued(false);
-      return;
-    }
-    if (here == null || me.home == null) return;
-    if (asked) {
-      if (session.sending.fetchUntaken != null) return;
-      final queued = me.fetchQueued;
-      _checkAsked = false;
-      await me.setFetchQueued(false);
-      await _fetch(here, checked: true);
-      session.note(
-        queued
-            ? 'Fetch: sent, queued while no node was linked'
-            : 'Fetch: Check now',
-      );
-      return;
-    }
-    await _byItself(here);
   }
 
   /// Fetches to `here` if the rules call for it; a reason that comes while
@@ -467,9 +489,6 @@ class Mailbox extends ChangeNotifier {
       r.ignore(why);
     }
   }
-
-  /// The fetch being sent, which a guest's errand waits for.
-  Future<void>? _fetchSend;
 
   /// The home has not answered for 32 minutes since the first fetch of an
   /// unanswered run ([FetchRules.silent]): it is off or out of reach, or
