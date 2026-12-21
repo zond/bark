@@ -25,7 +25,7 @@ import 'package:bark_app/me.dart';
 import 'package:bark_app/releases.dart';
 import 'package:bark_app/session.dart';
 import 'package:bark_app/store.dart';
-import 'package:bark_app/ui/common.dart' show health;
+import 'package:bark_app/ui/connection_line.dart' show health;
 import 'package:bark_app/ui/update_screen.dart';
 import 'package:bark_app/updater.dart';
 import 'package:crypto/crypto.dart' show sha256;

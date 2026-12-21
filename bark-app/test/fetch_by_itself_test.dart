@@ -15,10 +15,10 @@ import 'package:bark_app/ble_link.dart' show lookRound;
 import 'package:bark_app/decision.dart' show guestCheck, ownGone;
 import 'package:bark_app/contacts.dart';
 import 'package:bark_app/fetch_rules.dart';
-import 'package:bark_app/links.dart';
 import 'package:bark_app/link.dart';
 import 'package:bark_app/me.dart';
 import 'package:bark_app/outgoing.dart';
+import 'package:bark_app/search.dart';
 import 'package:bark_app/session.dart';
 import 'package:bark_app/store.dart';
 import 'package:fake_async/fake_async.dart';
@@ -170,7 +170,7 @@ void main() {
       expect(fetches(app).single.command, isNotNull);
       expect(app.me.fetchQueued, isFalse);
       expect(app.mailbox.commandWaits, isFalse);
-      expect(log(app), contains('Fetch: sent, asked while no node was linked'));
+      expect(log(app), contains('Fetch: sent what the person asked of a home'));
       expect(
         log(app),
         isNot(contains('Fetch: sent, queued while no node was linked')),
@@ -650,7 +650,7 @@ void main() {
         expect(app.session.file.nodes[name]!.ringReadAt, isNotNull);
         // Android's reports, about one a second while the bit is up.
         while (async.elapsed + const Duration(seconds: 1) <
-            began + Links.signalQuiet) {
+            began + Search.signalQuiet) {
           async.elapse(const Duration(seconds: 1));
           expect(signal(a), isTrue);
         }

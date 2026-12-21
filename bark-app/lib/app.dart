@@ -2,10 +2,11 @@
 // take what they use by their constructors: the person (`me.dart`), their
 // contacts, the session with the node, the messages sealed and opened
 // (`messenger.dart`), how the phone reaches a node over Bluetooth
-// (`links.dart`), the fetches from the home (`mailbox.dart`), the home
-// (`home.dart`), the leave of the one before (`old_home.dart`) and its
-// owner (`owner.dart`), moving to a new phone (`moving.dart`), a node's
-// install (`installs.dart`), and the updates of the node and the app. The model composes them, and says
+// (`links.dart`) and its search (`search.dart`), the fetches from the
+// home (`mailbox.dart`), the home (`home.dart`), the leave of the one
+// before (`old_home.dart`) and its owner (`owner.dart`), moving to a new
+// phone (`moving.dart`), a node's install (`installs.dart`), and the
+// updates of the node and the app. The model composes them, and says
 // what the link's notification and the first screen say of them.
 
 import 'dart:async';
@@ -131,7 +132,7 @@ class AppModel {
       mono: this.mono,
       wakeIn: (after) => unawaited(notifier.wakeIn(after)),
       guestHere: () => links.guestHere,
-      roundNow: () => links.roundNow(),
+      roundNow: () => links.search.roundNow(),
       lookAt: () => links.lookAt(),
     );
     owner = Owner(

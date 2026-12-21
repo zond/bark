@@ -9,7 +9,9 @@ import '../ble_link.dart';
 import '../l10n.dart';
 import '../link.dart';
 import '../node_link.dart';
+import 'bluetooth_lines.dart';
 import 'common.dart';
+import 'help_sheet.dart';
 
 /// A section's heading, with an info button where `help` says more.
 class SettingsHeading extends StatelessWidget {

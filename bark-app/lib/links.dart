@@ -1,9 +1,10 @@
 // How the phone reaches a node over Bluetooth: Android's leave to use
 // it, the person's scan, the links the app makes and attaches to the
-// session, the search that chooses them (`decision.dart`), and pairing
-// with Android's bonds, which go for every node that is not the
-// person's (roadmap D194, D203). One object, as the search connects,
-// a connect pairs, and pairing again connects.
+// session, pairing with Android's bonds, which go for every node that is
+// not the person's (roadmap D194, D203), and what the screens say of the
+// search. One object, as a connect pairs and pairing again connects. The
+// search's loop, which chooses the links (`decision.dart`), is its own
+// (`search.dart`), and links through this.
 
 import 'dart:async';
 
@@ -12,12 +13,12 @@ import 'package:universal_ble/universal_ble.dart';
 
 import 'ble_link.dart';
 import 'decision.dart';
-import 'fetch_rules.dart';
 import 'installs.dart';
 import 'link.dart';
 import 'me.dart';
 import 'node_link.dart';
 import 'nodes.dart';
+import 'search.dart';
 import 'session.dart';
 
 /// The steps of a connection before its link is attached.
@@ -72,11 +73,26 @@ class Links extends ChangeNotifier {
     Future<void> Function()? requestBluetooth,
   }) : _bluetoothAllowed = bluetoothAllowed ?? UniversalBle.hasPermissions,
        _requestBluetooth = requestBluetooth ?? _askAndroid {
+    search = Search(
+      session: session,
+      installs: installs,
+      now: now,
+      mono: mono,
+      situation: situation,
+      link: () => _linkNow,
+      connectFound: _connectFound,
+      connectPublic: _connectPublic,
+      bonds: _roundBonds,
+      changed: notifyListeners,
+    );
     // The home is the search's first node, and an install is waited for.
     for (final n in [session, me, installs, this]) {
-      n.addListener(_search);
+      n.addListener(search.check);
     }
   }
+
+  /// The search's loop, which links through this.
+  late final Search search;
 
   /// What the phone knows of each node.
   NodeStore get nodes => session.file.nodes;
@@ -85,10 +101,9 @@ class Links extends ChangeNotifier {
   void dispose() {
     _scanTimer?.cancel();
     _availability?.cancel();
-    _searchStarted = false;
-    if (!_wake.isCompleted) _wake.complete();
+    search.stop();
     for (final n in [session, me, installs]) {
-      n.removeListener(_search);
+      n.removeListener(search.check);
     }
     super.dispose();
   }
@@ -99,7 +114,7 @@ class Links extends ChangeNotifier {
   /// no node to send through. `why` shows the person why first and says
   /// whether to go on.
   Future<void> askForBluetooth(Future<bool> Function() why) async {
-    if (me.askedBluetooth || !_searchStarted) return;
+    if (me.askedBluetooth || !search.started) return;
     await checkBluetooth();
     if (bluetoothAllowed) return;
     await me.setAskedBluetooth();
@@ -170,7 +185,7 @@ class Links extends ChangeNotifier {
       notifyListeners();
     });
     notifyListeners();
-    await _searchStopped();
+    await search.endScan();
     try {
       await startScan((n) {
         found[n.deviceId] = n;
@@ -192,6 +207,13 @@ class Links extends ChangeNotifier {
     _scanEnded = scanning || _scanEnded;
     scanning = false;
     notifyListeners();
+  }
+
+  /// Takes each node of `heard` as heard now ([NodeStore.heard]).
+  void _heard(Iterable<FoundNode> heard) {
+    for (final n in heard) {
+      nodes.heard(n, now());
+    }
   }
 
   // Links.
@@ -272,7 +294,7 @@ class Links extends ChangeNotifier {
     _tapHeld = true;
     notifyListeners();
     try {
-      await _searchStopped();
+      await search.endScan();
       await _linkingEnded();
       await f();
     } finally {
@@ -312,7 +334,7 @@ class Links extends ChangeNotifier {
     if (r.unseen && !await seen(n.deviceId)) throw NotSeen(shownName(n.name));
     r.unseen = false;
     await _open(n.deviceId, n.name, () async {
-      await _searchStopped();
+      await search.endScan();
       await stopScan();
       return BleLink.connect(n.deviceId, name: n.name, guest: true);
     }, guest: true);
@@ -322,7 +344,7 @@ class Links extends ChangeNotifier {
     // The search's errand node is the one the phone uses as a guest
     // between errands; a link the person made by a tap is theirs alone.
     nodes.guest = errand ? n.name : null;
-    if (errand) _guestLeft = null;
+    if (errand) search.errandLinked();
     r.asGuest = (
       address: session.address,
       homeable: canBeHome(session.status, session.node),
@@ -370,7 +392,7 @@ class Links extends ChangeNotifier {
 
   Future<void> _connect(FoundNode n, {bool again = false}) async {
     await _open(n.deviceId, n.name, () async {
-      await _searchStopped();
+      await search.endScan();
       await stopScan();
       final ours = nodes[n.name]?.own ?? false;
       // A node not the phone's is paired with anew, and never over a bond
@@ -435,7 +457,7 @@ class Links extends ChangeNotifier {
       _linkByTap = _tapHeld;
       if (await session.attach(link, guest: guest) && !guest) {
         if (!session.connected) throw LinkEnded(name);
-        _roundsAfresh();
+        search.afresh();
         await session.admin.setPaired(nodeName(session.node!.id));
       }
     } on NotOurs catch (e) {
@@ -591,7 +613,7 @@ class Links extends ChangeNotifier {
     await session.admin.unpair();
     if (device == null || n == null) return true;
     final name = nodeName(n.id);
-    _roundsAfresh();
+    search.afresh();
     return _forgetBond(name, device);
   }
 
@@ -633,50 +655,11 @@ class Links extends ChangeNotifier {
     return _forgetBond(name, device);
   }
 
-  // The search.
-
-  /// Whether the search has started, which only the app on a phone does:
-  /// a test starts it to drive it.
-  bool _searchStarted = false;
+  // The search: what it decides on, and its start.
 
   /// Bluetooth is on, by Android's word.
   bool bluetoothOn = false;
   StreamSubscription<AvailabilityState>? _availability;
-
-  /// The search's loop runs.
-  bool _searching = false;
-
-  /// The scan under way, which ends once it has stopped.
-  Future<void>? _round;
-
-  /// Completed to end the search's scan or wait at once.
-  Completer<void> _wake = Completer<void>();
-
-  /// What the search did when last asked ([modeOf]); a change wakes it.
-  Mode _mode = Mode.idle;
-
-  /// The search's rounds in a row that have reached none of the paired
-  /// nodes, and that have missed the public node in use ([missesGuest]).
-  int _missed = 0;
-  int _guestMissed = 0;
-
-  /// The public node last given up as the guest's ([Situation.left]).
-  String? _guestLeft;
-
-  /// When the search last started a scan, a round's or a look-around's.
-  DateTime? _scanned;
-
-  /// The link the search last saw, and when the phone last lost one it
-  /// held between rounds ([Situation.droppedAt]).
-  LinkNow? _had;
-  DateTime? _dropped;
-
-  /// What the last whole round heard.
-  List<FoundNode> _lastRound = const [];
-
-  /// The last failure the search noted, so that a failure every round
-  /// is told once.
-  String? _searchFailed;
 
   /// The nodes this phone is paired with that still hold its bond; one
   /// that no longer does is the person's to decide on, with Pair again.
@@ -705,26 +688,26 @@ class Links extends ChangeNotifier {
     nodes: nodes.records,
     link: _linkNow,
     guest: nodes.guest,
-    guestMissed: _guestMissed,
-    left: _guestLeft,
+    guestMissed: search.guestMissed,
+    left: search.left,
     linking: connecting || _unpairing,
     radio: bluetoothAllowed && bluetoothOn && !scanning,
     stopped: session.file.stopped,
     awaited: installs.awaited,
-    missed: _missed,
+    missed: search.missed,
     busy: !settled,
     toSend: session.sending.toSend || fetchDue(),
-    signalled: _signalled,
-    scannedAt: _scanned,
-    droppedAt: _dropped,
+    signalled: search.signalled,
+    scannedAt: search.scannedAt,
+    droppedAt: search.droppedAt,
     heard: heard,
   );
 
   /// Starts the search, which then runs whenever it should: at start, and
   /// after a link drops.
   void startSearch() {
-    if (_searchStarted) return;
-    _searchStarted = true;
+    if (search.started) return;
+    search.start();
     _availability = UniversalBle.availabilityStream.listen((a) {
       bluetoothOn = a == AvailabilityState.poweredOn;
       notifyListeners();
@@ -734,209 +717,12 @@ class Links extends ChangeNotifier {
     notifyListeners();
   }
 
-  /// Runs the search when it should, and ends a scan or wait under way
-  /// when what it does changes: a link that drops starts a round, and one
-  /// that comes up ends the round's wait.
-  void _search() {
-    if (!_searchStarted) return;
-    final l = _linkNow;
-    final had = _had;
-    // An errand's link is the round's own, and its end no news.
-    if (l == null && had != null && (!had.guest || had.byTap)) {
-      _dropped = now();
-    }
-    _had = l;
-    final m = modeOf(situation());
-    if (m != _mode) {
-      _mode = m;
-      if (!_wake.isCompleted) _wake.complete();
-    }
-    if (m == Mode.idle || _searching) return;
-    _searching = true;
-    unawaited(_run());
-  }
-
-  /// The search: decides, carries the decision out, and decides again on
-  /// what came of it, until there is nothing to do.
-  Future<void> _run() async {
-    try {
-      List<FoundNode>? heard;
-      while (_searchStarted) {
-        if (_wake.isCompleted) _wake = Completer<void>();
-        // The node of an errand this round that it did not serve.
-        String? unserved;
-        var s = situation(heard: heard);
-        var d = decide(s);
-        if (d case GiveUp(:final node)) {
-          installs.giveUp(node);
-          s = situation(heard: heard);
-          d = decide(s);
-        }
-        heard = null;
-        switch (d) {
-          case Idle():
-            // A scan cut short by a change heard too little to judge: the
-            // next round comes as soon as the search runs again.
-            if (s.heard != null) _scanned = null;
-            return;
-          case Wait(:final wait):
-            _roundOver();
-            await _sleep(wait);
-          case Listen(:final until):
-            _roundOver();
-            _roundAnswers = _roundAsked;
-            _roundAsked = null;
-            heard = await _listenRound(until);
-          case Connect(:final node):
-            await _connectFound(node);
-          case Errand(:final node):
-            final bySignal = s.signalled == node.name;
-            if (bySignal) _signalErrand = (node: node.name, at: mono());
-            // A signal's errand the node turns away, as it does while
-            // another guest's link is up, says nothing of whether the
-            // node is still of use: only an errand owed anyway counts.
-            final counts = !bySignal || errandOwed(s, node.name);
-            if (!await _connectPublic(node) && counts) unserved = node.name;
-          case MoveHome(:final node):
-            session.note(
-              'Heard ${node.name}, ${node.rssi ?? '?'} dBm: moving to it',
-            );
-            await _connectFound(node);
-          case GiveUp():
-            throw StateError('decided to give up twice');
-        }
-        if (!_searchStarted) return;
-        if (s.heard case final round?) _roundDone(round, s, unserved);
-      }
-    } finally {
-      _searching = false;
-      _roundOver();
-      _roundAsked?.complete();
-      _roundAsked = null;
-    }
-  }
-
-  /// The rounds asked for ([roundNow]): those the next round to start
-  /// answers, and those the round under way answers once it, and the
-  /// errand or connection it went on, is done.
-  Completer<void>? _roundAsked;
-  Completer<void>? _roundAnswers;
-
-  void _roundOver() {
-    _roundAnswers?.complete();
-    _roundAnswers = null;
-  }
-
-  /// A round as soon as the search may scan, for a wake of the phone, in
-  /// which the search's timers did not run (`Mailbox.woken`); completes
-  /// once it, and the errand it went on, is done, and at once when the
-  /// search runs no rounds.
-  Future<void> roundNow() {
-    if (!_searchStarted || modeOf(situation()) != Mode.rounds) {
-      return Future.value();
-    }
-    final c = _roundAsked ??= Completer<void>();
-    // A scan under way is cut short by nothing; a wait is.
-    if (_round == null && !_wake.isCompleted) _wake.complete();
-    _search();
-    return c.future;
-  }
-
-  /// Waits `d`, or until [_wake] completes.
-  Future<void> _sleep(Duration d) async {
-    final t = Timer(d, () {
-      if (!_wake.isCompleted) _wake.complete();
-    });
-    await _wake.future;
-    t.cancel();
-  }
-
-  /// A scan of one round, ended early once `until` is heard well; then
-  /// Android's bond with each node heard that the app does not count as
-  /// its own goes ([_forgetBonds]), before anything is done with them.
-  Future<List<FoundNode>> _listenRound(String? until) async {
-    _scanned = now();
-    final round = _listen(
-      until == null ? null : (n) => n.name == until && n.usable,
-    );
-    _round = round;
-    final heard = await round;
-    _round = null;
+  /// After a round's scan: the bonds Android kept are checked again
+  /// ([recheckKept]), and its bond with each node `heard` that the app does
+  /// not count as its own goes ([_forgetBonds]).
+  Future<void> _roundBonds(Iterable<FoundNode> heard) async {
     await recheckKept();
-    await _forgetBonds(heard.values);
-    return heard.values.toList();
-  }
-
-  /// What the round that heard `heard`, decided on in `s`, leaves behind:
-  /// a miss of the paired nodes where it left the phone on none of them
-  /// ([countsMiss]), and a miss of the public node in use, which [ownGone]
-  /// in a row give up: not heard so that it could be chosen
-  /// ([missesGuest]), or its errand, `unserved` there, not served, as by a
-  /// node that advertises and never takes the link, or has another guest;
-  /// an errand only a signal started is not counted ([_run]).
-  void _roundDone(List<FoundNode> heard, Situation s, String? unserved) {
-    _lastRound = heard;
-    final missed = missesGuest(s) || (unserved != null && unserved == s.guest);
-    // An errand of this round may have taken another node already.
-    if (nodes.guest != s.guest || !missed) {
-      _guestMissed = 0;
-    } else if (++_guestMissed >= ownGone) {
-      session.note('Not reached ${s.guest} in $ownGone rounds: out of reach');
-      _guestLeft = s.guest;
-      nodes.guest = null;
-      _guestMissed = 0;
-    }
-    if (!countsMiss(s) || (session.connected && !session.guest)) return;
-    _missed++;
-    if (_missed == ownGone) {
-      session.note(
-        'Not reached ${s.own.join(', ')} in $ownGone rounds: out of reach, '
-        'using public nodes as a guest',
-      );
-    }
-    notifyListeners();
-  }
-
-  void _heard(Iterable<FoundNode> heard) {
-    for (final n in heard) {
-      nodes.heard(n, now());
-    }
-  }
-
-  Future<Map<String, FoundNode>> _listen(
-    bool Function(FoundNode)? until,
-  ) async {
-    try {
-      final heard = await listen(until: until, stop: _wake.future);
-      _heard(heard.values);
-      _searchFailed = null;
-      // Which nodes are in reach moved ([heardLately]).
-      notifyListeners();
-      return heard;
-    } catch (e) {
-      final f = 'Looking for nodes failed: $e';
-      if (f != _searchFailed) session.note(f);
-      _searchFailed = f;
-      return const {};
-    }
-  }
-
-  /// The phone reached a node of its own, or gave one up: the rounds
-  /// that missed the paired nodes, and the public node used meanwhile,
-  /// bear on what comes next no more.
-  void _roundsAfresh() {
-    if (ownAway) session.note('Back on a paired node');
-    _missed = 0;
-    _guestMissed = 0;
-    _guestLeft = null;
-    nodes.guest = null;
-  }
-
-  /// Ends the search's scan and waits until it has stopped, so that a
-  /// scan or connect of the person's does not meet it.
-  Future<void> _searchStopped() async {
-    if (!_wake.isCompleted) _wake.complete();
-    await _round;
+    await _forgetBonds(heard);
   }
 
   // What the screens say of the search.
@@ -945,7 +731,7 @@ class Links extends ChangeNotifier {
   /// stopped it, nor on a node of theirs, nor on a guest's link they made
   /// by a tap ([tappedGuest]), nor while unpairing.
   bool get searchOn {
-    if (!_searchStarted || session.file.stopped || _unpairing) return false;
+    if (!search.started || session.file.stopped || _unpairing) return false;
     final l = _linkNow;
     return l == null || (l.guest && !l.byTap);
   }
@@ -962,17 +748,18 @@ class Links extends ChangeNotifier {
 
   /// The phone, on a paired node, moves to the home once it hears it
   /// ([homeAbove]).
-  bool get movesHome => _searchStarted && homeAbove(situation()) != null;
+  bool get movesHome => search.started && homeAbove(situation()) != null;
 
   /// The last round heard a node of the phone's own, too weak to take
   /// ([ownPassedOver]), and the phone uses a public node meanwhile.
   bool get ownWeak =>
       !(session.connected && !session.guest) &&
-      ownPassedOver(situation(heard: _lastRound));
+      ownPassedOver(situation(heard: search.lastRound));
 
   /// The paired node `n` was heard in the last round and passed over, too
   /// weak beside another ([ownWeak]).
-  bool heardWeak(String n) => ownWeak && _lastRound.any((h) => h.name == n);
+  bool heardWeak(String n) =>
+      ownWeak && search.lastRound.any((h) => h.name == n);
 
   /// Whether the link in use may be closed with nothing lost: nothing in
   /// flight on it ([Session.inFlight]) and no firmware update under way
@@ -982,10 +769,8 @@ class Links extends ChangeNotifier {
   /// The paired node the search is scanning for first now.
   String? get lookingFor => lookingNow ? firstPaired : null;
 
-  /// The paired nodes are out of reach: [ownGone] rounds in a row have
-  /// reached none the search may use, and the phone uses public nodes as a
-  /// guest meanwhile.
-  bool get ownAway => nodes.usable.isNotEmpty && _missed >= ownGone;
+  /// The paired nodes are out of reach ([Search.ownAway]).
+  bool get ownAway => search.ownAway;
 
   /// The public node the phone uses as a guest, between its errands too:
   /// the node of the last, while the search runs and Bluetooth is on, as
@@ -1017,42 +802,16 @@ class Links extends ChangeNotifier {
     return d == null ? null : (name: g!, device: d);
   }
 
-  /// How long after an errand a signal started a public node's signal
-  /// is passed over, whatever came of the errand: the 30 s a guest's link
-  /// lasts (spec "Phone link", Public nodes, The guests' bits). A bit
-  /// stays up 60 s after what raised it, and Android reports it about
-  /// once a second: without the pause the phone would link again at once
-  /// for what it has just read, or again and again to a node that turns
-  /// it away.
-  static const signalQuiet = Duration(seconds: 30);
-
-  /// The node signalled while its errand is due for it.
-  String? _signalled;
-
-  /// The node of the last errand a signal started, and when it began, on
-  /// the boot clock.
-  ({String node, Duration at})? _signalErrand;
-
   /// The phone heard `device`, the node it uses as a guest, say that
-  /// something came for the person: an errand there at once, unless one
-  /// a signal started there began within [signalQuiet], or a link is up
-  /// or being made, whose read is yet to come. Completes once the errand
-  /// is done, which the caller holds the phone awake for.
+  /// something came for the person: with no link up or being made, whose
+  /// read is yet to come, the search goes there ([Search.signal]).
+  /// Completes once the errand is done, which the caller holds the phone
+  /// awake for.
   Future<void> signalled(String device) async {
     final w = watched;
-    if (w == null || w.device != device || _signalled != null) return;
+    if (w == null || w.device != device) return;
     if (session.connected || connecting) return;
-    final last = _signalErrand;
-    if (last != null && last.node == w.name && mono() - last.at < signalQuiet) {
-      return;
-    }
-    session.note('Signal from ${w.name}');
-    _signalled = w.name;
-    try {
-      await roundNow();
-    } finally {
-      _signalled = null;
-    }
+    await search.signal(w.name);
   }
 
   /// The record of [guestNode], once an errand there has read it, for
@@ -1063,37 +822,12 @@ class Links extends ChangeNotifier {
     return r?.asGuest != null && r?.heard != null ? r : null;
   }
 
-  /// Since when the phone has looked without a wake, and the step of the
-  /// wait reached while no node is in use.
-  ({Duration from, int step})? _look;
-
   /// When Android should wake the phone for a round of the search
-  /// (`Mailbox.woken`), on [mono], while it scans with no link up: with no
-  /// standing link no node tells the phone of its mail, and with the
-  /// screen off the search's timers do not run. Every [FetchRules.settle],
-  /// the fetch rules' own step, while a public node is in use between
-  /// errands ([guestHere]), so that its inbox is read and a fetch due goes
-  /// within it; Android in Doze delivers an app's inexact alarm at most
-  /// once in each of its maintenance windows, minutes apart
-  /// (`bark-app/README.md`, "Notifications and the background link").
-  /// With none in use, by the steps of [FetchRules.retryWait], each wake
-  /// that finds none taking the next, as a phone out of reach would scan
-  /// for nothing.
-  Duration? lookAt() {
-    if (!lookingNow || session.connected) {
-      _look = null;
-      return null;
-    }
-    final t = mono();
-    final inUse = guestHere != null;
-    Duration wait(int step) =>
-        inUse ? FetchRules.settle : FetchRules.retryWait(step);
-    var l = _look ??= (from: t, step: 1);
-    if (l.from + wait(l.step) <= t) {
-      l = _look = (from: t, step: inUse ? 1 : l.step + 1);
-    }
-    return l.from + wait(l.step);
-  }
+  /// ([Search.lookAt]): while it scans with no link up.
+  Duration? lookAt() => search.lookAt(
+    scans: lookingNow && !session.connected,
+    inUse: guestHere != null,
+  );
 
   /// The person stops the search for the paired node, until they connect.
   Future<void> stopLooking() => session.file.setStopped(true);
