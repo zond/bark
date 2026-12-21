@@ -98,7 +98,7 @@ class Driver(unittest.TestCase):
             self.assertIsNone(checks.driver_fields(bad), bad)
 
     def test_the_fields_are_those_the_firmware_logs(self):
-        src = (HERE.parent / "src/node.rs").read_text()
+        src = (HERE.parent / "src/node/report.rs").read_text()
         fmt = re.search(r'"driver (events=.*?)",\s*s\.events', src, re.S).group(1)
         keys = re.findall(r"(\w+)=\{\}", fmt.replace("\\\n", ""))
         self.assertEqual(keys, checks.DRIVER_FIELDS)

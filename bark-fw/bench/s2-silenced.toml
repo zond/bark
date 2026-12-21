@@ -127,7 +127,7 @@ board = "${anchor.id}"
 do = "on"
 
 # Each text at its node's application, or given back to its sender with a
-# time to retry (bark-fw/src/node.rs, AppEvent::GivenBack).
+# time to retry (bark-fw/src/node/app.rs, AppEvent::GivenBack).
 [[pass]]
 any = [
   { board = "C", line = '^message id=${t1.id}$', after = "t1" },

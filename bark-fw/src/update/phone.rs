@@ -30,7 +30,7 @@ type Internal = crate::store::Part;
 /// The stager of the node build.
 type NodeStager = Stager<Internal, Internal, Dfu>;
 
-/// The power the node last saw, from its loop (`node.rs`).
+/// The power the node last saw, from its loop (`node/mod.rs`).
 static POWER: Mutex<CriticalSectionRawMutex, core::cell::Cell<Power>> =
     Mutex::new(core::cell::Cell::new(Power {
         external: false,
@@ -68,7 +68,7 @@ pub struct Asked {
 }
 
 /// The reboot a phone asked for, from its answer: the node's loop
-/// closes and reboots as for an image gathered over the mesh (`node.rs`,
+/// closes and reboots as for an image gathered over the mesh (`node/mod.rs`,
 /// spec "Phone link", Updates from the phone).
 static ASKED: Mutex<CriticalSectionRawMutex, core::cell::Cell<Option<Asked>>> =
     Mutex::new(core::cell::Cell::new(None));
@@ -88,7 +88,7 @@ pub fn reboot_asked() -> Option<Asked> {
 /// A phone's reboot was answered ([`Phone::reboot`]), before its link is
 /// ended: the node takes no link from now on, and its loop takes it from
 /// here. The close is asked of the core at once, which wakes the loop's
-/// step; the loop asks again if it did not go in (`node.rs`, `publish`).
+/// step; the loop asks again if it did not go in (`node/mod.rs`, `publish`).
 pub fn reboot_now(asked: Asked) {
     ASKED.lock(|a| a.set(Some(asked)));
     crate::ble::advertise_anew();

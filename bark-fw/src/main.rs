@@ -3,7 +3,7 @@
 //! Blinks the green LED at 1 Hz while on USB, logs over USB CDC-ACM,
 //! shows the node ID and the image on the e-paper (`display.rs`), powers
 //! up the SX1262 at bark's modulation and runs the protocol core on it
-//! (`node.rs`), a relay on USB and on battery what its motion and its
+//! (`node/`), a relay on USB and on battery what its motion and its
 //! battery make it (`power.rs`). Reads the battery
 //! (`bark_parts::battery`), runs the phone link (`ble/`) and the GPS
 //! (`gps.rs`); with the `bench` feature it takes the bench's commands
@@ -523,7 +523,7 @@ struct NodeRadio {
 /// The radio and the core on it: the radio up, the external flash found
 /// and in deep power-down (`ext_flash.rs`), the mailbox opened on it
 /// (`mailbox.rs`), the image confirmed, the phone link let start, and the
-/// driver's loop (`node.rs`).
+/// driver's loop (`node/mod.rs`).
 #[embassy_executor::task]
 async fn node_radio(n: NodeRadio) {
     let clock = clock::Clock;
