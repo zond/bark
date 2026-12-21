@@ -1433,6 +1433,11 @@ impl Node {
                 r.set_done();
             }
         }
+        if a.fresh && a.acts() && !self.sleepy() {
+            // A sleepy node's own message taken: a return of it needs the
+            // node's window, which its beats will give (spec "Heard table").
+            self.heard.own_taken(d.src_hop, d.sender_home, now);
+        }
         if a.copy {
             emit(Action::Trace(Trace::Copy {
                 msg_id: id,
@@ -2468,7 +2473,7 @@ impl Node {
     }
 
     /// Whether this node is the holder of `id`, a sleepy node with an
-    /// anchor that it hears beat: a return to it goes in its window
+    /// anchor in its heard table: a return to it waits here for it
     /// (spec "Return to parent"). Not if the neighbour table has it now as
     /// a relay or a node in anchorless mode, nor at a node that holds no
     /// mail, being sleepy or carried.

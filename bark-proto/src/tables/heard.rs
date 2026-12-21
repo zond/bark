@@ -1,5 +1,6 @@
 //! The heard table: the sleepy nodes a node has heard beat on its home
-//! channel, by ID, for delivery (spec "Heard table", "Delivery").
+//! channel, or whose own message it took, by ID, for delivery (spec
+//! "Heard table", "Delivery").
 
 use crate::event::MAX_FRAME;
 use crate::ids::NodeId;
@@ -165,13 +166,37 @@ impl<const N: usize> Heard<N> {
             n.mark(MISSED, false);
             return true;
         }
-        let new = HeardNode {
+        self.enter(HeardNode {
             id,
             home,
             last_heard: now,
             awake_until: awake,
             marks: 0,
-        };
+        })
+    }
+
+    /// This node took `id`'s own message, sent from its home channel
+    /// `home`, at `now`: it enters the table if it is not there, though
+    /// not listening until its next beat (spec "Heard table"). Returns
+    /// whether it is in the table.
+    pub fn own_taken(&mut self, id: NodeId, home: Channel, now: Instant) -> bool {
+        if self.get(id).is_some() {
+            self.sent(id, home, now);
+            return true;
+        }
+        self.enter(HeardNode {
+            id,
+            home,
+            last_heard: now,
+            awake_until: now,
+            marks: 0,
+        })
+    }
+
+    /// Put `new`, not in the table, in a free place, else in that of an
+    /// expired entry, else of the one heard longest ago.
+    fn enter(&mut self, new: HeardNode) -> bool {
+        let now = new.last_heard;
         if self.nodes.push(new).is_ok() {
             return true;
         }
@@ -346,6 +371,43 @@ mod tests {
         assert!(t.get(id(1)).is_none());
         t.sent(id(2), ch(5), at(1650));
         assert!(t.is_empty(), "DATA alone does not make a node sleepy");
+    }
+
+    /// A node whose own message is taken enters the table on the channel
+    /// its DATA names, not listening until its next beat, and is kept as
+    /// any entry; taken again, it is only renewed (spec "Heard table").
+    #[test]
+    fn an_own_message_taken_enters_a_node_not_listening() {
+        let mut t = Heard::<HEARD>::from_config(&Config::default());
+        assert!(t.own_taken(id(1), ch(5), at(10)));
+        let n = *t.get(id(1)).unwrap();
+        assert_eq!((n.home, n.last_heard, n.missed()), (ch(5), at(10), false));
+        assert!(!t.awake(id(1), at(10)), "sending is not listening");
+        assert_eq!(t.next_expiry(), Some(at(610)));
+        assert!(t.heard(id(1), ch(5), at(100)));
+        assert!(t.awake(id(1), at(100)));
+        assert!(t.own_taken(id(1), ch(6), at(101)));
+        let n = *t.get(id(1)).unwrap();
+        assert_eq!((n.home, n.last_heard), (ch(6), at(101)));
+        assert!(t.awake(id(1), at(101)), "its window goes on");
+        t.expire(at(700));
+        assert!(t.get(id(1)).is_some());
+        t.expire(at(701));
+        assert!(t.is_empty());
+    }
+
+    /// In a full table a node entered by its own message takes the place of
+    /// the one heard longest ago, as a newcomer by its beat does.
+    #[test]
+    fn an_own_message_taken_makes_way_in_a_full_table() {
+        let mut t = Heard::<HEARD>::from_config(&Config::default());
+        for i in 0..HEARD as u32 {
+            assert!(t.heard(id(i), ch(0), at(i as u64)));
+        }
+        assert!(t.own_taken(id(1000), ch(2), at(300)));
+        assert!(t.get(id(0)).is_none(), "the longest unheard went");
+        assert_eq!(t.get(id(1000)).map(|n| n.home), Some(ch(2)));
+        assert_eq!(t.len(), HEARD);
     }
 
     /// An ask is answered once, and only for a node in the table; a beat
