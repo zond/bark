@@ -114,10 +114,12 @@ it needs one, from a random seed kept in `--dir`.
   payload", says. The first message to a contact carries this person's
   card; once one of theirs has opened here, messages go boxed. A text too
   long for one message goes in parts, each asking to be told what became
-  of it, as the app's texts do. Each line names a message the node took;
-  one it gives back later, which did not leave, shows in `inbox`, with
-  why: `busy`, after the wait it gives; `no-neighbour`, the node heard
-  nobody. The tool sends none again by itself.
+  of it, as the app's texts do. While other phones hold the node's turn,
+  the tool asks for it again for about a minute, or as a guest until the
+  node ends its link, 30 s after it began. Each line names a message the
+  node took; one it gives back later, which did not leave, shows in
+  `inbox`, with why: `busy`, after the wait it gives; `no-neighbour`, the
+  node heard nobody. The tool sends none again by itself.
 - `inbox <id>`: reads every message waiting at the node, opens it, keeps
   what it says of its sender, and confirms it, as a paired phone does; as
   a guest, it first names the last message it kept from that node, and
@@ -173,9 +175,10 @@ fails exits non-zero and prints one line on stderr saying why.
 ## How it is built
 
 `src/link.rs` is what the tool needs of Bluetooth: scan, connect, pair,
-read, write and subscribe. `src/phone.rs` is what the tool does above it,
-the app's steps, and is tested against a fake node (`src/fake.rs`) built
-on `bark-link`'s codecs, as the firmware is. `src/bluez.rs` is the
+read, write and subscribe. Above it are the app's steps: `src/connect.rs`
+finds a node and sets a link up, and `src/phone.rs` uses the link. They
+are tested against a fake node (`src/fake.rs`) built on `bark-link`'s
+codecs, as the firmware is. `src/bluez.rs` is the
 transport: BlueZ, over the system D-Bus, with a D-Bus library written in
 Rust, so the build needs no system libraries.
 

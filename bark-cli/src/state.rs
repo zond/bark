@@ -20,9 +20,9 @@ use std::path::{Path, PathBuf};
 
 use bark_proto::NodeId;
 
+use crate::connect::Select;
 use crate::link::{id_of_name, id_text, Error, Result};
 use crate::person::{random, Contact, Me};
-use crate::phone::Select;
 
 /// The layout of file `name`; a later one counts on.
 fn layout(name: &str) -> u32 {

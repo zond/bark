@@ -9,8 +9,9 @@ use bark_link::update::{Command, Piece, Progress, Refusal, State as UpdateState}
 use bark_link::Clock;
 use sha2::{Digest, Sha256};
 
+use crate::connect::{self, Select};
 use crate::link::{id_text, Char, Error, Link, Result, Transport};
-use crate::phone::{self, Select};
+use crate::phone;
 use crate::state::State;
 
 /// Pieces written between two reads of Update: the node's host queues 8
@@ -64,12 +65,13 @@ impl Image {
     }
 }
 
-/// Why the node refused, for the person; the app's words.
+/// Why the node refused, for the person; the app's words. Busy is told by
+/// [`busy`], from what else the node holds.
 fn why(r: Option<Refusal>) -> &'static str {
     match r {
         Some(Refusal::Header) => "the file is not firmware this node reads",
         Some(Refusal::Version) => "the firmware is not newer than the version the node runs",
-        Some(Refusal::Busy) => "the node holds checked new firmware already: reboot it first",
+        Some(Refusal::Busy) => "the node is busy with other new firmware just now: try again later",
         Some(Refusal::Incomplete) => "the node does not hold every byte of the firmware",
         Some(Refusal::Hash) => "the bytes the node holds are not the firmware's; send it again",
         Some(Refusal::Battery) => {
@@ -88,6 +90,28 @@ fn progress<L: Link>(l: &mut L) -> Result<Progress> {
         .map_err(|_| Error::Other("the node's Update value is malformed".into()))
 }
 
+/// A refusal busy, told by what holds the node's place for an image
+/// (spec "Updates from the phone"): an image committed and waiting for a
+/// reboot, which an update with that image ends, as it finds the image
+/// held and reboots; one from the mesh about to be installed, as Status's
+/// `installing` says; else one from the mesh being checked, or one just
+/// installed and not yet kept, which pass by themselves.
+fn busy<L: Link>(l: &mut L, p: &Progress) -> String {
+    if p.state == UpdateState::Committed {
+        return format!(
+            "the node waits to reboot into version {}, committed before: update it with that image first",
+            p.version
+        );
+    }
+    match phone::status(l) {
+        Ok(s) if s.installing != 0 => {
+            "the node is about to install new firmware from the mesh: try again once it is back"
+                .into()
+        }
+        _ => why(Some(Refusal::Busy)).into(),
+    }
+}
+
 /// Writes a begin, a commit or a reboot; a refusal, 0x81, says why from
 /// Update.
 fn command<L: Link>(l: &mut L, c: Command) -> Result<()> {
@@ -95,10 +119,27 @@ fn command<L: Link>(l: &mut L, c: Command) -> Result<()> {
     let len = c.encode(&mut b);
     match l.write(Char::Update, &b[..len]) {
         Err(Error::Att(bark_link::att::REFUSED)) => {
-            let r = progress(l).ok().and_then(|p| p.refused);
-            Err(Error::Other(format!("the node refused: {}", why(r))))
+            let why = match progress(l) {
+                Ok(p) if p.refused == Some(Refusal::Busy) => busy(l, &p),
+                p => why(p.ok().and_then(|p| p.refused)).into(),
+            };
+            Err(Error::Other(format!("the node refused: {why}")))
         }
         r => r,
+    }
+}
+
+/// Why the node no longer takes the image the tool was sending, from
+/// Update read after a piece (spec "Updates from the phone"): a flash that
+/// failed under a piece, which forgets the image, or another phone's
+/// begin taken in its place. The tool does not begin again by itself.
+fn gone(p: &Progress) -> &'static str {
+    match (p.state, p.refused) {
+        (UpdateState::Idle, Some(Refusal::Flash)) => {
+            "the node's flash memory failed, and it dropped the firmware: try again; if it fails again, its flash is faulty"
+        }
+        (UpdateState::Idle, _) => "the node dropped the firmware: try again",
+        _ => "another phone began updating the node with other firmware: let it finish, then try again",
     }
 }
 
@@ -114,7 +155,7 @@ pub fn update<T: Transport>(
     clock: Clock,
     say: &mut dyn FnMut(String),
 ) -> Result<()> {
-    let (n, mut l) = phone::paired_link(t, state, sel, clock)?;
+    let (n, mut l) = connect::paired_link(t, state, sel, clock)?;
     let version = image.fields.version;
     if version <= n.image {
         return Err(Error::Other(format!(
@@ -176,12 +217,7 @@ pub fn update<T: Transport>(
             say(format!("committed version {version}: the node checked it"));
         }
         (true, UpdateState::Committed) => say(format!("version {version} is committed already")),
-        _ => {
-            return Err(Error::Other(format!(
-                "the node lost the image: {}",
-                why(p.refused)
-            )))
-        }
+        _ => return Err(Error::Other(gone(&p).into())),
     }
     match command(&mut l, Command::Reboot) {
         Ok(()) => {}
@@ -204,8 +240,8 @@ pub fn update<T: Transport>(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::connect::SCAN_TIME;
     use crate::fake::{FakeNode, FakeRadio};
-    use crate::phone::SCAN_TIME;
     use bark_proto::NodeId;
 
     const CLOCK: Clock = Clock {
@@ -229,7 +265,7 @@ mod tests {
     fn paired() -> (FakeRadio, State) {
         let mut radio = FakeRadio::new(vec![FakeNode::new(NodeId::from_u64(0x3112)).image(46)]);
         let mut state = State::in_memory();
-        phone::pair(
+        connect::pair(
             &mut radio,
             &mut state,
             &"3112".parse().unwrap(),
@@ -283,6 +319,55 @@ mod tests {
         let e = run(&mut radio, &mut state, &image).unwrap_err();
         assert!(e.to_string().contains("only a newer one"), "{e}");
         assert_eq!(radio.nodes[0].borrow().update.state, UpdateState::Idle);
+    }
+
+    /// A begin refused busy says what holds the node's place: an image
+    /// committed, one from the mesh about to be installed, or else.
+    #[test]
+    fn a_busy_node_says_what_it_is_busy_with() {
+        let (mut radio, mut state) = paired();
+        let image = Image::parse(&file(47, 1_000)).unwrap();
+        radio.nodes[0].borrow_mut().update = Progress {
+            state: UpdateState::Committed,
+            refused: None,
+            held: 1_000,
+            version: 48,
+            hash: [9; 32],
+        };
+        let e = run(&mut radio, &mut state, &image).unwrap_err();
+        assert!(e.to_string().contains("into version 48"), "{e}");
+        {
+            let mut n = radio.nodes[0].borrow_mut();
+            n.update = Progress::IDLE;
+            n.status.installing = 50;
+        }
+        let e = run(&mut radio, &mut state, &image).unwrap_err();
+        assert!(e.to_string().contains("from the mesh"), "{e}");
+    }
+
+    /// An image the node no longer takes says why: a flash that failed, or
+    /// another phone's begin.
+    #[test]
+    fn an_image_dropped_midway_says_why() {
+        let (mut radio, mut state) = paired();
+        let image = Image::parse(&file(47, 5_000)).unwrap();
+        let failed = Progress {
+            refused: Some(Refusal::Flash),
+            ..Progress::IDLE
+        };
+        radio.nodes[0].borrow_mut().interrupt = Some((3, failed));
+        let e = run(&mut radio, &mut state, &image).unwrap_err();
+        assert!(e.to_string().contains("flash memory failed"), "{e}");
+        let other = Progress {
+            state: UpdateState::Receiving,
+            refused: None,
+            held: 0,
+            version: 48,
+            hash: [9; 32],
+        };
+        radio.nodes[0].borrow_mut().interrupt = Some((3, other));
+        let e = run(&mut radio, &mut state, &image).unwrap_err();
+        assert!(e.to_string().contains("another phone"), "{e}");
     }
 
     #[test]

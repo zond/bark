@@ -251,11 +251,30 @@ pub trait Link {
     fn write_command(&mut self, c: Char, value: &[u8]) -> Result<()>;
     /// Subscribes to the characteristic's notifications.
     fn subscribe(&mut self, c: Char) -> Result<()>;
-    /// The next value notified within `wait`, if any.
+    /// The next value notified within `wait`, if any, of those the node
+    /// sent after the answer to the link's last request: a value from
+    /// before, which the transport may still hold, says nothing of what
+    /// that request changed.
     fn notified(&mut self, wait: Duration) -> Result<Option<(Char, Vec<u8>)>>;
     /// Pairs over this link by passkey entry: the node shows the code and
     /// this side types it (spec "Phone link", Pairing). `code` is the
     /// code, or none to ask the person for it.
     fn pair(&mut self, code: Option<u32>) -> Result<()>;
     fn disconnect(self) -> Result<()>;
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use bark_link::att;
+
+    /// An ATT error is told in plain words, its code beside them.
+    #[test]
+    fn an_att_error_says_what_it_means() {
+        assert_eq!(
+            Error::Att(att::NO_AIRTIME).to_string(),
+            "the node has no airtime for it now; it refills within a minute (ATT error 0x83)"
+        );
+        assert!(Error::Att(att::UNLIKELY).to_string().contains("in time"));
+    }
 }

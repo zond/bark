@@ -5,9 +5,10 @@ use std::process::ExitCode;
 use std::time::{Duration, SystemTime};
 
 use bark_cli::bluez::Bluez;
+use bark_cli::connect::{self, Select};
 use bark_cli::link::{Error, Link, Result, Transport};
 use bark_cli::messages;
-use bark_cli::phone::{self, Change, Select};
+use bark_cli::phone::{self, Change};
 use bark_cli::show;
 use bark_cli::state::{self, State};
 use bark_link::phones::Parts;
@@ -30,7 +31,7 @@ struct Args {
     #[arg(long, global = true)]
     adapter: Option<String>,
     /// Seconds to listen for nodes at most.
-    #[arg(long, global = true, default_value_t = phone::SCAN_TIME.as_secs_f64())]
+    #[arg(long, global = true, default_value_t = connect::SCAN_TIME.as_secs_f64())]
     scan_time: f64,
     /// The directory of the tool's own state: the nodes it is paired with.
     #[arg(long, global = true)]
@@ -212,17 +213,17 @@ fn run(args: Args) -> Result<Vec<String>> {
             what: ContactDo::Add { card, name },
         } => messages::add_contact(state, &card, name)?,
         Command::Contacts => messages::contacts(state),
-        Command::Scan => phone::scan(&mut radio()?, time)?
+        Command::Scan => connect::scan(&mut radio()?, time)?
             .iter()
             .map(show::found)
             .collect(),
         Command::Node { node } => {
-            let (n, l) = phone::connect(&mut radio()?, state, &node, time, now())?;
+            let (n, l) = connect::connect(&mut radio()?, state, &node, time, now())?;
             let _ = l.disconnect();
             show::node(&n)
         }
         Command::Status { node } => {
-            let (_, mut l) = phone::connect(&mut radio()?, state, &node, time, now())?;
+            let (_, mut l) = connect::connect(&mut radio()?, state, &node, time, now())?;
             let s = phone::status(&mut l);
             let _ = l.disconnect();
             show::status(&s?)
@@ -264,13 +265,13 @@ fn run(args: Args) -> Result<Vec<String>> {
             messages::home(&mut radio()?, state, &node, matches!(set, OnOff::On), now())?
         }
         Command::Pair { node, code } => {
-            let n = phone::pair(&mut radio()?, state, &node, time, code, now())?;
+            let n = connect::pair(&mut radio()?, state, &node, time, code, now())?;
             let mut lines = vec![format!("paired {}", bark_cli::link::id_text(n.id))];
             lines.extend(show::node(&n));
             lines
         }
         Command::Unpair { node } => {
-            let id = phone::unpair(&mut radio()?, state, &node, now())?;
+            let id = connect::unpair(&mut radio()?, state, &node, now())?;
             vec![format!("unpaired {}", bark_cli::link::id_text(id))]
         }
         Command::Neighbours { node } => paired(&mut radio()?, state, &node, |l| {
@@ -334,7 +335,7 @@ fn paired<T: Transport>(
     node: &Select,
     f: impl FnOnce(&mut T::Link) -> Result<Vec<String>>,
 ) -> Result<Vec<String>> {
-    let (_, mut l) = phone::paired_link(radio, state, node, now())?;
+    let (_, mut l) = connect::paired_link(radio, state, node, now())?;
     let lines = f(&mut l);
     let _ = l.disconnect();
     lines
