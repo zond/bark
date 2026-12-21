@@ -8,8 +8,8 @@ use std::time::Duration;
 use bark_app_layer::Address;
 use bark_link::neighbours::{self, Header, Neighbour};
 use bark_link::phones::{self, Parts, PhonesWrite, RECORDS};
-use bark_link::Why;
 use bark_link::{att, Answer, Ask, MapPoint, Node, NodeTime, Public, PublicWrite, Status};
+use bark_link::{GivenBack, Why};
 use bark_proto::{NodeId, Position, WireId};
 
 use crate::connect::{here, Select};
@@ -266,17 +266,33 @@ pub fn change<L: Link>(
 /// 8 × 1.58 s (spec "Sending").
 const READY_WAIT: Duration = Duration::from_millis(12_640);
 
-/// Asks for the turn before the tool gives up: a choice, about a minute
-/// of [`READY_WAIT`]s, as a person at a terminal waits; the app, which
-/// holds a queue, waits for as long as its link lasts.
+/// Asks for the turn before a paired phone gives up: a choice, about a
+/// minute of [`READY_WAIT`]s, as a person at a terminal waits; the app,
+/// which holds a queue, waits for as long as its link lasts.
 const SEND_ASKS: usize = 5;
+
+/// How long a guest's link lasts: the node ends a link that is neither
+/// paired nor pairing 30 s after it began, the ATT transaction's timeout
+/// (spec "Phone link", Pairing, Links; "Public nodes").
+const GUEST_LINK: Duration = Duration::from_secs(30);
+
+/// Asks for the turn a guest makes: those that begin within its link, one
+/// each [`READY_WAIT`], three. The link ends in the last one's wait; a
+/// guest cannot wait longer.
+const GUEST_ASKS: usize = GUEST_LINK.as_millis().div_ceil(READY_WAIT.as_millis()) as usize;
 
 /// Hands the node a message for `dst` (spec "Sending"), its notify bit
 /// `notify`: written while the node takes one; answered not ready,
 /// the tool waits for ready, which Status notifies, and asks again if it
-/// has not come within [`READY_WAIT`]. Its ID, by which a message given
-/// back and a notice are named.
-pub fn send<L: Link>(l: &mut L, dst: Address, payload: &[u8], notify: bool) -> Result<WireId> {
+/// has not come within [`READY_WAIT`], as long as the link lasts for a
+/// `guest`. Its ID, by which a message given back and a notice are named.
+pub fn send<L: Link>(
+    l: &mut L,
+    dst: Address,
+    payload: &[u8],
+    notify: bool,
+    guest: bool,
+) -> Result<WireId> {
     let s = bark_link::Send {
         notify,
         dst_pos: dst.position,
@@ -285,33 +301,80 @@ pub fn send<L: Link>(l: &mut L, dst: Address, payload: &[u8], notify: bool) -> R
     };
     let mut b = [0; bark_link::Send::MAX_LEN];
     let len = s.encode(&mut b);
+    // A guest's link ends before its last ask's wait, and Status and Given
+    // back can no longer be read: what they said after the first answer
+    // not ready, Status as notified since, tells why then.
+    let mut known = None;
+    match ask_turn(l, &b[..len], guest, &mut known) {
+        Ok(true) => Ok(s.msg_id()),
+        Ok(false) => {
+            let (s, g) = (status(l).ok(), given_back(l).ok().flatten());
+            Err(Error::Other(format!(
+                "the node took no message: {}; try again",
+                why_not(s, g)
+            )))
+        }
+        Err(Error::Ended) if guest => Err(Error::Other(format!(
+            "the node ended this guest's link, {} s after it began, before it took the message{}; try again",
+            GUEST_LINK.as_secs(),
+            known.map_or(String::new(), |(s, g)| format!(": {}", why_not(s, g)))
+        ))),
+        Err(e) => Err(e),
+    }
+}
+
+/// Writes Send, the message `v`, and asks again while the node answers
+/// not ready, [`SEND_ASKS`] times, or a guest's [`GUEST_ASKS`]: whether
+/// the node took it. For a guest, `known` is what Status and Given back
+/// said after the first answer not ready.
+fn ask_turn<L: Link>(
+    l: &mut L,
+    v: &[u8],
+    guest: bool,
+    known: &mut Option<(Option<Status>, Option<GivenBack>)>,
+) -> Result<bool> {
     l.subscribe(Char::Status)?;
-    for _ in 0..SEND_ASKS {
-        match l.write(Char::Send, &b[..len]) {
-            Ok(()) => return Ok(s.msg_id()),
+    for _ in 0..if guest { GUEST_ASKS } else { SEND_ASKS } {
+        match l.write(Char::Send, v) {
+            Ok(()) => return Ok(true),
             Err(Error::Att(bark_link::att::NOT_READY)) => {}
             Err(e) => return Err(e),
+        }
+        if guest && known.is_none() {
+            let g = given_back(l)?;
+            let s = status(l)?;
+            *known = Some((Some(s), g));
+            // Ready notified before the read was answered is in the value
+            // read, and is not notified again.
+            if s.ready {
+                continue;
+            }
         }
         let until = std::time::Instant::now() + READY_WAIT;
         loop {
             let left = until.saturating_duration_since(std::time::Instant::now());
-            match l.notified(left)? {
+            let s = match l.notified(left)? {
                 None => break,
-                Some((Char::Status, v)) if Status::decode(&v).is_ok_and(|s| s.ready) => break,
-                Some(_) => {}
+                Some((Char::Status, v)) => Status::decode(&v),
+                Some(_) => continue,
+            };
+            let Ok(s) = s else { continue };
+            if s.ready {
+                break;
+            }
+            if let Some(k) = known {
+                k.0 = Some(s);
             }
         }
     }
-    Err(not_taken(l))
+    Ok(false)
 }
 
-/// Why the node took no message in [`SEND_ASKS`] asks, as Status and Given
-/// back tell it (spec "Sending"): no place and no anchor, a busy wait, no
-/// neighbour; else other phones held its turn.
-fn not_taken<L: Link>(l: &mut L) -> Error {
-    let s = status(l).ok();
-    let g = given_back(l).ok().flatten();
-    let why = if s.is_some_and(|s| s.address.is_none() && (!s.sleepy || s.anchorless)) {
+/// Why the node takes no message, as Status and Given back tell it (spec
+/// "Sending"): no place and no anchor, a busy wait, no neighbour; else
+/// other phones hold its turn.
+fn why_not(s: Option<Status>, g: Option<GivenBack>) -> String {
+    if s.is_some_and(|s| s.address.is_none() && (!s.sleepy || s.anchorless)) {
         "it has no place yet, and takes none until it has one".to_string()
     } else if let Some(g) = g.filter(|g| g.why == Why::Busy && g.wait_s > 0) {
         format!("it waits out a busy channel, {} s more", g.wait_s)
@@ -319,13 +382,12 @@ fn not_taken<L: Link>(l: &mut L) -> Error {
         "it hears no neighbour".to_string()
     } else {
         "other phones hold its turn".to_string()
-    };
-    Error::Other(format!("the node took no message: {why}; try again"))
+    }
 }
 
 /// The message the node gave back to this phone, if any (spec "Sending",
 /// Given back).
-pub fn given_back<L: Link>(l: &mut L) -> Result<Option<bark_link::GivenBack>> {
+pub fn given_back<L: Link>(l: &mut L) -> Result<Option<GivenBack>> {
     bark_link::GivenBack::decode(&l.read(Char::GivenBack)?)
         .map_err(|_| Error::Other("the node's Given back value is malformed".into()))
 }
@@ -531,12 +593,30 @@ mod tests {
             position: Position::from_degrees(50.4, 30.6),
             node: id(3),
         };
-        let e = send(&mut l, dst, &[0x20, 0], true).unwrap_err();
+        let e = send(&mut l, dst, &[0x20, 0], true, false).unwrap_err();
         assert!(e.to_string().contains("other phones hold its turn"), "{e}");
         // Every ask waited for its whole time, less what the computer's
         // clock ran between.
         let waited = READY_WAIT * SEND_ASKS as u32;
         assert!(waited - radio.clock.get() < Duration::from_millis(100));
+    }
+
+    /// A guest asks for the turn while its link lasts, three times, the
+    /// last cut by the link's end, which it tells as that.
+    #[test]
+    fn a_guest_waits_for_the_turn_while_its_link_lasts() {
+        assert_eq!(GUEST_ASKS, 3);
+        let mut radio = FakeRadio::new(vec![FakeNode::new(id(1))]);
+        radio.nodes[0].borrow_mut().takes = Some(0);
+        let mut l = crate::connect::guest(&mut radio, &sel("1"), SCAN_TIME).unwrap();
+        crate::connect::attach_guest(&mut l, &mut State::in_memory(), 0).unwrap();
+        let dst = Address {
+            position: Position::from_degrees(50.4, 30.6),
+            node: id(3),
+        };
+        let e = send(&mut l, dst, &[0x20, 0], true, true).unwrap_err();
+        assert!(e.to_string().contains("ended this guest's link"), "{e}");
+        assert_eq!(radio.clock.get(), GUEST_LINK);
     }
 
     #[test]

@@ -452,9 +452,11 @@ impl Transport for FakeRadio {
             ended: ending,
             subscribed: HashSet::new(),
             queue: VecDeque::new(),
+            began: self.clock.get(),
             clock: self.clock.clone(),
             neighbours_from: 0,
             phones_from: 0,
+            ready: false,
             tag: None,
             place: 0,
         })
@@ -500,8 +502,12 @@ pub struct FakeLink {
     /// ([`Link::notified`]).
     queue: VecDeque<(Char, Vec<u8>)>,
     clock: Rc<Cell<Duration>>,
+    /// The radio's clock as the link began.
+    began: Duration,
     neighbours_from: u8,
     phones_from: u8,
+    /// The turn is this link's: Status's ready, as this link reads it.
+    ready: bool,
     /// The recipient tag the link wrote.
     tag: Option<u8>,
     /// A guest's place on this link: the last of its items it
@@ -550,8 +556,14 @@ impl FakeLink {
         self.allowed(c)
     }
 
+    /// When the node ends the link if it is not paired: 30 s after it
+    /// began (spec "Phone link", Pairing, Links).
+    fn end(&self) -> Option<Duration> {
+        (!self.paired).then_some(self.began + Duration::from_secs(30))
+    }
+
     fn allowed(&self, c: Char) -> Result<()> {
-        if self.ended {
+        if self.ended || self.end().is_some_and(|end| self.clock.get() >= end) {
             return Err(Error::Ended);
         }
         if self.paired || self.node.borrow().open(c) {
@@ -580,11 +592,13 @@ impl Link for FakeLink {
             // are the paired phone's; 0 on a guest's link.
             Char::Status => Ok(match self.record(&n) {
                 Some(_) => Status {
+                    ready: self.ready,
                     inbox: self.ours(&n).count().min(255) as u8,
                     phones: n.phones.listed(),
                     ..n.status
                 },
                 None => Status {
+                    ready: self.ready,
                     inbox: 0,
                     phones: 0,
                     ..n.status
@@ -810,8 +824,13 @@ impl Link for FakeLink {
             }
             Char::Send => {
                 taken(Send::decode(v))?;
+                // The turn, ready, is this link's until the node takes its
+                // message (spec "Sending", Turns).
                 if n.busy > 0 {
+                    // Another phone has the turn, which comes to this one
+                    // after the answer.
                     n.busy -= 1;
+                    self.ready = true;
                     if self.subscribed.contains(&Char::Status) {
                         let ready = Status {
                             ready: true,
@@ -823,8 +842,10 @@ impl Link for FakeLink {
                     return Err(Error::Att(bark_link::att::NOT_READY));
                 }
                 if n.takes.is_some_and(|t| n.sent.len() >= t) {
+                    self.ready = false;
                     return Err(Error::Att(bark_link::att::NOT_READY));
                 }
+                self.ready = false;
                 n.sent.push(v.to_vec());
                 // What it gave back before with this sender is over (spec
                 // "Sending", Given back).
@@ -950,7 +971,13 @@ impl Link for FakeLink {
         }
         let v = self.queue.pop_front();
         if v.is_none() {
-            self.clock.set(self.clock.get() + wait);
+            let until = self.clock.get() + wait;
+            if let Some(end) = self.end().filter(|&end| until >= end) {
+                self.clock.set(self.clock.get().max(end));
+                self.ended = true;
+                return Err(Error::Ended);
+            }
+            self.clock.set(until);
         }
         Ok(v)
     }

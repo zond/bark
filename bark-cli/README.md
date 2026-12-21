@@ -114,10 +114,12 @@ it needs one, from a random seed kept in `--dir`.
   payload", says. The first message to a contact carries this person's
   card; once one of theirs has opened here, messages go boxed. A text too
   long for one message goes in parts, each asking to be told what became
-  of it, as the app's texts do. Each line names a message the node took;
-  one it gives back later, which did not leave, shows in `inbox`, with
-  why: `busy`, after the wait it gives; `no-neighbour`, the node heard
-  nobody. The tool sends none again by itself.
+  of it, as the app's texts do. While other phones hold the node's turn,
+  the tool asks for it again for about a minute, or as a guest until the
+  node ends its link, 30 s after it began. Each line names a message the
+  node took; one it gives back later, which did not leave, shows in
+  `inbox`, with why: `busy`, after the wait it gives; `no-neighbour`, the
+  node heard nobody. The tool sends none again by itself.
 - `inbox <id>`: reads every message waiting at the node, opens it, keeps
   what it says of its sender, and confirms it, as a paired phone does; as
   a guest, it first names the last message it kept from that node, and

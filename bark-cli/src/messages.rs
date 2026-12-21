@@ -81,7 +81,7 @@ pub fn send<T: Transport>(
     // before the node takes a message, so that no `sent` is used twice.
     state.save()?;
     for (k, (payload, sent)) in sealed.iter().enumerate() {
-        let id = phone::send(&mut l, dst, payload, true).map_err(|e| match k {
+        let id = phone::send(&mut l, dst, payload, true, !owned).map_err(|e| match k {
             0 => e,
             _ => Error::Other(format!(
                 "part {} of {} not sent ({e}); those above went, and sending the text again sends them again",
@@ -451,6 +451,8 @@ mod tests {
         )
         .unwrap();
         assert_eq!(radio.nodes[0].borrow().sent.len(), 1);
+        // Ready came as the guest read why: it asked again at once.
+        assert_eq!(radio.clock.get(), Duration::ZERO);
     }
 
     /// A part the node does not take is told, and the parts before it,
