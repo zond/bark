@@ -110,6 +110,7 @@ class AppModel {
     messenger = Messenger(sodium, me, contacts, session, now);
     // First of the session's listeners, so that the card's node is kept
     // before anything else hears of the link.
+    session.addListener(_nodeAddress);
     mailbox = Mailbox(
       sodium: sodium,
       session: session,
@@ -173,6 +174,38 @@ class AppModel {
       ),
       apks: ApkDir(),
     );
+  }
+
+  /// Keeps the node's address for the card, and the home's: none while
+  /// the node's Status says it has none (spec "Phone link", The payload).
+  void _nodeAddress() {
+    if (!session.connected) {
+      // The link ended: the card says when it was last up.
+      if (me.linked) unawaited(me.unlinked());
+      return;
+    }
+    if (session.status == null) return;
+    final a = session.address;
+    if (a == null) {
+      if (!me.linked || me.nodeAddress != null) {
+        unawaited(me.setNodeAddress(null));
+      }
+      return;
+    }
+    if (!me.linked || a.toString() != me.nodeAddress?.toString()) {
+      unawaited(me.setNodeAddress(a));
+    }
+    // The home is the node, not the spot: a fixed, awake node's address is
+    // its stored place, which moves only at boot or when it turns fixed,
+    // and the card and texts to the old one would miss it. A carried
+    // node's address is its live fix, which moves every second, and would
+    // change the card as often; a sleepy node's is its anchor's, which
+    // changes as it picks anchors. The changed card waits for the person to
+    // send it.
+    final s = session.status, n = session.node;
+    if (s == null || s.carried || s.sleepy) return;
+    final atHome = n != null && messenger.isHome(n.id);
+    if (atHome && a.toString() != me.home.toString()) unawaited(me.setHome(a));
   }
 
   /// The check for a release, due a day after the last.
@@ -433,6 +466,7 @@ class AppModel {
 
   void dispose() {
     _releaseCheck?.cancel();
+    session.removeListener(_nodeAddress);
     for (final n in [session, me, installs, links]) {
       n.removeListener(_link);
     }
