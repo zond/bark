@@ -3,8 +3,7 @@
 
 use bark_proto::WireId;
 
-use super::store::{ARRIVAL_OPS, MARK_AT};
-use super::{Mailbox, Ring, PEOPLE};
+use super::{Mailbox, Ring, PEOPLE, SLOTS_PER_PAGE};
 use crate::MAX_PAYLOAD;
 
 /// Slots of the index a step of a search or a confirmation looks
@@ -107,7 +106,7 @@ impl<R: Ring> Mailbox<R> {
     /// none while one is still to count, or while a page is read again
     /// from the flash.
     pub fn counts(&self) -> Option<[u32; PEOPLE]> {
-        if self.relearning.is_some() {
+        if self.store.relearning() {
             return None;
         }
         let stale = (0..PEOPLE).find(|&i| {
@@ -120,6 +119,24 @@ impl<R: Ring> Mailbox<R> {
         Some(core::array::from_fn(|i| self.unread_count(i)))
     }
 
+    /// The items of the page whose first slot `s` item `n` is to take,
+    /// a lap before, leave each person's count.
+    pub(super) fn uncount_page(&self, n: u32, s: u32) {
+        for (p, u) in self.people.iter().zip(&self.unread) {
+            let (Some(p), Some(mut c)) = (p, u.get()) else {
+                continue;
+            };
+            for k in 0..SLOTS_PER_PAGE {
+                let gone = (n + k).checked_sub(self.store.slots()).filter(|&m| m >= 1);
+                let counted = gone.is_some_and(|m| m > p.read && m <= c.upto);
+                if counted && p.tag.is_some() && self.store.tag(s + k) == p.tag {
+                    c.count -= 1;
+                }
+            }
+            u.set(Some(c));
+        }
+    }
+
     /// Person `i`'s items their phone has not confirmed, counted again from
     /// the index if their record changed ([`Mailbox::counts`] for the
     /// node's loop).
@@ -127,7 +144,7 @@ impl<R: Ring> Mailbox<R> {
         let Some((p, tag)) = self.people[i].and_then(|p| Some((p, p.tag?))) else {
             return 0;
         };
-        let shown = self.shown();
+        let shown = self.store.shown();
         let mut u = self.unread[i].get().unwrap_or(Unread {
             count: 0,
             upto: p.read,
@@ -143,8 +160,8 @@ impl<R: Ring> Mailbox<R> {
     /// from the index.
     fn count_tagged(&self, tag: u8, from: u32, to: u32) -> u32 {
         let mut c = 0;
-        self.each_slot(from, to, |_, s| {
-            c += u32::from(self.index.tag(s) == Some(tag));
+        self.store.each_slot(from, to, |_, s| {
+            c += u32::from(self.store.tag(s) == Some(tag));
             false
         });
         c
@@ -168,10 +185,12 @@ impl<R: Ring> Mailbox<R> {
     /// that nothing between the look and the read can take it. A message
     /// stored twice is found at the older.
     pub fn search(&self, s: &mut Search, out: &mut [u8; MAX_PAYLOAD]) -> Step<Option<Found>> {
-        let shown = self.shown();
-        let from = s.next.max(self.lowest());
+        let shown = self.store.shown();
+        let from = s.next.max(self.store.lowest());
         let to = shown.min(from.saturating_add(LOOK - 1));
-        let next = self.each_slot(from, to, |_, slot| self.index.tag(slot) == Some(s.tag));
+        let next = self
+            .store
+            .each_slot(from, to, |_, slot| self.store.tag(slot) == Some(s.tag));
         let Some(n) = next else {
             s.next = to.saturating_add(1);
             return match to >= shown {
@@ -180,7 +199,7 @@ impl<R: Ring> Mailbox<R> {
             };
         };
         s.next = n + 1;
-        if s.id.is_some_and(|id| self.id_of(n) != id) {
+        if s.id.is_some_and(|id| self.store.id_of(n) != id) {
             return Step::Going;
         }
         match self.message(n, out) {
@@ -200,13 +219,13 @@ impl<R: Ring> Mailbox<R> {
     pub fn confirming(&self, s: &Search, n: u32) -> Option<Confirming> {
         let (i, number) = s.person?;
         let p = self.people[i].filter(|p| p.number == number)?;
-        (n > p.read && n <= self.shown()).then_some(Confirming {
+        (n > p.read && n <= self.store.shown()).then_some(Confirming {
             person: i,
             number,
             next: p.read + 1,
             upto: n,
             queued: None,
-            failures: self.mark_failures,
+            failures: self.store.mark_failures(),
         })
     }
 
@@ -221,33 +240,32 @@ impl<R: Ring> Mailbox<R> {
         };
         let bit = 1 << c.person;
         // A bit from before the record was made is another's.
-        let from = c.next.max(p.from + 1).max(self.lowest());
+        let from = c.next.max(p.from + 1).max(self.store.lowest());
         let to = c.upto.min(from.saturating_add(LOOK - 1));
-        let next = self.each_slot(from, to, |_, s| {
-            self.index.held(s) && self.index.mark[s as usize] & bit != 0
+        let next = self.store.each_slot(from, to, |_, s| {
+            self.store.held(s) && self.store.mark(s) & bit != 0
         });
         let Some(n) = next else {
             c.next = to.saturating_add(1);
             if to < c.upto {
                 return Step::Going;
             }
-            if c.queued.is_some_and(|s| self.ring.pending(s, MARK_AT)) {
+            if c.queued.is_some_and(|s| self.store.mark_pending(s)) {
                 return Step::Waiting;
             }
             // A mark the flash did not take is set again in the index.
-            if c.failures != self.mark_failures {
-                c.failures = self.mark_failures;
+            if c.failures != self.store.mark_failures() {
+                c.failures = self.store.mark_failures();
                 c.next = p.read + 1;
                 return Step::Going;
             }
             return Step::Done(());
         };
-        if self.ring.free() <= ARRIVAL_OPS {
+        if !self.store.room_for_mark() {
             return Step::Waiting;
         }
-        let s = self.slot_of(n);
-        self.ring.clear(s, MARK_AT, bit);
-        self.index.mark[s as usize] &= !bit;
+        let s = self.store.slot_of(n);
+        self.store.clear_mark(s, bit);
         c.queued = Some(s);
         c.next = n + 1;
         Step::Going
@@ -257,8 +275,8 @@ impl<R: Ring> Mailbox<R> {
     /// their bits of them cleared ([`Mailbox::clear`]): their last
     /// confirmed moves to it, for their record to keep. Whether it moved.
     pub fn confirm_read(&mut self, c: Confirming) -> bool {
-        let queued = c.queued.is_some_and(|s| self.ring.pending(s, MARK_AT));
-        if c.next <= c.upto || queued || c.failures != self.mark_failures {
+        let queued = c.queued.is_some_and(|s| self.store.mark_pending(s));
+        if c.next <= c.upto || queued || c.failures != self.store.mark_failures() {
             return false;
         }
         let Some(p) = self.people[c.person].filter(|p| p.number == c.number && p.read < c.upto)

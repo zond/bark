@@ -3,7 +3,7 @@
 
 use bark_proto::MsgId;
 
-use super::store::{Index, NUMBER_LEN};
+use super::store::NUMBER_LEN;
 use super::{Arrival, Mailbox, Person, Ring, PEOPLE};
 use crate::command::{Code, Outcome, Summary};
 use crate::keys::KEY_LEN;
@@ -195,11 +195,11 @@ impl<R: Ring> Mailbox<R> {
         let Some(p) = self.people[i] else {
             return false;
         };
-        if n <= p.from || n < self.lowest() || n > self.newest {
+        if n <= p.from || n < self.store.lowest() || n > self.store.newest() {
             return false;
         }
-        let s = self.slot_of(n);
-        self.index.mark[s as usize] & (1 << i) != 0 && p.tag.is_some() && self.index.tag(s) == p.tag
+        let s = self.store.slot_of(n);
+        self.store.mark(s) & (1 << i) != 0 && p.tag.is_some() && self.store.tag(s) == p.tag
     }
 
     /// Clears the bits of person `i`'s items whose numbers their round
@@ -207,7 +207,7 @@ impl<R: Ring> Mailbox<R> {
     /// record's last fetch: a forgotten round keeps none. A place whose
     /// item the ring erased confirms nothing (spec "Mailbox", What came).
     /// The index takes the clears at once, the flash as its queue has room
-    /// ([`Mailbox::write_marks`]); a reboot before then leaves the bits
+    /// (`Store::write_marks`); a reboot before then leaves the bits
     /// set, and their items go again.
     fn confirm(&mut self, i: usize, came: Came) {
         let round = |r: &&Round| came.round != 0 && came.round == r.sent;
@@ -217,12 +217,11 @@ impl<R: Ring> Mailbox<R> {
         for place in (1..=used).filter(|&p| came.has(p)) {
             let n = self.rounds[i].as_ref().map_or(0, |r| r.number(place));
             if self.is_marked(i, n) {
-                let s = self.slot_of(n);
-                self.index.mark[s as usize] &= !(1 << i);
-                Index::put(&mut self.unwritten, s, true);
+                let s = self.store.slot_of(n);
+                self.store.clear_mark_later(s, 1 << i);
             }
         }
-        self.write_marks();
+        self.store.write_marks();
     }
 
     /// A fetch: taken by the first person whose key opens it, a home's
@@ -313,14 +312,15 @@ impl<R: Ring> Mailbox<R> {
         let Some((p, tag)) = self.people[i].and_then(|p| Some((p, p.tag?))) else {
             return;
         };
-        let from = (p.from + 1).max(self.lowest());
-        if from > self.newest {
+        let (newest, lowest) = (self.store.newest(), self.store.lowest());
+        let from = (p.from + 1).max(lowest);
+        if from > newest {
             return;
         }
-        let (bit, slots) = (1u8 << i, self.slots());
-        let mut s = self.slot_of(self.newest);
-        for n in (from..=self.newest).rev() {
-            if self.index.mark[s as usize] & bit != 0 && self.index.tag(s) == Some(tag) {
+        let (bit, slots) = (1u8 << i, self.store.slots());
+        let mut s = self.store.slot_of(newest);
+        for n in (from..=newest).rev() {
+            if self.store.mark(s) & bit != 0 && self.store.tag(s) == Some(tag) {
                 f(n);
             }
             s = s.checked_sub(1).unwrap_or(slots - 1);
@@ -456,6 +456,8 @@ impl<R: Ring> Mailbox<R> {
 impl<R: Ring> Mailbox<R> {
     /// Person `i`'s marked items, by the index.
     pub(crate) fn marked_count(&self, i: usize) -> usize {
-        (1..=self.newest).filter(|&n| self.is_marked(i, n)).count()
+        (1..=self.store.newest())
+            .filter(|&n| self.is_marked(i, n))
+            .count()
     }
 }

@@ -4,7 +4,6 @@
 use bark_proto::ids::fnv1a;
 use bark_proto::WireId;
 
-use super::Mailbox;
 use crate::flash_ring::{FlashRing, Op, Region, PAGE_LEN};
 use crate::seal;
 use crate::{be, MAX_PAYLOAD};
@@ -21,11 +20,11 @@ pub const SLOTS_PER_PAGE: u32 = 4096 / SLOT_LEN as u32;
 
 /// Where a slot's check sits: the last four bytes, over all before them
 /// but the mark, which is read as erased.
-pub(super) const CHECK_AT: usize = SLOT_LEN - 4;
+const CHECK_AT: usize = SLOT_LEN - 4;
 /// Where a slot's payload starts: after its number (3) and length (1).
-pub(super) const PAYLOAD_AT: usize = NUMBER_LEN + 1;
+const PAYLOAD_AT: usize = NUMBER_LEN + 1;
 /// Where a slot's message ID sits: the four bytes before the check.
-pub(super) const ID_AT: usize = CHECK_AT - 4;
+const ID_AT: usize = CHECK_AT - 4;
 /// The slot's mark: a bit for each person, set while the item is theirs
 /// and not yet known to have reached them, and erased, all set, until the
 /// slot is written. A bit is cleared without an erase, so that the item
@@ -87,13 +86,13 @@ pub trait Ring {
 pub const ARRIVAL_OPS: usize = 2;
 
 /// A slot's check, its mark read as erased.
-pub(super) fn slot_check(b: &[u8; SLOT_LEN]) -> u32 {
+fn slot_check(b: &[u8; SLOT_LEN]) -> u32 {
     fnv1a(&[&b[..MARK_AT], &[0xff], &b[MARK_AT + 1..CHECK_AT]])
 }
 
 /// The number and the payload's length in the slot `b`, if it holds a
 /// whole item.
-pub(super) fn whole(b: &[u8; SLOT_LEN]) -> Option<(u32, usize)> {
+fn whole(b: &[u8; SLOT_LEN]) -> Option<(u32, usize)> {
     let check = be(&b[CHECK_AT..]);
     let len = usize::from(b[NUMBER_LEN]);
     let n = be(&b[..NUMBER_LEN]);
@@ -107,26 +106,26 @@ pub(super) fn whole(b: &[u8; SLOT_LEN]) -> Option<(u32, usize)> {
 /// fetch's marked items read the external flash only for an ID or an item
 /// they then take, as it is slow to read (`bark-fw/README.md`, "Work
 /// beside the radio").
-pub(super) struct Index {
+struct Index {
     held: [u32; MAX_SLOTS / 32],
     tagged: [u32; MAX_SLOTS / 32],
     tag: [u8; MAX_SLOTS],
-    pub(super) mark: [u8; MAX_SLOTS],
+    mark: [u8; MAX_SLOTS],
 }
 
 impl Index {
-    pub(super) const EMPTY: Index = Index {
+    const EMPTY: Index = Index {
         held: [0; MAX_SLOTS / 32],
         tagged: [0; MAX_SLOTS / 32],
         tag: [0; MAX_SLOTS],
         mark: [0; MAX_SLOTS],
     };
 
-    pub(super) fn bit(bits: &[u32], s: u32) -> bool {
+    fn bit(bits: &[u32], s: u32) -> bool {
         bits[s as usize / 32] & 1 << (s % 32) != 0
     }
 
-    pub(super) fn put(bits: &mut [u32], s: u32, on: bool) {
+    fn put(bits: &mut [u32], s: u32, on: bool) {
         let b = 1 << (s % 32);
         match on {
             true => bits[s as usize / 32] |= b,
@@ -135,7 +134,7 @@ impl Index {
     }
 
     /// Slot `s` holds the whole slot `b`, or with none no item.
-    pub(super) fn keep(&mut self, s: u32, b: Option<&[u8; SLOT_LEN]>) {
+    fn keep(&mut self, s: u32, b: Option<&[u8; SLOT_LEN]>) {
         let len = b.map_or(0, |b| usize::from(b[NUMBER_LEN]));
         Self::put(&mut self.held, s, b.is_some());
         Self::put(&mut self.tagged, s, len > seal::RECIPIENT_AT);
@@ -145,18 +144,91 @@ impl Index {
         }
     }
 
-    pub(super) fn held(&self, s: u32) -> bool {
+    fn held(&self, s: u32) -> bool {
         Self::bit(&self.held, s)
     }
 
     /// The recipient tag of the item in slot `s`, if it holds one with a
     /// tag.
-    pub(super) fn tag(&self, s: u32) -> Option<u8> {
+    fn tag(&self, s: u32) -> Option<u8> {
         Self::bit(&self.tagged, s).then_some(self.tag[s as usize])
     }
 }
 
-impl<R: Ring> Mailbox<R> {
+/// The ring as the mailbox keeps it: the slots on the flash, their index
+/// in RAM, and what the flash did not take. It knows nothing of people:
+/// a mark is a byte of bits.
+pub(super) struct Store<R: Ring> {
+    ring: R,
+    /// The highest number kept; 0 before any.
+    newest: u32,
+    index: Index,
+    /// The slots whose marks the index has cleared and the flash not yet
+    /// been asked to, for want of room in the ring's queue
+    /// ([`Store::write_marks`]).
+    unwritten: [u32; MAX_SLOTS / 32],
+    /// The slots that hold neither an item nor erased bytes, as a write
+    /// that failed or was cut leaves them: none is written again before
+    /// its page is erased, and the number it would take is passed over.
+    dirty: [u32; MAX_SLOTS / 32],
+    /// The slots of a page whose erase failed, still to be read again
+    /// from the flash into the index ([`Store::relearn`]): the next, and
+    /// the end.
+    relearning: Option<(u32, u32)>,
+    /// Marks the flash did not take, counted: a confirmation under way
+    /// looks through its items again if one failed meanwhile.
+    mark_failures: u32,
+    /// An item it was given was not written: the node takes no more
+    /// messages until it boots again ([`Store::stop`]).
+    stopped: bool,
+}
+
+impl<R: Ring> Store<R> {
+    /// The store in `ring` as it was before a reboot.
+    pub(super) fn open(ring: R) -> Store<R> {
+        let mut m = Store {
+            ring,
+            newest: 0,
+            index: Index::EMPTY,
+            unwritten: [0; MAX_SLOTS / 32],
+            dirty: [0; MAX_SLOTS / 32],
+            relearning: None,
+            mark_failures: 0,
+            stopped: false,
+        };
+        assert!(m.slots() as usize <= MAX_SLOTS);
+        // The newest number of a whole slot in its own place first: one
+        // whose place is another, left by a ring of another size, would set
+        // it past slots that are not erased.
+        let mut b = [0u8; SLOT_LEN];
+        for s in 0..m.slots() {
+            m.ring.read(s, &mut b);
+            let kept = whole(&b).filter(|&(n, _)| m.slot_of(n) == s);
+            if let Some((n, _)) = kept {
+                m.newest = m.newest.max(n);
+            }
+            m.index.keep(s, kept.map(|_| &b));
+            let erased = b.iter().all(|&x| x == 0xff);
+            Index::put(&mut m.dirty, s, kept.is_none() && !erased);
+        }
+        // Then of each item its number again, three bytes: one from another
+        // lap, as a ring of another size leaves, is no item of this one, and
+        // its slot is not erased.
+        for s in 0..m.slots() {
+            if !m.index.held(s) {
+                continue;
+            }
+            let mut number = [0u8; NUMBER_LEN];
+            m.ring.read_at(s, 0, &mut number);
+            let n = be(&number);
+            if n < m.lowest() || n > m.newest {
+                m.index.keep(s, None);
+                Index::put(&mut m.dirty, s, true);
+            }
+        }
+        m
+    }
+
     /// Slot `s` read again from the flash into the index: whether it holds
     /// the item of its place in the current lap, or erased bytes, or
     /// neither.
@@ -176,25 +248,37 @@ impl<R: Ring> Mailbox<R> {
 
     /// Whether the ring holds item `n`, written or queued to be: an item
     /// whose write failed is not, and goes to the ring again.
-    pub fn holds(&self, n: u32) -> bool {
+    pub(super) fn holds(&self, n: u32) -> bool {
         n >= self.lowest() && n <= self.newest && self.index.held(self.slot_of(n))
     }
 
     /// The recipient tag of item `n`, if the ring holds it with one.
-    pub fn tag_of(&self, n: u32) -> Option<u8> {
+    pub(super) fn tag_of(&self, n: u32) -> Option<u8> {
         self.holds(n)
             .then(|| self.index.tag(self.slot_of(n)))
             .flatten()
     }
 
-    /// The ring, for the driver that backs it.
-    pub fn ring(&self) -> &R {
+    /// Whether slot `s` holds a whole item, by the index.
+    pub(super) fn held(&self, s: u32) -> bool {
+        self.index.held(s)
+    }
+
+    /// The recipient tag of the item in slot `s`, by the index.
+    pub(super) fn tag(&self, s: u32) -> Option<u8> {
+        self.index.tag(s)
+    }
+
+    /// The mark of slot `s`, by the index.
+    pub(super) fn mark(&self, s: u32) -> u8 {
+        self.index.mark[s as usize]
+    }
+
+    pub(super) fn ring(&self) -> &R {
         &self.ring
     }
 
-    /// The ring, for a driver that writes it later than it is asked to
-    /// (`flash_ring::FlashRing`).
-    pub fn ring_mut(&mut self) -> &mut R {
+    pub(super) fn ring_mut(&mut self) -> &mut R {
         &mut self.ring
     }
 
@@ -258,6 +342,31 @@ impl<R: Ring> Mailbox<R> {
         self.newest.saturating_sub(self.slots() - 1).max(1)
     }
 
+    /// Whether a mark may be queued now: the ring's queue keeps room for
+    /// an arrival's ops ([`ARRIVAL_OPS`]).
+    pub(super) fn room_for_mark(&self) -> bool {
+        self.ring.free() > ARRIVAL_OPS
+    }
+
+    /// Whether a mark queued in slot `s` is not yet on the flash.
+    pub(super) fn mark_pending(&self, s: u32) -> bool {
+        self.ring.pending(s, MARK_AT)
+    }
+
+    /// Clears the bits `bits` of slot `s`'s mark, in the index and on the
+    /// flash; the caller has made sure of room ([`Store::room_for_mark`]).
+    pub(super) fn clear_mark(&mut self, s: u32, bits: u8) {
+        self.ring.clear(s, MARK_AT, bits);
+        self.index.mark[s as usize] &= !bits;
+    }
+
+    /// Clears the bits `bits` of slot `s`'s mark in the index at once, and
+    /// on the flash as its queue has room ([`Store::write_marks`]).
+    pub(super) fn clear_mark_later(&mut self, s: u32, bits: u8) {
+        self.index.mark[s as usize] &= !bits;
+        Index::put(&mut self.unwritten, s, true);
+    }
+
     /// Asks the flash to clear the marks the index has cleared alone, as
     /// many as the ring's queue has room for beside an arrival's ops.
     pub(super) fn write_marks(&mut self) {
@@ -275,40 +384,40 @@ impl<R: Ring> Mailbox<R> {
         }
     }
 
-    /// Whether the node's application takes the messages the core
-    /// delivers into the mailbox: until it stops.
-    pub fn takes(&self) -> bool {
+    /// Marks the flash did not take, counted.
+    pub(super) fn mark_failures(&self) -> u32 {
+        self.mark_failures
+    }
+
+    /// Whether a page is being read again from the flash.
+    pub(super) fn relearning(&self) -> bool {
+        self.relearning.is_some()
+    }
+
+    /// Whether an item may arrive now: the ring's queue has room for its
+    /// ops, and no page is being read again from the flash.
+    pub(super) fn ready(&self) -> bool {
+        self.ring.free() >= ARRIVAL_OPS && self.relearning.is_none()
+    }
+
+    pub(super) fn takes(&self) -> bool {
         !self.stopped
     }
 
-    /// An item the node placed was not written: the mailbox takes no more
-    /// until the node boots again, and the core is told that its
-    /// application takes no messages (spec "Receiving DATA", An
-    /// application that takes no messages). What the ring holds is still
-    /// read and confirmed.
-    pub fn stop(&mut self) {
+    pub(super) fn stop(&mut self) {
         self.stopped = true;
     }
 
-    /// The highest number kept, 0 before any.
-    pub fn newest(&self) -> u32 {
+    pub(super) fn newest(&self) -> u32 {
         self.newest
     }
 
-    /// The oldest number the ring still holds, 0 when it holds none.
-    pub fn oldest(&self) -> u32 {
+    pub(super) fn oldest(&self) -> u32 {
         self.each_slot(1, self.newest, |_, s| self.index.held(s))
             .unwrap_or(0)
     }
 
-    /// Item `n` into `out`, its length; `None` once it is overwritten.
-    pub fn item(&self, n: u32, out: &mut [u8; MAX_PAYLOAD]) -> Option<usize> {
-        self.message(n, out).map(|(_, len)| len)
-    }
-
-    /// Item `n` into `out`: the message ID it arrived with, and its
-    /// length; `None` once it is overwritten.
-    pub fn message(&self, n: u32, out: &mut [u8; MAX_PAYLOAD]) -> Option<(WireId, usize)> {
+    pub(super) fn message(&self, n: u32, out: &mut [u8; MAX_PAYLOAD]) -> Option<(WireId, usize)> {
         if n == 0 || n > self.newest {
             return None;
         }
@@ -322,22 +431,22 @@ impl<R: Ring> Mailbox<R> {
         Some((WireId(be(&b[ID_AT..CHECK_AT])), len))
     }
 
-    /// Erase the page whose first slot `s` item `n` is to take: the items
-    /// it held, a lap before, leave the index and each person's count.
-    pub(super) fn forget_page(&mut self, n: u32, s: u32) {
-        for (p, u) in self.people.iter().zip(&self.unread) {
-            let (Some(p), Some(mut c)) = (p, u.get()) else {
-                continue;
-            };
-            for k in 0..SLOTS_PER_PAGE {
-                let gone = (n + k).checked_sub(self.slots()).filter(|&m| m >= 1);
-                let counted = gone.is_some_and(|m| m > p.read && m <= c.upto);
-                if counted && p.tag.is_some() && self.index.tag(s + k) == p.tag {
-                    c.count -= 1;
-                }
-            }
-            u.set(Some(c));
+    /// The number the next item takes. A slot a write left neither erased
+    /// nor whole is not written again until its page is: its number is
+    /// passed over.
+    pub(super) fn next_number(&self) -> u32 {
+        let mut n = self.newest + 1;
+        while !self.slot_of(n).is_multiple_of(SLOTS_PER_PAGE)
+            && Index::bit(&self.dirty, self.slot_of(n))
+        {
+            n += 1;
         }
+        n
+    }
+
+    /// Erase the page whose first slot is `s`: the items it held, a lap
+    /// before, leave the index.
+    pub(super) fn erase_page(&mut self, s: u32) {
         for k in 0..SLOTS_PER_PAGE {
             self.index.keep(s + k, None);
             Index::put(&mut self.dirty, s + k, false);
@@ -345,57 +454,54 @@ impl<R: Ring> Mailbox<R> {
         }
         self.ring.erase(s / SLOTS_PER_PAGE);
     }
+
+    /// Writes item `n`, with the message ID `msg_id` and the mark `mark`,
+    /// into its slot, erased.
+    pub(super) fn write(&mut self, n: u32, msg_id: WireId, payload: &[u8], mark: u8) {
+        let mut b = [0xffu8; SLOT_LEN];
+        b[..NUMBER_LEN].copy_from_slice(&n.to_be_bytes()[1..]);
+        b[NUMBER_LEN] = payload.len() as u8;
+        b[PAYLOAD_AT..PAYLOAD_AT + payload.len()].copy_from_slice(payload);
+        b[ID_AT..CHECK_AT].copy_from_slice(&msg_id.0.to_be_bytes());
+        let check = slot_check(&b);
+        b[CHECK_AT..].copy_from_slice(&check.to_be_bytes());
+        // The check reads the mark as erased.
+        b[MARK_AT] = mark;
+        let s = self.slot_of(n);
+        self.ring.write(s, &b);
+        self.index.keep(s, Some(&b));
+        self.newest = n;
+    }
 }
 
 #[cfg(test)]
-impl<R: Ring> Mailbox<R> {
+impl<R: Ring> Store<R> {
     /// Whether marks the index has cleared still wait to be queued.
-    pub(crate) fn marks_waiting(&self) -> bool {
+    pub(super) fn marks_waiting(&self) -> bool {
         self.unwritten.iter().any(|&w| w != 0)
     }
 }
 
-impl<G: Region> Mailbox<FlashRing<G>> {
-    /// The op [`FlashRing::op`] gave is done, and whether the flash took it
-    /// as asked, read back after it (`flash_ring::took`). One the flash did
-    /// not take leaves the index true to the flash again: an item's slot
-    /// that failed is no item, its number passed over, and the item not
-    /// held ([`Mailbox::holds`]), so that it arrives again; a page whose
-    /// erase failed is read again from the flash ([`Mailbox::relearn`]),
-    /// the item to begin it not written; a mark is read again. A place
-    /// that holds an item that is no item confirms and sends nothing, as
-    /// the item is not marked. The room the op leaves takes a mark still to
-    /// write.
-    pub fn op_done(&mut self, ok: bool) {
-        let Some(op) = self.ring.op() else {
-            return;
-        };
-        self.ring.op_done();
-        if !ok {
-            self.failed(op);
-        }
-        self.write_marks();
-    }
-
-    /// The index made true again to the flash after `op` failed.
-    fn failed(&mut self, op: Op) {
+impl<G: Region> Store<FlashRing<G>> {
+    /// The index made true again to the flash after `op` failed. An erase
+    /// that failed has its page read again ([`Store::relearn`]); the item
+    /// to begin it is no item, and its number, given back here, goes
+    /// again to the next.
+    pub(super) fn failed(&mut self, op: Op) -> Option<u32> {
         match op {
             Op::Erase { offset } => {
                 let first = offset / SLOT_LEN as u32;
                 // The item to begin the page is not written over what the
                 // erase left, and is no longer held.
                 self.ring.cancel(offset, PAGE_LEN);
+                self.relearning = Some((first, first + SLOTS_PER_PAGE));
                 if self.slot_of(self.newest.max(1)) == first {
                     // The number goes again to the next item, which must
-                    // begin the page: a place that held it is emptied, so
-                    // that it does not name the new item.
-                    self.unplace(self.newest);
+                    // begin the page.
                     self.newest -= 1;
+                    return Some(self.newest + 1);
                 }
-                self.relearning = Some((first, first + SLOTS_PER_PAGE));
-                for u in &self.unread {
-                    u.set(None);
-                }
+                None
             }
             // The slot is passed over until its page is erased, so its
             // number is not given again.
@@ -406,6 +512,7 @@ impl<G: Region> Mailbox<FlashRing<G>> {
                 if self.newest > 0 && self.slot_of(self.newest) == s {
                     self.newest -= 1;
                 }
+                None
             }
             Op::Write { offset, .. } => {
                 let s = offset / SLOT_LEN as u32;
@@ -413,14 +520,14 @@ impl<G: Region> Mailbox<FlashRing<G>> {
                 self.ring.read_at(s, MARK_AT, &mut mark);
                 self.index.mark[s as usize] = mark[0];
                 self.mark_failures = self.mark_failures.wrapping_add(1);
+                None
             }
         }
     }
 
     /// Read the next slot of a page whose erase failed again from the
-    /// flash, a whole slot a call; whether more are to read. Until done the
-    /// page's items are in no count or search, and no item arrives.
-    pub fn relearn(&mut self) -> bool {
+    /// flash, a whole slot a call; whether more are to read.
+    pub(super) fn relearn(&mut self) -> bool {
         let Some((s, end)) = self.relearning else {
             return false;
         };
