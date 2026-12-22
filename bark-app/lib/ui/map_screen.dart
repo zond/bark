@@ -1196,17 +1196,14 @@ class _NeighbourMarker {
         ),
       // Good, fair or fragile by the margin over the noise floor, at the
       // thresholds of spec "Phone link", Neighbours ([goodAboveFloorDb],
-      // [fairAboveFloorDb]); the numbers go to the row's help.
+      // [fairAboveFloorDb]); the margin goes to the row's help.
       Fact(
         Icons.settings_input_antenna,
         FactKind.link,
         _qualitySaid(q),
-        qualityName(q),
+        tr.factLinkReading(_signed(n.rssiDbm), qualityName(q)),
         color: qualityColor(q),
-        detail: tr.factLinkDetail(
-          _signed(n.rssiDbm),
-          _signed(n.rssiDbm - t.floorDbm, plus: true),
-        ),
+        detail: tr.factLinkDetail(_signed(n.rssiDbm - t.floorDbm, plus: true)),
       ),
       Fact(
         Icons.schedule,

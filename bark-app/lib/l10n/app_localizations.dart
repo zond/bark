@@ -2380,11 +2380,17 @@ abstract class AppLocalizations {
   /// **'weak'**
   String get factLinkWeak;
 
+  /// The value of the row factLinkLabel, such as "−84 dBm · good".
+  ///
+  /// In en, this message translates to:
+  /// **'{rssi} dBm · {quality}'**
+  String factLinkReading(String rssi, String quality);
+
   /// Under the help of the row factLinkLabel.
   ///
   /// In en, this message translates to:
-  /// **'This link: {rssi} dBm, {margin} dB over the noise floor.'**
-  String factLinkDetail(String rssi, String margin);
+  /// **'This link: {margin} dB over the noise floor.'**
+  String factLinkDetail(String margin);
 
   /// How long ago, in lower case, as timeMinutesAgo.
   ///

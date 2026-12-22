@@ -1460,8 +1460,13 @@ class AppLocalizationsSv extends AppLocalizations {
   String get factLinkWeak => 'svag';
 
   @override
-  String factLinkDetail(String rssi, String margin) {
-    return 'Den här länken: $rssi dBm, $margin dB över radiobruset.';
+  String factLinkReading(String rssi, String quality) {
+    return '$rssi dBm · $quality';
+  }
+
+  @override
+  String factLinkDetail(String margin) {
+    return 'Den här länken: $margin dB över radiobruset.';
   }
 
   @override

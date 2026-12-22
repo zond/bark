@@ -1462,8 +1462,13 @@ class AppLocalizationsUk extends AppLocalizations {
   String get factLinkWeak => 'слабкий';
 
   @override
-  String factLinkDetail(String rssi, String margin) {
-    return 'Цей зв\'язок: $rssi дБм, $margin дБ над радіошумом.';
+  String factLinkReading(String rssi, String quality) {
+    return '$rssi дБм · $quality';
+  }
+
+  @override
+  String factLinkDetail(String margin) {
+    return 'Цей зв\'язок: $margin дБ над радіошумом.';
   }
 
   @override

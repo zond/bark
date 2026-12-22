@@ -1440,8 +1440,13 @@ class AppLocalizationsEn extends AppLocalizations {
   String get factLinkWeak => 'weak';
 
   @override
-  String factLinkDetail(String rssi, String margin) {
-    return 'This link: $rssi dBm, $margin dB over the noise floor.';
+  String factLinkReading(String rssi, String quality) {
+    return '$rssi dBm · $quality';
+  }
+
+  @override
+  String factLinkDetail(String margin) {
+    return 'This link: $margin dB over the noise floor.';
   }
 
   @override

@@ -1880,15 +1880,11 @@ void main() {
     await t.pumpAndSettle();
     expect(find.text('ID FA4E00000103'), findsOneWidget);
     expect(icon('link strength, weak'), findsOneWidget);
-    // The row says the word; its help gives the numbers.
-    expect(find.text('weak'), findsOneWidget);
-    expect(find.textContaining('dBm'), findsNothing);
+    // The row says the strength and the word; its help gives the margin.
+    expect(find.text('\u2212115 dBm \u00b7 weak'), findsOneWidget);
     await t.tap(find.text('Link'));
     await t.pumpAndSettle();
-    expect(
-      find.text('This link: \u2212115 dBm, +3 dB over the noise floor.'),
-      findsOneWidget,
-    );
+    expect(find.text('This link: +3 dB over the noise floor.'), findsOneWidget);
     Navigator.pop(t.element(find.byType(BottomSheet).last));
     await t.pumpAndSettle();
     // Demoted and banned are one state to a person, with one help.

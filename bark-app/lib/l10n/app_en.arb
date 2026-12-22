@@ -1083,10 +1083,15 @@
   "@factLinkWeak": {
     "description": "A link's quality, as factLinkGood."
   },
-  "factLinkDetail": "This link: {rssi} dBm, {margin} dB over the noise floor.",
+  "factLinkReading": "{rssi} dBm · {quality}",
+  "@factLinkReading": {
+    "description": "The value of the row factLinkLabel, such as \"−84 dBm · good\".",
+    "placeholders": {"rssi": {"type": "String", "example": "−115", "description": "The signal's strength, signed."}, "quality": {"type": "String", "description": "Such as factLinkGood."}}
+  },
+  "factLinkDetail": "This link: {margin} dB over the noise floor.",
   "@factLinkDetail": {
     "description": "Under the help of the row factLinkLabel.",
-    "placeholders": {"rssi": {"type": "String", "example": "−115", "description": "The signal's strength, signed."}, "margin": {"type": "String", "example": "+3", "description": "How far the signal is above the noise, signed."}}
+    "placeholders": {"margin": {"type": "String", "example": "+3", "description": "How far the signal is above the noise, signed."}}
   },
   "timeSecondsAgo": "{seconds} s ago",
   "@timeSecondsAgo": {
